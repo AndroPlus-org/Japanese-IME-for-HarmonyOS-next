@@ -1863,6 +1863,7 @@ void open_suppressed() {
 enum { ID_POLISH = 180 };   // メインの窓のボタン
 enum { PL_ON = 950, PL_KEY, PL_KEYSAVE, PL_KEYDEL, PL_KEYNOTE, PL_MODEL, PL_INSTR, PL_CHECK, PL_NOTE };
 HWND g_pl = nullptr;
+bool g_pl_offer = false;   // キーを入れたのにオフのまま: 閉じるまでに 1 度だけ、オンにするかを聞く
 
 int pl_status_message(polish::Status s) {
     switch (s) {
@@ -1900,7 +1901,7 @@ bool pl_save_key() {
     if (w.empty()) return true;
     const bool ok = polish_api::save_key(g_dir, to_utf8(U(w)));
     SecureZeroMemory(w.data(), w.size() * sizeof(wchar_t));
-    if (ok) SetDlgItemTextW(g_pl, PL_KEY, L"");   // 保存したキーは画面に残さない
+    if (ok) { SetDlgItemTextW(g_pl, PL_KEY, L""); g_pl_offer = true; }   // 保存したキーは画面に残さない
     else MessageBoxW(g_pl, T(436), T(424), MB_ICONWARNING);
     pl_refresh_key();
     return ok;
@@ -1912,7 +1913,15 @@ void pl_toggle() {
     if (on && MessageBoxW(g_pl, T(438), T(424), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) on = false;
     SendDlgItemMessageW(g_pl, PL_ON, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
     g_s.polish = on;
+    g_pl_offer = false;
     if (!save_settings(g_dir / L"settings.json", g_s)) MessageBoxW(g_pl, T(12), T(424), MB_ICONWARNING);
+}
+
+// キーを入れてもオンにするのを忘れると、長押ししても何も起きず、理由も分からない (2026-12-27 の報告)
+void pl_offer() {
+    if (!g_pl_offer || g_s.polish || !polish_api::has_key(g_dir)) return;
+    SendDlgItemMessageW(g_pl, PL_ON, BM_SETCHECK, BST_CHECKED, 0);
+    pl_toggle();
 }
 
 void pl_check() {
@@ -1921,7 +1930,12 @@ void pl_check() {
     HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     const polish::Reply r = polish_api::check(polish_api::load_key(g_dir), g_s.polish_model);
     SetCursor(old);
-    if (r.status == polish::Status::Ok) { MessageBoxW(g_pl, T(435), T(424), MB_ICONINFORMATION); return; }
+    if (r.status == polish::Status::Ok) {
+        MessageBoxW(g_pl, T(435), T(424), MB_ICONINFORMATION);
+        g_pl_offer = true;
+        pl_offer();
+        return;
+    }
     std::wstring msg = T(pl_status_message(r.status));
     if (!r.detail.empty()) msg += L"\n\n" + W8(r.detail);
     MessageBoxW(g_pl, msg.c_str(), T(424), MB_ICONWARNING);
@@ -1934,7 +1948,7 @@ LRESULT CALLBACK pl_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE) load_settings(g_dir / L"settings.json", g_s);
     if (m == WM_COMMAND) {
         const int id = LOWORD(w), code = HIWORD(w);
-        if (id == IDCANCEL) { if (pl_save_key()) { pl_save(); DestroyWindow(h); } }   // 「閉じる」: 入れたままのキーと指示も保存する
+        if (id == IDCANCEL) { if (pl_save_key()) { pl_save(); pl_offer(); DestroyWindow(h); } }   // 「閉じる」: 入れたままのキーと指示も保存する
         else if (id == PL_ON && code == BN_CLICKED) pl_toggle();
         else if ((id == PL_KEYSAVE && code == BN_CLICKED) || (id == IDOK && GetFocus() == GetDlgItem(h, PL_KEY))) pl_save_key();
         else if (id == PL_KEYDEL && code == BN_CLICKED) {
@@ -2004,6 +2018,7 @@ void open_polish() {
     make(L"BUTTON", T(434), BS_PUSHBUTTON | WS_TABSTOP, 14, 366, 130, 25, PL_CHECK);
     make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 420, 366, 86, 25, IDCANCEL);
     check(PL_ON, g_s.polish);
+    g_pl_offer = false;
     g_wnd = keep;
     g_loading = false;
     pl_refresh_key();
