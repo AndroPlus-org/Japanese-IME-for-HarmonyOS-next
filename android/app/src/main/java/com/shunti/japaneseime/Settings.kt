@@ -97,6 +97,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("liveDisplay", false)
         set(v) = p.edit().putBoolean("liveDisplay", v).apply()
 
+    /** 何も打っていない時の句読点 (、。！？…) を、すぐ確定せず入力中の文字にする (issue #88。Gboard・ATOK と同じ。既定はオン) */
+    var punctComposing: Boolean
+        get() = p.getBoolean("punctComposing", true)
+        set(v) = p.edit().putBoolean("punctComposing", v).apply()
+
     /** ライブ変換の遅延: 打つ手が止まってから変換する (PC 版の live_wait と同じ。2026-12-06) */
     var liveWait: Boolean
         get() = p.getBoolean("liveWait", false)
@@ -119,6 +124,16 @@ class Settings(context: Context) {
     var aiLearn: Boolean
         get() = p.getBoolean("aiLearn", false)
         set(v) = p.edit().putBoolean("aiLearn", v).apply()
+
+    /** 未知語を覚える (既定オン): 組み立てた未知語・推し量った読み・新語追加・準候補をまとめて止める */
+    var learnUnknownWords: Boolean
+        get() = p.getBoolean("learnUnknownWords", true)
+        set(v) = p.edit().putBoolean("learnUnknownWords", v).apply()
+
+    /** 読みを推し量って覚える (既定オン): 消した読み・文の途中で消した続きから読みを推し量って覚える */
+    var inferReadings: Boolean
+        get() = p.getBoolean("inferReadings", true)
+        set(v) = p.edit().putBoolean("inferReadings", v).apply()
 
     var liveCommit: Boolean
         get() = false   // 設定は廃止 (2026-10-14)
