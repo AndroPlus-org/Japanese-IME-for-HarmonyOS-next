@@ -1,7 +1,6 @@
 #include "polisher.h"
 
 #include <algorithm>
-#include <cstdio>
 
 #include "globals.h"
 #include "strings.h"
@@ -375,18 +374,11 @@ bool Polisher::step(Job& j) {
     PolishText now;
     bool sure = !f.shared && polish_read(f, env_.cid, now) == PolishRead::Ok;
     if (!sure) {
-        ITfContext* c = env_.focus();
-#ifdef POLISH_DEBUG
-        printf("   dbg focus %p ctx %p\n", (void*)GetFocus(), (void*)c); fflush(stdout);
-#endif
         if (j.field.edit || !GetFocus()) return false;
+        ITfContext* c = env_.focus();
         if (!c) return false;
         f = polish_current_field(c);
-        const PolishRead rr = f.edit ? PolishRead::Unavailable : polish_read(f, env_.cid, now);
-#ifdef POLISH_DEBUG
-        printf("   dbg read %d same %d shared %d/%d root %p/%p url [%ls]/[%ls] text %d before %d eq %d\n", int(rr), int(polish_same_field(f, j.field)), int(f.shared), int(j.field.shared), (void*)f.root, (void*)j.field.root, f.url.c_str(), j.field.url.c_str(), int(now.text.size()), int(j.before.size()), int(now.text == j.before)); fflush(stdout);
-#endif
-        if (rr != PolishRead::Ok || !polish_same_field(f, j.field)) return false;
+        if (f.edit || polish_read(f, env_.cid, now) != PolishRead::Ok || !polish_same_field(f, j.field)) return false;
     }
     const bool here = sure || j.focus == focus_no_;   // 欄を離れていない (文が変わっていても同じ欄だと言える)
 

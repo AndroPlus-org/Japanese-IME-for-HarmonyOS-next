@@ -61,7 +61,6 @@ struct Box {
     size_t ca = 0, cb = 0;         // 変換中の範囲
     std::wstring url = L"https://chat.example/room1";
     int broken = 0;                // ありえない範囲を指示された数
-    u16 prefix_guard;              // (未使用のときは空)
     void set(const u16& t) { text = t; a = b = t.size(); comp = false; }
     void compose_existing(size_t s, size_t e) {
         if (s > e || e > text.size()) { broken++; return; }
@@ -397,7 +396,7 @@ static HWND g_top, g_child;
 
 static void press(Polisher& p) { p.trigger(); pump(150); }
 
-static void test_edit(const wchar_t* cls, const u16& nl) {
+static void test_edit(const wchar_t* cls) {
     printf("edit: %ls\n", cls);
     HWND e1 = CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE, 0, 0, 200, 80, g_top, nullptr, nullptr, nullptr);
     HWND e2 = CreateWindowExW(0, cls, L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE, 0, 90, 200, 80, g_top, nullptr, nullptr, nullptr);
@@ -456,7 +455,6 @@ static void test_edit(const wchar_t* cls, const u16& nl) {
     DestroyWindow(e2);
     pump(300);
     ok("all gone", p->pending() == 0);
-    (void)nl;
 }
 
 static void test_plain() {
@@ -643,7 +641,9 @@ static void test_chromium() {
         n.answer(k, reply);
         pump(1300);
         eq(name, a.text, to);
-        ok(name, a.a == a.text.size() && a.broken == 0 && !a.comp);
+        size_t end = a.text.size();   // カーソルのすぐ前が改行のときは、その前の行の終わりに残る (改行だけの置き換えはできない)
+        while (end > 0 && a.text[end - 1] == u'\n') end--;
+        ok(name, a.a == end && a.broken == 0 && !a.comp);
     };
     round("paragraph added", u"一つ目です二つ目です", "一つ目です。\n二つ目です。", u"一つ目です。\n二つ目です。");
     round("trailing newline", u"ありがとうございまs\n", "ありがとうございます", u"ありがとうございます\n");
@@ -674,7 +674,7 @@ int main(int argc, char** argv) {
     g_child = CreateWindowExW(0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE, 210, 0, 100, 100, g_top, nullptr, nullptr, nullptr);
     pump(100);
     const std::string only = argc > 1 ? argv[1] : "";
-    if (only.empty() || only == "edit") { test_edit(L"EDIT", u"\r\n"); test_edit(MSFTEDIT_CLASS, u"\r"); }
+    if (only.empty() || only == "edit") { test_edit(L"EDIT"); test_edit(MSFTEDIT_CLASS); }
     if (only != "edit") {
         if (FAILED(CoCreateInstance(CLSID_TF_ThreadMgr, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&g_tm))) || FAILED(g_tm->Activate(&g_cid))) ok("thread manager", false);
         else {
