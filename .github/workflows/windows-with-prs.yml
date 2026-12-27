@@ -87,9 +87,11 @@ jobs:
         if: steps.merge.outputs.rc == '2'
         run: |
           {
-            echo '## コンフリクトがあるので Release を出していません'
+            echo '## 取り込めない PR があります (Release は出しません)'
             jq -r '.conflicts[] | "- [\(.title)](\(.url)) (`\(.branch)`): \(if .kind == "upstream" then "上流とのコンフリクト" else "ほかの PR とのコンフリクト" end) \(.files | join(", "))"' "$RUNNER_TEMP/plan.json"
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          # このリポジトリの PR を試すときは、取り込めない PR を除いて続ける
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo '::warning::取り込めない PR を除いてビルドします'; exit 0; fi
           echo '::error::取り込めない PR があります'
           exit 1
       - name: 版を決めて書き換える
