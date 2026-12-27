@@ -1,0 +1,231 @@
+# 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版を作って Release に出す。
+#
+# - 6 時間ごとに見て、Windows 版の中身が前の Release と変わっていれば出す (Android・Linux・サイトだけの変更では出さない)
+# - 下書きの PR は取り込まない
+# - コンフリクトがあれば Release は出さずに失敗で終わり、内容を windows-build-state ブランチの plan.json に書く。
+#   PR のブランチを直して push すれば、次の回で出る
+# - PR どうしのコンフリクトの直し方は windows-build-state ブランチの rr-cache (git rerere の記録) に置く
+# - 作ったソースは windows-build ブランチとタグに残す
+name: Windows build with PRs
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 中身が前と同じでも出し直す
+        type: boolean
+        default: false
+  push:
+    branches: [claude/harmonyos-japanese-ime-app-3OaxO]
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**']
+  # この仕組み自体を変える PR では、ビルドと試験だけして Release は出さない
+  pull_request:
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-with-prs-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
+
+# Windows の手順は 1 つずつ shell を書いている。bash は途中の失敗も拾う (pipefail)
+defaults:
+  run:
+    shell: bash
+
+env:
+  UPSTREAM: shuntilettuce/Japanese-IME-for-HarmonyOS-next
+
+jobs:
+  merge:
+    if: github.repository == 'AndroPlus-org/Japanese-IME-for-HarmonyOS-next'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # windows-build-state ブランチに結果を書く
+    outputs:
+      version: ${{ steps.prepare.outputs.version }}
+      changed: ${{ steps.prepare.outputs.changed }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - name: 自分の PR と、前の回の記録を取る
+        run: |
+          gh api --paginate --slurp "repos/$UPSTREAM/pulls?state=open&per_page=100" |
+            jq --arg r "$GITHUB_REPOSITORY" '[.[][] | select((.head.repo.full_name // "" | ascii_downcase) == ($r | ascii_downcase) and (.draft | not))]' > "$RUNNER_TEMP/prs.json"
+          jq -r '.[] | "\(.number) \(.title)"' "$RUNNER_TEMP/prs.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []' > "$RUNNER_TEMP/releases.json"
+          if git ls-remote --exit-code origin refs/heads/windows-build-state; then
+            git clone -q --depth 1 -b windows-build-state "https://github.com/$GITHUB_REPOSITORY" "$RUNNER_TEMP/state"
+          else
+            git init -q -b windows-build-state "$RUNNER_TEMP/state"
+          fi
+      - name: 上流に PR を取り込む
+        id: merge
+        run: |
+          rc=0
+          python3 .github/scripts/merge_prs.py --prs "$RUNNER_TEMP/prs.json" --work "$RUNNER_TEMP/src" \
+            --out "$RUNNER_TEMP/plan.json" --rr-cache "$RUNNER_TEMP/state/rr-cache" || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          [ "$rc" = 0 ] || [ "$rc" = 2 ]
+      - name: 結果を windows-build-state に書く
+        if: github.event_name != 'pull_request'
+        run: |
+          cp "$RUNNER_TEMP/plan.json" "$RUNNER_TEMP/state/plan.json"
+          cd "$RUNNER_TEMP/state"
+          git add plan.json
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -q -m '取り込みの結果を更新'
+          git push -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" HEAD:windows-build-state
+      - name: コンフリクトがあれば止める
+        if: steps.merge.outputs.rc == '2'
+        run: |
+          {
+            echo '## コンフリクトがあるので Release を出していません'
+            jq -r '.conflicts[] | "- [\(.title)](\(.url)) (`\(.branch)`): \(if .kind == "upstream" then "上流とのコンフリクト" else "ほかの PR とのコンフリクト" end) \(.files | join(", "))"' "$RUNNER_TEMP/plan.json"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          echo '::error::取り込めない PR があります'
+          exit 1
+      - name: 版を決めて書き換える
+        id: prepare
+        env:
+          FORCE: ${{ (inputs.force || github.event_name == 'pull_request') && '--force' || '' }}
+        run: |
+          python3 .github/scripts/prepare_release.py --work "$RUNNER_TEMP/src" --plan "$RUNNER_TEMP/plan.json" \
+            --releases "$RUNNER_TEMP/releases.json" --repo "$GITHUB_REPOSITORY" --notes "$RUNNER_TEMP/notes.md" $FORCE | tee -a "$GITHUB_OUTPUT"
+      - name: ソースをまとめる
+        if: steps.prepare.outputs.changed == 'true'
+        run: |
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP/src"
+          git rm -r -q --ignore-unmatch .github   # 上流のワークフローをこのリポジトリで動かさない
+          git add -u
+          git commit -q -m 'Windows build'
+          git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
+      - uses: actions/upload-artifact@v4
+        if: steps.prepare.outputs.changed == 'true'
+        with:
+          name: source
+          retention-days: 3
+          compression-level: 0
+          path: |
+            ${{ runner.temp }}/source.tar.gz
+            ${{ runner.temp }}/notes.md
+
+  test:
+    needs: merge
+    if: needs.merge.outputs.changed == 'true'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: 辞書とモデルを取る
+        shell: cmd
+        run: |
+          tar -xzf source.tar.gz || exit /b 1
+          python tools\fetch_ai_assets.py
+        env:
+          PYTHONUTF8: '1'
+      - name: 共通部分の試験
+        shell: cmd
+        run: |
+          chcp 65001 >nul
+          call desktop\tests\build_test.bat x64 > core_test.log 2>&1
+          set RC=%ERRORLEVEL%
+          type core_test.log
+          if not "%RC%"=="0" exit /b %RC%
+          findstr /C:"all ok" core_test.log >nul || exit /b 1
+
+  build:
+    needs: merge
+    if: needs.merge.outputs.changed == 'true'
+    runs-on: windows-2022
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: 辞書とモデルを取る
+        shell: cmd
+        run: |
+          tar -xzf source.tar.gz || exit /b 1
+          python tools\fetch_ai_assets.py
+      - name: Visual Studio を build.bat が見る場所に置く
+        shell: pwsh
+        run: |
+          # build.bat は Build Tools の場所を決め打ちしている。runner に入っている Visual Studio 2022 をその場所から見えるようにする
+          $want = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
+          if (-not (Test-Path "$want\VC\Auxiliary\Build\vcvars64.bat")) {
+            $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -version '[17,18)' -latest -products * -property installationPath
+            if (-not $vs) { throw 'Visual Studio 2022 が無い' }
+            New-Item -ItemType Junction -Path $want -Target $vs -Force | Out-Null
+          }
+      - name: ビルド
+        shell: cmd
+        run: call desktop\windows\build.bat
+      - name: Git に無いモデルと表を、上流の最新の Windows 版から取る
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = gh release list -R $env:UPSTREAM --limit 50 --exclude-drafts --json tagName --jq '[.[] | select(.tagName | startswith("windows-v"))][0].tagName'
+          if (-not $tag) { throw '上流の Windows 版の Release が見つからない' }
+          gh release download $tag -R $env:UPSTREAM --pattern 'shunti-IME-windows-*.zip' --dir official
+          if ($LASTEXITCODE) { throw 'ダウンロードに失敗' }
+          Expand-Archive (Get-ChildItem official\*.zip)[0].FullName official\x
+          # データだけ。exe・dll は必ずここで作ったものを使う (無ければ次の package.ps1 が止まる)
+          Get-ChildItem official\x -Recurse -File -Include *.bin, *.tsv | Where-Object { $_.Name -notlike 'layout_*' } | ForEach-Object {
+            $to = Join-Path 'desktop\build\dist' $_.Name
+            if (-not (Test-Path $to)) { Copy-Item $_.FullName $to; "$tag から: $($_.Name)" }
+          }
+      - name: zip にする
+        shell: powershell
+        run: |
+          desktop\windows\package.ps1 -Version $env:VERSION
+          $v = (Get-Item desktop\build\dist\shunti_ime_x64.dll).VersionInfo.FileVersion
+          if ($v -ne $env:VERSION) { throw "DLL の版が $v になっている" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+          path: desktop/build/shunti-IME-windows-*.zip
+
+  release:
+    needs: [merge, test, build]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.merge.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: ソースを windows-build ブランチに入れる
+        id: source
+        run: |
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          git init -q -b windows-build src
+          cd src
+          if git ls-remote --exit-code "$url" refs/heads/windows-build >/dev/null; then
+            git fetch -q --depth 1 "$url" windows-build
+            git reset -q --soft FETCH_HEAD
+          fi
+          tar -xzf ../source/source.tar.gz
+          git add -A -f
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q --allow-empty -m "Windows $VERSION (上流の最新 + 提案中の PR)"
+          git push -q "$url" HEAD:refs/heads/windows-build
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Release を出す
+        run: |
+          gh release create "windows-v$VERSION" windows/*.zip -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
+            --title "Windows $VERSION (PR 取り込み版)" --notes-file source/notes.md
