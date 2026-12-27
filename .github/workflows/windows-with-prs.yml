@@ -120,6 +120,22 @@ jobs:
             ${{ runner.temp }}/source.tar.gz
             ${{ runner.temp }}/notes.md
 
+  polish-quick:   # 仮: 推敲の試験だけを早く回す
+    if: github.event_name == 'pull_request'
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          sparse-checkout: |
+            desktop
+            entry/src/main/cpp
+      - shell: cmd
+        run: |
+          chcp 65001 >nul
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" >nul
+          call desktop\tests\build_polish_test.bat
+
   test:
     needs: merge
     if: needs.merge.outputs.changed == 'true'

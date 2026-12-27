@@ -244,6 +244,7 @@ void Polisher::trigger() {
 }
 
 void Polisher::start(ITfContext* ctx) {
+    Microsoft::WRL::ComPtr<ITfContext> keep(ctx);   // 使っている間に欄が閉じても消えないように
     auto j = std::make_unique<Job>();
     j->field = polish_current_field(ctx);
     j->focus = focus_no_;
@@ -252,7 +253,7 @@ void Polisher::start(ITfContext* ctx) {
     busy_ = true;
     struct Done { Polisher* p; ~Done() { p->busy_ = false; p->update_tip(); p->arm(); } } done{this};
 
-    if (ctx && !env_.allowed(ctx)) return say(*j, 407);
+    if (!j->field.edit && ctx && !env_.allowed(ctx)) return say(*j, 407);   // Edit のパスワードの欄は polish_read が断る
     PolishText now;
     switch (polish_read(j->field, env_.cid, now)) {
         case PolishRead::Ok: break;

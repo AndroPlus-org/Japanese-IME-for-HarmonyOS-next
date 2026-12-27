@@ -4,7 +4,14 @@
 #include <richedit.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <functional>
+
+#ifdef POLISH_DEBUG
+#define DBG(...) (printf("   dbg " __VA_ARGS__), printf("\n"), fflush(stdout))
+#else
+#define DBG(...) ((void)0)
+#endif
 
 namespace shunti {
 namespace win {
@@ -45,6 +52,7 @@ bool run(ITfContext* ctx, TfClientId cid, DWORD mode, std::function<void(TfEditC
     auto* s = new Session(std::move(f));
     HRESULT hr = E_FAIL;
     const HRESULT r = ctx->RequestEditSession(cid, s, TF_ES_SYNC | mode, &hr);
+    if (FAILED(r) || FAILED(hr)) DBG("session %08lx %08lx mode %lx", r, hr, mode);
     s->Release();
     return SUCCEEDED(r) && SUCCEEDED(hr);
 }
@@ -294,8 +302,10 @@ bool polish_write_shared(const PolishField& f, TfClientId cid, ITfCompositionSin
     run(ctx, cid, TF_ES_READWRITE, [&](TfEditCookie ec) {
         ComPtr<ITfContextComposition> cc;
         ComPtr<ITfRange> r = range_at(ec, ctx, e.start, e.len, want);
-        if (!r || FAILED(ctx->QueryInterface(IID_PPV_ARGS(&cc)))) return;
-        if (FAILED(cc->StartComposition(ec, r.Get(), sink, &comp)) || !comp) { comp.Reset(); return; }
+        if (!r || FAILED(ctx->QueryInterface(IID_PPV_ARGS(&cc)))) { DBG("range %p", r.Get()); return; }
+        const HRESULT hrs = cc->StartComposition(ec, r.Get(), sink, &comp);
+        DBG("start %08lx %p", hrs, comp.Get());
+        if (FAILED(hrs) || !comp) { comp.Reset(); return; }
         ComPtr<ITfProperty> prop;
         if (attr != TF_INVALID_GUIDATOM && SUCCEEDED(ctx->GetProperty(GUID_PROP_ATTRIBUTE, &prop))) {
             VARIANT v;
@@ -305,6 +315,7 @@ bool polish_write_shared(const PolishField& f, TfClientId cid, ITfCompositionSin
             prop->SetValue(ec, r.Get(), &v);
         }
     });
+    DBG("comp %p", comp.Get());
     if (!comp) return false;
     bool ok = false;
     auto finish = [&](bool write) {
@@ -312,8 +323,11 @@ bool polish_write_shared(const PolishField& f, TfClientId cid, ITfCompositionSin
             ComPtr<ITfRange> r;
             if (SUCCEEDED(comp->GetRange(&r)) && r) {
                 u16 got;
-                if (write && range_text(ec, r.Get(), want.size() + 1, got) && got == want)
-                    ok = SUCCEEDED(r->SetText(ec, 0, W(e.text), LONG(e.text.size())));
+                if (write && range_text(ec, r.Get(), want.size() + 1, got) && got == want) {
+                    const HRESULT hrs = r->SetText(ec, 0, W(e.text), LONG(e.text.size()));
+                    DBG("set %08lx", hrs);
+                    ok = SUCCEEDED(hrs);
+                } else DBG("got %d want %d", int(got.size()), int(want.size()));
                 ComPtr<ITfProperty> prop;
                 if (SUCCEEDED(ctx->GetProperty(GUID_PROP_ATTRIBUTE, &prop))) prop->Clear(ec, r.Get());
                 if (ok) {
