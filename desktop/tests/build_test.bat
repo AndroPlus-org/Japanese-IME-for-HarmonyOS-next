@@ -20,6 +20,8 @@ rem 学習・辞書・設定のバックアップと復元
 cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /Fo"%OUT%\\" /Fe"%OUT%\backup_test.exe" "%~dp0backup_test.cpp" "%ROOT%\desktop\core\backup.cpp" "%ROOT%\desktop\core\flow.cpp" "%ROOT%\desktop\core\store.cpp" "%ROOT%\desktop\core\settings.cpp" "%ROOT%\desktop\core\unknown_words.cpp" "%ROOT%\desktop\core\text.cpp" >nul || exit /b 1
 "%OUT%\backup_test.exe" "%OUT%\backupwork" >nul || (echo FAIL backup_test & exit /b 1)
 "%OUT%\userdict_extra_test.exe" "%OUT%\udwork" >nul || (echo FAIL userdict_extra_test & exit /b 1)
+rem 推敲 (右 Ctrl の長押し)
+call "%~dp0build_polish_test.bat" || (echo FAIL polish & exit /b 1)
 "%OUT%\core_test.exe" "%ROOT%\entry\src\main\resources\rawfile\kkc_lex.bin" "%ROOT%\entry\src\main\resources\rawfile\kkc_model.bin" "%OUT%\work"
 exit /b %ERRORLEVEL%
 

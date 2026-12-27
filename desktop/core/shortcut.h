@@ -69,6 +69,7 @@ inline bool parse_shortcut_binding(const std::string& item, ShortcutBinding& out
 inline constexpr uint32_t SC_VK_SHIFT = 0x10;
 inline constexpr uint32_t SC_VK_CONTROL = 0x11;
 inline constexpr uint32_t SC_VK_MENU = 0x12;
+inline constexpr uint32_t SC_VK_RCONTROL = 0xA3;   // 右 Ctrl だけの割り当て (推敲の長押し)。無ければ右 Ctrl も Ctrl として扱う
 
 inline uint32_t normalize_shortcut_vk(uint32_t vk) {
     switch (vk) {
@@ -145,7 +146,7 @@ public:
                 const PressKey& bk = kv.first;
                 KeyState& st = kv.second;
                 if (st.active) {
-                    if (bk.vk != raw) {   // 押している間に別のキーが来た: 長押しをやめ、回数も数えない
+                    if (normalize_shortcut_vk(bk.vk) != raw) {   // 押している間に別のキーが来た: 長押しをやめ、回数も数えない
                         st.dirty = true;
                         st.taps = 0;
                         st.tap_deadline = 0;
@@ -163,6 +164,11 @@ public:
                 else if (raw == SC_VK_MENU) pk.alt = false;
             }
             auto it = keys_.find(pk);
+            if (in.vk == SC_VK_RCONTROL) {   // 右 Ctrl だけの割り当てがあれば、左右を問わない Ctrl の割り当てより先
+                PressKey rk = pk;
+                rk.vk = SC_VK_RCONTROL;
+                if (auto r = keys_.find(rk); r != keys_.end()) it = r;
+            }
             if (it != keys_.end()) {
                 KeyState& st = it->second;
                 st.active = true;
@@ -182,7 +188,7 @@ public:
         for (auto& kv : keys_) {
             const PressKey& bk = kv.first;
             KeyState& st = kv.second;
-            if (!st.active || bk.vk != raw) continue;
+            if (!st.active || normalize_shortcut_vk(bk.vk) != raw) continue;
             st.active = false;
             const bool clean = !st.dirty;
             if (st.long_fired) {
@@ -270,7 +276,7 @@ private:
     std::set<uint32_t> down_;
 
     static bool allows_modifier(const PressKey& bk, uint32_t raw) {
-        if (bk.vk == raw) return true;
+        if (normalize_shortcut_vk(bk.vk) == raw) return true;
         if (bk.ctrl && raw == SC_VK_CONTROL) return true;
         if (bk.shift && raw == SC_VK_SHIFT) return true;
         if (bk.alt && raw == SC_VK_MENU) return true;

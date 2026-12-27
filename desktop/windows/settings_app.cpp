@@ -30,6 +30,7 @@
 #include "../core/store.h"
 #include "../core/text.h"
 #include "../core/unknown_words.h"
+#include "polish_api.h"
 #include "shortcut_key.h"
 #include "strings.h"
 #include "theme_ui.h"
@@ -40,7 +41,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.1.2";
+constexpr wchar_t VERSION[] = L"1.0.1.3";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -2034,6 +2035,175 @@ void open_suppressed() {
     ShowWindow(g_sp, SW_SHOW);
 }
 
+// ---------------- AI 推敲 (右 Ctrl の長押しで、入力欄の文を Claude API で直す。polisher.h) ----------------
+enum { ID_POLISH = 180 };   // メインの窓のボタン
+enum { PL_ON = 950, PL_KEY, PL_KEYSAVE, PL_KEYDEL, PL_KEYNOTE, PL_MODEL, PL_INSTR, PL_CHECK, PL_NOTE };
+HWND g_pl = nullptr;
+bool g_pl_offer = false;   // キーを入れたのにオフのまま: 閉じるまでに 1 度だけ、オンにするかを聞く
+
+int pl_status_message(polish::Status s) {
+    switch (s) {
+        case polish::Status::NoKey: return 409;
+        case polish::Status::Auth: return 410;
+        case polish::Status::Billing: return 411;
+        case polish::Status::RateLimit: return 412;
+        case polish::Status::Busy: return 413;
+        case polish::Status::Network: return 414;
+        case polish::Status::BadModel: return 416;
+        default: return 417;
+    }
+}
+
+void pl_refresh_key() {
+    const bool has = polish_api::has_key(g_dir);
+    SetDlgItemTextW(g_pl, PL_KEYNOTE, T(has ? 430 : 431));
+    EnableWindow(GetDlgItem(g_pl, PL_KEYDEL), has);
+}
+
+// 画面のモデルと指示を保存する (オン・オフは pl_toggle)
+void pl_save() {
+    if (g_loading || !g_pl) return;
+    const auto& ms = polish::models();
+    const int i = std::clamp(int(SendDlgItemMessageW(g_pl, PL_MODEL, CB_GETCURSEL, 0, 0)), 0, int(ms.size()) - 1);
+    const std::string model = ms[size_t(i)].id, instr = to_utf8(polish::to_lf(U(dlg_text(g_pl, PL_INSTR))));
+    if (model == g_s.polish_model && instr == g_s.polish_instruction) return;
+    g_s.polish_model = model;
+    g_s.polish_instruction = instr;
+    if (!save_settings(g_dir / L"settings.json", g_s)) MessageBoxW(g_pl, T(12), T(424), MB_ICONWARNING);
+}
+
+bool pl_save_key() {
+    std::wstring w = dlg_text(g_pl, PL_KEY);
+    if (w.empty()) return true;
+    const bool ok = polish_api::save_key(g_dir, to_utf8(U(w)));
+    SecureZeroMemory(w.data(), w.size() * sizeof(wchar_t));
+    if (ok) { SetDlgItemTextW(g_pl, PL_KEY, L""); g_pl_offer = true; }   // 保存したキーは画面に残さない
+    else MessageBoxW(g_pl, T(436), T(424), MB_ICONWARNING);
+    pl_refresh_key();
+    return ok;
+}
+
+void pl_toggle() {
+    bool on = SendDlgItemMessageW(g_pl, PL_ON, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    // 通信する機能なので、オンにするときに何を送るかを必ず見せる
+    if (on && MessageBoxW(g_pl, T(438), T(424), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) on = false;
+    SendDlgItemMessageW(g_pl, PL_ON, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0);
+    g_s.polish = on;
+    g_pl_offer = false;
+    if (!save_settings(g_dir / L"settings.json", g_s)) MessageBoxW(g_pl, T(12), T(424), MB_ICONWARNING);
+}
+
+// キーを入れてもオンにするのを忘れると、長押ししても何も起きず、理由も分からない (2026-12-27 の報告)
+void pl_offer() {
+    if (!g_pl_offer || g_s.polish || !polish_api::has_key(g_dir)) return;
+    SendDlgItemMessageW(g_pl, PL_ON, BM_SETCHECK, BST_CHECKED, 0);
+    pl_toggle();
+}
+
+void pl_check() {
+    if (!pl_save_key()) return;
+    pl_save();
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const polish::Reply r = polish_api::check(polish_api::load_key(g_dir), g_s.polish_model);
+    SetCursor(old);
+    if (r.status == polish::Status::Ok) {
+        MessageBoxW(g_pl, T(435), T(424), MB_ICONINFORMATION);
+        g_pl_offer = true;
+        pl_offer();
+        return;
+    }
+    std::wstring msg = T(pl_status_message(r.status));
+    if (!r.detail.empty()) msg += L"\n\n" + W8(r.detail);
+    MessageBoxW(g_pl, msg.c_str(), T(424), MB_ICONWARNING);
+}
+
+LRESULT CALLBACK pl_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_proc_message(h, m, w, l, dark)) return dark;
+    // ほかの画面や IME が書いた分を、古い値で書き戻さない (メインの窓と同じ)
+    if (m == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE) load_settings(g_dir / L"settings.json", g_s);
+    if (m == WM_COMMAND) {
+        const int id = LOWORD(w), code = HIWORD(w);
+        if (id == IDCANCEL) { if (pl_save_key()) { pl_save(); pl_offer(); DestroyWindow(h); } }   // 「閉じる」: 入れたままのキーと指示も保存する
+        else if (id == PL_ON && code == BN_CLICKED) pl_toggle();
+        else if ((id == PL_KEYSAVE && code == BN_CLICKED) || (id == IDOK && GetFocus() == GetDlgItem(h, PL_KEY))) pl_save_key();
+        else if (id == PL_KEYDEL && code == BN_CLICKED) {
+            if (MessageBoxW(h, T(437), T(424), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) == IDOK) {
+                polish_api::save_key(g_dir, "");
+                pl_refresh_key();
+            }
+        }
+        else if (id == PL_MODEL && code == CBN_SELCHANGE) pl_save();
+        else if (id == PL_INSTR && code == EN_KILLFOCUS) pl_save();
+        else if (id == PL_CHECK && code == BN_CLICKED) pl_check();
+        return 0;
+    }
+    if (m == WM_CLOSE) { SendMessageW(h, WM_COMMAND, IDCANCEL, 0); return 0; }
+    if (m == WM_DESTROY) {
+        g_pl = nullptr;
+        EnableWindow(g_wnd, TRUE);
+        SetForegroundWindow(g_wnd);
+        return 0;
+    }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void open_polish() {
+    if (g_pl) { SetForegroundWindow(g_pl); return; }
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {sizeof wc};
+        wc.lpfnWndProc = pl_proc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+        wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+        wc.lpszClassName = L"ShuntiImePolish";
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+    RECT r = {0, 0, S(520), S(404)};
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
+    g_pl = CreateWindowExW(0, L"ShuntiImePolish", T(424), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, g_wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!g_pl) return;
+    HWND keep = g_wnd;
+    g_wnd = g_pl;
+    g_loading = true;
+    make(L"BUTTON", T(425), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 12, 490, 22, PL_ON);
+    make(L"STATIC", T(426), 0, 14, 38, 492, 94, PL_NOTE);
+    make(L"STATIC", T(427), 0, 14, 137, 76, 20, 0);
+    HWND key = make(L"EDIT", L"", ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER | WS_TABSTOP, 94, 134, 236, 23, PL_KEY);
+    SendMessageW(key, EM_SETLIMITTEXT, 400, 0);
+    make(L"BUTTON", T(428), BS_PUSHBUTTON | WS_TABSTOP, 336, 133, 70, 25, PL_KEYSAVE);
+    make(L"BUTTON", T(429), BS_PUSHBUTTON | WS_TABSTOP, 412, 133, 94, 25, PL_KEYDEL);
+    make(L"STATIC", L"", 0, 94, 162, 412, 20, PL_KEYNOTE);
+    make(L"STATIC", T(439), 0, 94, 182, 412, 20, 0);
+    make(L"STATIC", T(432), 0, 14, 213, 76, 20, 0);
+    HWND cb = make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 94, 209, 236, 200, PL_MODEL);
+    int sel = 0;
+    for (size_t i = 0; i < polish::models().size(); i++) {
+        SendMessageW(cb, CB_ADDSTRING, 0, LPARAM(polish::models()[i].name));
+        if (g_s.polish_model == polish::models()[i].id) sel = int(i);
+    }
+    SendMessageW(cb, CB_SETCURSEL, WPARAM(sel), 0);
+    make(L"STATIC", T(433), 0, 14, 244, 492, 20, 0);
+    HWND in = make(L"EDIT", W(polish::from_lf(from_utf8(g_s.polish_instruction), u"", u"\r\n")).c_str(),
+                   ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 14, 266, 492, 88, PL_INSTR);
+    SendMessageW(in, EM_SETLIMITTEXT, polish::MAX_INSTRUCTION, 0);
+    make(L"BUTTON", T(434), BS_PUSHBUTTON | WS_TABSTOP, 14, 366, 130, 25, PL_CHECK);
+    make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 420, 366, 86, 25, IDCANCEL);
+    check(PL_ON, g_s.polish);
+    g_pl_offer = false;
+    g_wnd = keep;
+    g_loading = false;
+    pl_refresh_key();
+    apply_window_theme(g_pl);
+    EnableWindow(g_wnd, FALSE);
+    ShowWindow(g_pl, SW_SHOW);
+    SetFocus(GetDlgItem(g_pl, PL_ON));
+}
+
 // ---------------------------------------------------------------- クリップボードの書き換え (12/26)
 // テンプレートのオン・オフと自分の決まり。変えるたびに clip_rules.json に書く (shunti_clip.exe がコピーのたびに読む)
 enum { CR_ENABLED = 900, CR_NOTIFY, CR_TPL, CR_RULES, CR_DEL, CR_KIND, CR_SITE, CR_FIND, CR_REPL, CR_ADD, CR_TEST, CR_RESULT,
@@ -3321,7 +3491,8 @@ void build() {
     make(L"BUTTON", T(194), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 304, 430, 22, ID_PUNCTCOMMIT);
     make(L"BUTTON", T(216), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 329, 280, 22, ID_CLIPHIST);
     make(L"BUTTON", T(373), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 327, 140, 25, ID_CLIPRULES);   // クリップボードの書き換え (12/26)
-    make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 430, 22, ID_REPHRASE);
+    make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 280, 22, ID_REPHRASE);
+    make(L"BUTTON", T(423), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 352, 140, 25, ID_POLISH);   // AI 推敲 (Claude API)
     make(L"BUTTON", T(285), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 379, 430, 22, ID_PROOF);
     make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 430, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
     make(L"STATIC", T(361), 0, 24, y + 432, 170, 20, 0);
@@ -3465,6 +3636,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 }
             }
             else if (id == ID_ADVANCED) open_advanced();
+            else if (id == ID_POLISH) open_polish();
             else if (id == ID_UPDATE) check_update(true);
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
             else if (id == ID_BACKUP) backup_save();
@@ -3581,6 +3753,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0)) {
         if (g_te && IsDialogMessageW(g_te, &msg)) continue;   // 見た目の編集の窓の Tab・Enter
+        if (g_pl && IsDialogMessageW(g_pl, &msg)) continue;   // AI 推敲の窓の Tab・Enter
         if (g_dm && IsDialogMessageW(g_dm, &msg)) continue;   // 辞書の管理の窓の Tab・Enter
         if (!IsDialogMessageW(g_wnd, &msg)) {
             TranslateMessage(&msg);

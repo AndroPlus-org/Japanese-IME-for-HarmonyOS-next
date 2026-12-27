@@ -76,6 +76,9 @@ bool fill_layout_typo(const Layout* layout, const std::vector<std::string>& unit
 // (自分で書くとアプリ専用の写しにリダイレクトされる)。常駐のプロセスにつながらなければ書かない
 bool save_user_file(const std::wstring& name, const std::string& data);
 
+// 常駐のプロセスを起動する (推敲で使う)。起動してはいけない所 (ストア形式のアプリ・管理者・サンドボックスの中) なら false
+bool start_host();
+
 // 常駐のプロセスにつなぐ。つながらなければ、ストア形式のアプリ・管理者・サンドボックスの外なら起動して待つ。
 // それでもだめなら LocalComposer を返す
 std::unique_ptr<ComposerApi> make_composer(const std::string& app);

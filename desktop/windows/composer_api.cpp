@@ -518,6 +518,12 @@ void launch_host() {
 
 }  // namespace
 
+bool start_host() {
+    if (in_package() || process_restricted()) return false;
+    launch_host();
+    return true;
+}
+
 bool save_user_file(const std::wstring& name, const std::string& data) {
     if (!in_package()) return write_file_atomic(user_dir() / name, data);
     if (remote_incompatible()) return false;

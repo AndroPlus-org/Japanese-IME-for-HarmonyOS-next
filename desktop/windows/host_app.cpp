@@ -18,6 +18,8 @@
 #include "globals.h"
 #include "host_proto.h"
 #include "input_log.h"
+#include "polish_api.h"
+#include "polish_client.h"
 #include "shortcut_key.h"
 #include "voice_target.h"
 
@@ -311,6 +313,44 @@ void listen_on(const std::wstring& name, int legacy_proto) {
     }
 }
 
+// ---- 推敲: アプリの中の DLL から直す文を受け取り、Claude API に送って、直した文を返す (polish_client.h)
+void serve_polish(HANDLE pipe) {
+    uint32_t len = 0;
+    std::string in;
+    if (read_all(pipe, reinterpret_cast<char*>(&len), 4) && len > 0 && len <= (1u << 20)) {
+        in.resize(len);
+        if (read_all(pipe, in.data(), len)) {
+            wire::Reader r(in.data(), in.size());
+            const uint8_t ver = r.u8();
+            const std::string text = r.bytes();
+            polish::Reply rep;
+            if (r.ok() && ver == polish_client::VERSION) rep = polish_api::run(user_dir(), text);
+            wire::Writer w;
+            w.u8(uint8_t(rep.status));
+            w.bytes(rep.text);
+            w.bytes(rep.detail);
+            const uint32_t olen = uint32_t(w.buf.size());
+            if (write_all(pipe, reinterpret_cast<const char*>(&olen), 4) && write_all(pipe, w.buf.data(), olen)) FlushFileBuffers(pipe);
+        }
+    }
+    DisconnectNamedPipe(pipe);
+    CloseHandle(pipe);
+}
+
+void listen_polish() {
+    const std::wstring name = polish_client::pipe_name();
+    bool first = true;
+    for (;;) {
+        HANDLE pipe = CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
+                                       PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                       PIPE_UNLIMITED_INSTANCES, 1 << 16, 1 << 16, 0, nullptr);
+        if (pipe == INVALID_HANDLE_VALUE) { Sleep(first ? 500 : 100); continue; }
+        first = false;
+        if (!ConnectNamedPipe(pipe, nullptr) && GetLastError() != ERROR_PIPE_CONNECTED) { CloseHandle(pipe); continue; }
+        std::thread(serve_polish, pipe).detach();
+    }
+}
+
 // ---- 声の入力の長押し (12/25)。キーボード全体を見て、設定で「声の入力」に割り当てた長押しを数え、
 // 今フォーカスのあるアプリの IME に知らせる (voice_target.h)。IME の中だけでは Ctrl だけの押下が届かないアプリがあった
 struct VoiceHook {
@@ -337,12 +377,18 @@ void vh_reload() {
         g_vh.det.add_binding(PressKey{normalize_shortcut_vk(k.vk), k.ctrl, k.shift, k.alt}, PressKind::Long);
         g_vh.any = true;
     }
+    if (st.polish) {   // 推敲 (右 Ctrl の長押し)
+        g_vh.det.add_binding(PressKey{SC_VK_RCONTROL}, PressKind::Long);
+        g_vh.any = true;
+    }
 }
 
 void vh_fire(const std::vector<PressDetector::Trigger>& trigs) {
     for (const auto& t : trigs) {
         if (t.kind != PressKind::Long) continue;
+        const bool polish = t.key.vk == SC_VK_RCONTROL;
         if (t.release) {
+            if (polish) continue;
             if (g_vh.started) PostMessageW(g_vh.started, voice_target::kMsgHold, 0, 0);
             g_vh.started = nullptr;
             continue;
@@ -354,6 +400,7 @@ void vh_fire(const std::vector<PressDetector::Trigger>& trigs) {
         if (fpid != vt->pid) continue;   // 前に出ているアプリで shunti IME が使われていない
         HWND inbox = reinterpret_cast<HWND>(uintptr_t(vt->inbox));
         if (!IsWindow(inbox)) continue;
+        if (polish) { PostMessageW(inbox, voice_target::kMsgPolish, 0, 0); continue; }
         g_vh.started = inbox;
         PostMessageW(inbox, voice_target::kMsgHold, 1, 0);
     }
@@ -403,6 +450,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         refresh_engine();
     }).detach();
     std::thread(voice_hook_thread).detach();
+    std::thread(listen_polish).detach();
     // 版つきの名前のパイプ (すでに入っている古い DLL 用): その版の形で話す
     for (int v = host::MIN_PROTO; v <= host::PROTO; v++)
         std::thread([v] { listen_on(host::legacy_pipe_name(v), v); }).detach();
