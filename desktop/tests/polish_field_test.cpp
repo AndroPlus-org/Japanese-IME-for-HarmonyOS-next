@@ -430,7 +430,7 @@ static void test_edit(const wchar_t* cls) {
     press(*p);
     pump(500);
     eq("edit undone", text(e1), u"資料を送りまs\n確認してくださ\n");
-    ok("undo said", n.last() == 420 && n.sent.size() == 2);
+    ok("undo said", n.last() == 9020 && n.sent.size() == 2);
     // 待っている間に続きを打つ
     press(*p);
     SendMessageW(e1, EM_SETSEL, 0, 0);
@@ -445,7 +445,7 @@ static void test_edit(const wchar_t* cls) {
     n.answer(3, "おはようございます");
     pump(500);
     eq("edit changed", text(e1), u"こんばんは");
-    ok("changed said", n.last() == 421);
+    ok("changed said", n.last() == 9021);
     // 窓が消えた
     press(*p);
     DestroyWindow(e1);
@@ -503,33 +503,33 @@ static void test_plain() {
     s1.sync();
     press(*p);
     press(*p);
-    ok("cancelled", n.last() == 404 && p->pending() == 0);
+    ok("cancelled", n.last() == 9004 && p->pending() == 0);
     if (n.sent.size() == 3) n.answer(2, "やめる文");
     pump(400);
     eq("cancelled untouched", b1.text, u"やめるぶん");
     // 送れない欄・失敗
     n.secure = true;
     press(*p);
-    ok("secure", n.last() == 407 && n.sent.size() == 3);
+    ok("secure", n.last() == 9007 && n.sent.size() == 3);
     n.secure = false;
     b1.set(u" \r ");
     s1.sync();
     press(*p);
-    ok("blank", n.last() == 405 && n.sent.size() == 3);
+    ok("blank", n.last() == 9005 && n.sent.size() == 3);
     b1.set(u16(5001, u'あ'));
     s1.sync();
     press(*p);
-    ok("too long", n.last() == 406 && n.sent.size() == 3);
+    ok("too long", n.last() == 9006 && n.sent.size() == 3);
     b1.set(u"そのまま");
     s1.sync();
     press(*p);
     n.answer(3, "そのまま");
     pump(300);
-    ok("no change", n.last() == 403 && b1.text == u"そのまま");
+    ok("no change", n.last() == 9003 && b1.text == u"そのまま");
     press(*p);
     n.answer(4, "", polish::Status::Auth);
     pump(300);
-    ok("error", n.last() == 410 && b1.text == u"そのまま" && p->pending() == 0);
+    ok("error", n.last() == 9010 && b1.text == u"そのまま" && p->pending() == 0);
     // 入力の途中は書き換えない
     press(*p);
     n.composing = true;
@@ -590,12 +590,12 @@ static void test_chromium() {
     eq("written on return", a.text, want);
     ok("caret at end", a.a == a.text.size() && a.b == a.a && !a.comp);
     eq("b as typed", b.text, u"別の部屋に書いている文をさらに打つ");
-    ok("said done", n.last() == 402);
+    ok("said done", n.last() == 9002);
     st.sync();
     press(*p);     // 元に戻す
     pump(1200);
     eq("chromium undone", a.text, a0);
-    ok("undo not sent", n.sent.size() == 1 && n.last() == 420);
+    ok("undo not sent", n.sent.size() == 1 && n.last() == 9020);
 
     // カーソルが途中にある (欄を離れない)
     st.sync();
@@ -655,14 +655,14 @@ static void test_chromium() {
     n.answer(n.sent.size() - 1, "さん、確認お願いします");
     pump(600);
     eq("mention not lost", a.text, u"￼さん、確認おねがいしまs");
-    ok("mention said", n.last() == 419);
+    ok("mention said", n.last() == 9019);
 
     // 送信して空になった欄で押しても、元の文を入れない
     round("send", u"おくりまs", "おくります", u"おくります");
     a.set(u"");
     st.sync();
     press(*p);
-    ok("empty after send", a.text.empty() && n.last() == 405);
+    ok("empty after send", a.text.empty() && n.last() == 9005);
     d.dm->Pop(TF_POPF_ALL);
 }
 

@@ -38,6 +38,22 @@ def main():
         with open(full, 'w', encoding='utf-8', newline='') as f:
             f.write(s)
 
+    # 画面の文言は番号で引く。別々の PR が同じ番号を使うと、git では重ならずに合わさって違う文言が出る (1.0.1.3 で起きた)
+    seen = {}
+    def unique(pairs):
+        for k, v in pairs:
+            if k in seen and seen[k] != v:
+                sys.exit(f'strings.json の番号 {k} が重なっている: {seen[k]!r} と {v!r}')
+            seen[k] = v
+        return dict(pairs)
+    json.loads(open(os.path.join(a.work, WIN + 'strings.json'), encoding='utf-8-sig').read(), object_pairs_hook=unique)
+    for name in sorted(os.listdir(os.path.join(a.work, WIN))):
+        if name.endswith(('.cpp', '.h')):
+            text = open(os.path.join(a.work, WIN + name), encoding='utf-8-sig').read()
+            lost = sorted({n for n in re.findall(r'\bT\((\d+)\)', text) if n not in seen}, key=int)
+            if lost:
+                sys.exit(f'{name}: strings.json に無い番号を使っている: {", ".join(lost)}')
+
     src = open(os.path.join(a.work, WIN + 'settings_app.cpp'), encoding='utf-8').read()
     m = re.search(r'VERSION\[\] = L"(\d+)\.(\d+)\.(\d+)"', src)
     if not m:
