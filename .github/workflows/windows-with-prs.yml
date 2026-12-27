@@ -185,11 +185,11 @@ jobs:
             if (-not (Test-Path $to)) { Copy-Item $_.FullName $to; "$tag から: $($_.Name)" }
           }
       - name: zip にする
-        shell: powershell
+        shell: powershell   # Windows PowerShell 5.1 は BOM の無い日本語を読み違えるので、この中は英数字だけで書く
         run: |
           desktop\windows\package.ps1 -Version $env:VERSION
           $v = (Get-Item desktop\build\dist\shunti_ime_x64.dll).VersionInfo.FileVersion
-          if ($v -ne $env:VERSION) { throw "DLL の版が $v になっている" }
+          if ($v -ne $env:VERSION) { throw "DLL version is $v" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows
