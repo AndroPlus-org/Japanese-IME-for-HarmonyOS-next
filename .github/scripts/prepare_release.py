@@ -3,6 +3,7 @@
 
   python3 prepare_release.py --work <取り込んだソース> --plan plan.json --releases releases.json --repo owner/name --notes notes.md
 
+own-features.txt (このスクリプトの 1 つ上のフォルダ) に、上流へは出さずこのフォークの版にだけ入れている機能を 1 行に 1 つ書く。
 releases.json はこのフォークの Release の一覧 (GitHub API の形)。版は「上流の版.連番」(例 1.0.1.2) にする。
 標準出力に、GitHub Actions の出力の形で version・changed を書く。前に出したものと中身が同じなら changed=false で、書き換えはしない。
 """
@@ -66,13 +67,15 @@ def main():
 
     up = f'https://github.com/{UPSTREAM_REPO}'
     sha = plan['upstream_sha']
-    plain = [p['title'].replace('--', '-').replace('>', '') for p in plan['included']]
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'own-features.txt'), encoding='utf-8') as f:
+        own = [l.strip() for l in f if l.strip()]
+    plain = [t.replace('--', '-').replace('>', '') for t in own + [p['title'] for p in plan['included']]]
     shown = [f'上流の {base} ({sha[:7]}) まで取り込み'] + plain
     if len(shown) > 8:   # アプリの更新の画面に出るのは 8 行まで
         shown = shown[:7] + [f'ほか {len(shown) - 7} 件']
     lines = [f'<!-- 更新の確認', *[f'- {s}' for s in shown], '-->',
-             f'[上流]({up}) の最新のソース ({base}、[`{sha[:7]}`]({up}/commit/{sha})) に、上流へ提案中の次の変更を取り込んだ非公式の Windows 版です。',
-             '', '## 取り込んだ変更', '']
+             f'[上流]({up}) の最新のソース ({base}、[`{sha[:7]}`]({up}/commit/{sha})) に、このリポジトリだけの機能と、上流へ提案中の変更を取り込んだ非公式の Windows 版です。',
+             '', '## この版だけの機能', '', *([f'- {t}' for t in own] or ['- なし']), '', '## 上流へ提案中の変更', '']
     lines += [f'- [{p["title"]}]({p["url"]})' for p in plan['included']] or ['- なし']
     lines += ['', '## 入れ方', '',
               f'`shunti-IME-windows-{version}.zip` を展開して `install.bat` を実行します。設定画面の更新の確認は、この非公式版の新しい版を探します。',

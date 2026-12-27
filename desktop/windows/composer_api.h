@@ -34,6 +34,7 @@ public:
     // 状態 (RemoteComposer は直前の応答の写し)
     virtual bool composing() const = 0;
     virtual bool converting() const = 0;
+    virtual bool pending_unconverted() const = 0;
     virtual bool live_waiting() const = 0;
     virtual const View& view() const = 0;
     virtual const std::pair<u16, u16>& undoable() const = 0;
@@ -50,6 +51,9 @@ public:
     virtual void select_post(int index) = 0;
     virtual void finish() = 0;
     virtual void cancel() = 0;
+    virtual bool confirm_inferred() = 0;
+    virtual void cancel_inferred() = 0;
+    virtual bool edit_inferred(const u16& reading, const u16& surface) = 0;
     virtual bool flush_live() = 0;
     virtual bool undo_commit() = 0;
     virtual bool start_reconvert(const u16& reading, const u16& original) = 0;
@@ -71,6 +75,9 @@ bool fill_layout_typo(const Layout* layout, const std::vector<std::string>& unit
 // 設定のフォルダのファイル (settings.json・app_open.tsv) を書く。ストア形式のアプリの中からは常駐のプロセスに書かせる
 // (自分で書くとアプリ専用の写しにリダイレクトされる)。常駐のプロセスにつながらなければ書かない
 bool save_user_file(const std::wstring& name, const std::string& data);
+
+// 常駐のプロセスを起動する (推敲で使う)。起動してはいけない所 (ストア形式のアプリ・管理者・サンドボックスの中) なら false
+bool start_host();
 
 // 常駐のプロセスにつなぐ。つながらなければ、ストア形式のアプリ・管理者・サンドボックスの外なら起動して待つ。
 // それでもだめなら LocalComposer を返す
