@@ -168,8 +168,9 @@ public:
     // 再変換: 文を読みに戻せるか (読みが分からなければ空)。かなだけの文はそのまま、漢字まじりはこれまで確定した記録、
     // 無ければユーザー辞書と変換の辞書から推し量る
     u16 reading_of(const u16& text) const;
-    // 再変換を始める (読みを入れて変換した状態にする)。始めたら true。original = 置き換えた元の文 (Esc で戻す)
-    bool start_reconvert(const u16& reading, const u16& original = u16());
+    // 再変換を始める (読みを入れて変換した状態にする)。始めたら true。original = 置き換えた元の文 (Esc で戻す)。
+    // keep_original = 漢字のある元の文なら、元の表記のまま見せて候補の先頭にする
+    bool start_reconvert(const u16& reading, const u16& original = u16(), bool keep_original = true);
     // ローマ字の表に足す (詳細設定の「ローマ字の表」)
     void add_romaji(const u16& key, const u16& kana) { romaji_.add_pair(key, kana); }
     void reset_romaji() { romaji_ = Romaji(); }   // 足した綴りを外して元の表に
@@ -288,6 +289,7 @@ private:
     bool is_completion(const u16& reading, const u16& surface) const;
     void commit_all();
     void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
+    void show_original(const u16& reading, const u16& original);   // 再変換の始まりを元の表記にする
     void commit_text(const u16& t);
     void to_idle();
     void log(LogEvent e);

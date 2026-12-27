@@ -71,6 +71,31 @@ static void test_reading(Converter& conv, const fs::path& work) {
     check("reconvert cancel", c.take_commit() == u"会議の資料" && !c.composing());
 }
 
+// 再変換の始まりは元の表記のまま。次の候補で変わり、Enter ならそのまま、Esc でも元に戻る
+static void test_original_first(Converter& conv, const fs::path& work) {
+    UserDict dict(work / "ud_orig.json");
+    Learning learn(work / "learn_orig.json");
+    Composer c(&conv, &learn, &dict, work / "unk_orig.json");
+    conv.set_typo(true, -1.f);   // 打ち間違いの直しを強めても、元の語が別の語にならない
+    for (const char16_t* t : {u"記者", u"帰社", u"史料", u"会議の史料を確認した", u"記者が帰社した", u"Windowsの更新", u"髙橋さん", u"食べられる", u"12月25日に発売"}) {
+        const u16 text = t, r = c.reading_of(text);
+        const bool started = c.start_reconvert(r, text);
+        const View v = c.view();
+        check("original first", started && v.text == text && v.cand_open && !v.cands.empty() && v.cand_sel == 0 && text.compare(0, v.cands[0].size(), v.cands[0]) == 0,
+              to_utf8(text) + " [" + std::to_string(v.spans.size()) + "] " + to_utf8(v.cands.size() > 1 ? v.cands[1] : u16()) + " " + to_utf8(v.cands.size() > 2 ? v.cands[2] : u16()));
+        key(c, Key::Space);
+        check("original next", c.view().text != text && c.converting());
+        key(c, Key::Escape);
+        check("original escape", c.take_commit() == text && !c.composing());
+        c.start_reconvert(r, text);
+        key(c, Key::Enter);
+        check("original enter", c.take_commit() == text && !c.composing());
+    }
+    check("original kana converts", c.start_reconvert(u"かいぎのしりょう", u"かいぎのしりょう") && c.view().text == u"会議の資料", to_utf8(c.view().text));
+    c.cancel();
+    conv.set_typo(true);
+}
+
 static void test_commit_front(Converter& conv, const fs::path& work) {
     UserDict dict(work / "ud_commit.json");
     Learning learn(work / "learn_commit.json");
@@ -243,6 +268,7 @@ int main(int argc, char** argv) {
     test_import(work);
     test_backup(work);
     test_reading(conv, work);
+    test_original_first(conv, work);
     test_commit_front(conv, work);
     printf(failures ? "\n%d FAILED\n" : "\nall ok\n", failures);
     return failures ? 1 : 0;
