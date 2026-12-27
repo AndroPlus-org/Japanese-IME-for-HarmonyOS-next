@@ -34,18 +34,18 @@ bool same_but_space(const u16& a, const u16& b) {
 
 int status_message(Status s) {
     switch (s) {
-        case Status::Disabled: return 408;
-        case Status::NoKey: return 409;
-        case Status::Auth: return 410;
-        case Status::Billing: return 411;
-        case Status::RateLimit: return 412;
-        case Status::Busy: return 413;
-        case Status::Network: return 414;
-        case Status::Refused: return 415;
-        case Status::TooLong: return 406;
-        case Status::BadModel: return 416;
-        case Status::NoHost: return 418;
-        default: return 417;
+        case Status::Disabled: return 9008;
+        case Status::NoKey: return 9009;
+        case Status::Auth: return 9010;
+        case Status::Billing: return 9011;
+        case Status::RateLimit: return 9012;
+        case Status::Busy: return 9013;
+        case Status::Network: return 9014;
+        case Status::Refused: return 9015;
+        case Status::TooLong: return 9006;
+        case Status::BadModel: return 9016;
+        case Status::NoHost: return 9018;
+        default: return 9017;
     }
 }
 }  // namespace
@@ -226,7 +226,7 @@ void Polisher::update_tip() {
     }
     for (auto& j : jobs_) {
         if (j->state != State::Waiting || j->focus != focus_no_ || j->field.root != root) continue;
-        tip_->show(T(401), place(root, j->tip), j->tip_h);
+        tip_->show(T(9001), place(root, j->tip), j->tip_h);
         return;
     }
     tip_->hide();
@@ -253,13 +253,13 @@ void Polisher::start(ITfContext* ctx) {
     busy_ = true;
     struct Done { Polisher* p; ~Done() { p->busy_ = false; p->update_tip(); p->arm(); } } done{this};
 
-    if (!j->field.edit && ctx && !env_.allowed(ctx)) return say(*j, 407);   // Edit のパスワードの欄は polish_read が断る
+    if (!j->field.edit && ctx && !env_.allowed(ctx)) return say(*j, 9007);   // Edit のパスワードの欄は polish_read が断る
     PolishText now;
     switch (polish_read(j->field, env_.cid, now)) {
         case PolishRead::Ok: break;
-        case PolishRead::ReadOnly: return say(*j, 407);
-        case PolishRead::TooLong: return say(*j, 406);
-        default: return say(*j, 405);
+        case PolishRead::ReadOnly: return say(*j, 9007);
+        case PolishRead::TooLong: return say(*j, 9006);
+        default: return say(*j, 9005);
     }
 
     // この欄を推敲しているところ: やめる
@@ -269,7 +269,7 @@ void Polisher::start(ITfContext* ctx) {
         if (o.field.shared && o.focus != focus_no_ && now.text != o.before) continue;   // 同じページの別の欄
         if (o.state != State::Waiting && (o.next > 0 || o.state == State::Settling)) return;   // 書いている途中
         jobs_.erase(it);
-        return say(*j, 404);
+        return say(*j, 9004);
     }
     // 直したままの欄: 元に戻す
     if (!now.sel_len) {
@@ -282,7 +282,7 @@ void Polisher::start(ITfContext* ctx) {
             j->caret = now.sel;
             j->state = State::Ready;
             j->ready = GetTickCount64();
-            if (!polish::plan_edits(j->before, j->after, j->edits)) return say(*j, 419);
+            if (!polish::plan_edits(j->before, j->after, j->edits)) return say(*j, 9019);
             records_.erase(std::next(it).base());
             if (!step(*j)) jobs_.push_back(std::move(j));
             return;
@@ -291,14 +291,14 @@ void Polisher::start(ITfContext* ctx) {
     j->start = now.sel_len ? now.sel : 0;
     size_t len = now.sel_len ? now.sel_len : now.text.size();
     polish::trim_range(now.text, j->start, len);
-    if (len == 0) return say(*j, 405);
-    if (len > polish::MAX_CHARS) return say(*j, 406);
+    if (len == 0) return say(*j, 9005);
+    if (len > polish::MAX_CHARS) return say(*j, 9006);
     j->before = now.text;
     j->target = now.text.substr(j->start, len);
     j->result = now.newline;   // 返事が来るまで、改行の形を覚えておく
     j->id = ++last_id_;
     j->req = env_.send(wnd_, MSG_REPLY, j->id, j->target);
-    if (!j->req) return say(*j, 418);
+    if (!j->req) return say(*j, 9018);
     jobs_.push_back(std::move(j));
 }
 
@@ -318,7 +318,7 @@ void Polisher::on_reply(WPARAM id, polish::Reply& r) {
             polish::trim_range(t, a, n);   // 前後の空白・改行は、送るときに除いてある
             j.result = polish::from_lf(t.substr(a, n), j.before, j.result);
             if (n == 0 || j.result == j.target) {
-                say(j, n == 0 ? 417 : 403);
+                say(j, n == 0 ? 9017 : 9003);
                 jobs_.erase(it);
             } else {
                 j.state = State::Ready;
@@ -356,7 +356,7 @@ bool Polisher::finish(Job& j, const u16& after) {
         records_.push_back({j.field, j.before, after});
         if (records_.size() > RECORDS) records_.pop_front();
     }
-    say(j, j.undo ? 420 : 402);
+    say(j, j.undo ? 9020 : 9002);
     return true;
 }
 
@@ -389,15 +389,15 @@ bool Polisher::step(Job& j) {
     }
     if (j.next == 0) {
         if (now.text == j.before) {
-            if (!j.undo && !plan(j, now.text, j.start)) { say(j, 419); return true; }
+            if (!j.undo && !plan(j, now.text, j.start)) { say(j, 9019); return true; }
         } else {
             if (!here) return false;   // 同じページの別の欄か、変わってしまった元の欄。区別できないので触らない
             // 待っている間に続きを打った: 送った所がそのまま残っていれば、そこだけを直す
             // 離れている間に変わった欄は、短い文だと別の所に同じ文がたまたまあるかもしれないので触らない
             const bool moved = j.focus != focus_no_ && !j.field.edit && j.target.size() < 8;
             const size_t at = j.undo || moved ? u16::npos : polish::locate(now.text, j.target, j.start);
-            if (at == u16::npos) { say(j, 421); return true; }
-            if (!plan(j, now.text, at)) { say(j, 419); return true; }
+            if (at == u16::npos) { say(j, 9021); return true; }
+            if (!plan(j, now.text, at)) { say(j, 9019); return true; }
         }
         j.caret = now.sel;
     } else if (now.text != j.doc) {
@@ -408,7 +408,7 @@ bool Polisher::step(Job& j) {
         const polish::Edit& e = j.edits[j.next];
         if (e.start + e.len > now.text.size() || now.text.compare(e.start, e.len, j.doc, e.start, e.len) != 0) {
             finish(j, now.text);
-            say(j, 422);
+            say(j, 9022);
             return true;
         }
         j.doc = now.text;
