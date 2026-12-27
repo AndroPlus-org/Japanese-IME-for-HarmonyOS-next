@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../core/backup.h"
 #include "../core/clip_rules.h"
 #include "../core/flow.h"
 #include "../core/settings.h"
@@ -43,7 +44,7 @@ constexpr wchar_t VERSION[] = L"1.0.1";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
-    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
+    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES, ID_BACKUP, ID_RESTORE,
 };
 
 // 変換モデル (settings.json の model の値と、画面の表示)。名前は配布の呼び名 (開発名は出さない)
@@ -811,6 +812,88 @@ bool ask_name(HWND owner, NamePrompt& p) {
     DestroyWindow(h);
     SetForegroundWindow(owner);
     return p.accepted;
+}
+
+// ---------------- 単語の登録 (IME のショートカットキー「単語を登録」。設定の窓は開かず、これだけを出す) ----------------
+enum { RW_WORD = 20, RW_READING, RW_POS };
+
+LRESULT CALLBACK rw_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_proc_message(h, m, w, l, dark)) return dark;
+    if (m == WM_COMMAND) {
+        const int id = LOWORD(w);
+        auto text = [h](int c) {
+            HWND e = GetDlgItem(h, c);
+            std::wstring v(size_t(GetWindowTextLengthW(e)) + 1, L'\0');
+            v.resize(size_t(GetWindowTextW(e, v.data(), int(v.size()))));
+            return v;
+        };
+        if (id == RW_POS && HIWORD(w) == CBN_SELCHANGE) {   // 英字の語は、綴りが読みになるので読みは要らない (辞書の管理と同じ)
+            const int p = std::max(0, int(SendDlgItemMessageW(h, RW_POS, CB_GETCURSEL, 0, 0)));
+            EnableWindow(GetDlgItem(h, RW_READING), std::string(pos_items()[size_t(p)].pos) != "latin");
+        } else if (id == IDOK) {
+            const int p = std::max(0, int(SendDlgItemMessageW(h, RW_POS, CB_GETCURSEL, 0, 0)));
+            const auto& pi = pos_items()[size_t(p)];
+            const std::string err = g_dict->add(std::string(pi.pos) == "latin" ? u16() : U(text(RW_READING)), U(text(RW_WORD)), pi.pos, pi.group);
+            if (err.empty()) DestroyWindow(h);
+            else MessageBoxW(h, W8(err).c_str(), T(400), MB_ICONINFORMATION);
+        } else if (id == IDCANCEL) {
+            DestroyWindow(h);
+        }
+        return 0;
+    }
+    if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
+int run_register_word(const std::wstring& reading, const std::wstring& word) {
+    // 前に開いたままの登録の窓は閉じる (新しく選んだ語で開き直す)
+    if (HWND old = FindWindowW(L"ShuntiImeRegister", nullptr)) PostMessageW(old, WM_CLOSE, 0, 0);
+    WNDCLASSEXW wc = {sizeof wc};
+    wc.lpfnWndProc = rw_proc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+    wc.lpszClassName = L"ShuntiImeRegister";
+    RegisterClassExW(&wc);
+    // 打っていた窓と同じ画面の中央に出す
+    MONITORINFO mi = {sizeof mi};
+    POINT pt = {};
+    GetCursorPos(&pt);
+    HWND front = GetForegroundWindow();
+    GetMonitorInfoW(front ? MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi);
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, T(400), style, mi.rcWork.left, mi.rcWork.top, 100, 100, nullptr, nullptr,
+                             GetModuleHandleW(nullptr), nullptr);
+    if (!h) return 1;
+    use_dpi(GetDpiForWindow(h));
+    RECT r = {0, 0, S(400), S(184)};
+    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+    const int ww = r.right - r.left, wh = r.bottom - r.top;
+    SetWindowPos(h, nullptr, (mi.rcWork.left + mi.rcWork.right - ww) / 2, (mi.rcWork.top + mi.rcWork.bottom - wh) / 2, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+    g_wnd = h;
+    make(L"STATIC", T(119), 0, 14, 17, 60, 20, 0);
+    HWND ew = make(L"EDIT", word.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 14, 306, 23, RW_WORD);
+    make(L"STATIC", T(118), 0, 14, 49, 60, 20, 0);
+    HWND er = make(L"EDIT", reading.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 46, 306, 23, RW_READING);
+    make(L"STATIC", T(120), 0, 14, 81, 60, 20, 0);
+    HWND pos = make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 80, 78, 306, 240, RW_POS);
+    for (auto& p : pos_items()) SendMessageW(pos, CB_ADDSTRING, 0, LPARAM(p.label));
+    SendMessageW(pos, CB_SETCURSEL, 0, 0);
+    make(L"STATIC", T(279), 0, 14, 110, 380, 36, 0);
+    make(L"BUTTON", T(278), BS_DEFPUSHBUTTON | WS_TABSTOP, 208, 150, 86, 25, IDOK);
+    make(L"BUTTON", T(249), BS_PUSHBUTTON | WS_TABSTOP, 300, 150, 86, 25, IDCANCEL);
+    apply_window_theme(h);
+    ShowWindow(h, SW_SHOW);
+    SetForegroundWindow(h);
+    HWND first = word.empty() ? ew : er;   // 語が入っていれば、確かめるのは読み
+    SetFocus(first);
+    SendMessageW(first, EM_SETSEL, 0, -1);
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+        if (!IsDialogMessageW(h, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    return 0;
 }
 
 // ---------------- 辞書の管理 (別の窓): 左にすべて・未収録・パック、右にその語の一覧 ----------------
@@ -3047,6 +3130,53 @@ void cut_recent_log() {
 
 void show_settings();
 
+// ---------------- バックアップと復元 (core/backup.h) ----------------
+void backup_save() {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t path[MAX_PATH];
+    swprintf_s(path, L"shunti-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_wnd;
+    of.lpstrFilter = L"shunti IME (*.shuntibackup)\0*.shuntibackup\0";
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.lpstrDefExt = L"shuntibackup";
+    of.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&of)) return;
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const std::string b = make_backup(g_dir);
+    const bool ok = !b.empty() && write_file_atomic(path, b);
+    SetCursor(old);
+    MessageBoxW(g_wnd, T(ok ? 403 : 404), T(401), ok ? MB_ICONINFORMATION : MB_ICONWARNING);
+}
+
+void backup_restore() {
+    wchar_t path[MAX_PATH] = L"";
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_wnd;
+    of.lpstrFilter = L"shunti IME (*.shuntibackup)\0*.shuntibackup\0";
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&of)) return;
+    if (MessageBoxW(g_wnd, T(405), T(402), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    std::string b;
+    const bool read = read_file(path, b);
+    const RestoreError e = read ? restore_backup(g_dir, b) : RestoreError::Broken;
+    SetCursor(old);
+    load_settings(g_dir / L"settings.json", g_s);
+    if (refresh_window_colors()) apply_window_theme(g_wnd);
+    show_settings();
+    if (e == RestoreError::None)
+        MessageBoxW(g_wnd, (std::wstring(T(406)) + L"\n" + (g_dir / BACKUP_BEFORE).wstring()).c_str(), T(402), MB_ICONINFORMATION);
+    else
+        MessageBoxW(g_wnd, T(e == RestoreError::WriteFailed ? 408 : 407), T(402), MB_ICONWARNING);
+}
+
 void build() {
     int y = 8;
     group(T(32), y, 89);
@@ -3101,6 +3231,8 @@ void build() {
     y += 148;
     make(L"BUTTON", T(124), BS_PUSHBUTTON | WS_TABSTOP, 10, y, 120, 25, ID_ADVANCED);
     make(L"BUTTON", T(125), BS_PUSHBUTTON | WS_TABSTOP, 138, y, 120, 25, ID_UPDATE);
+    make(L"BUTTON", T(401), BS_PUSHBUTTON | WS_TABSTOP, 266, y, 110, 25, ID_BACKUP);
+    make(L"BUTTON", T(402), BS_PUSHBUTTON | WS_TABSTOP, 384, y, 86, 25, ID_RESTORE);
     y += 35;
 
     std::wstring about = std::wstring(L"shunti IME ") + VERSION;
@@ -3215,6 +3347,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_ADVANCED) open_advanced();
             else if (id == ID_UPDATE) check_update(true);
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
+            else if (id == ID_BACKUP) backup_save();
+            else if (id == ID_RESTORE) backup_restore();
             else if (id == ID_LOG_CUT) cut_recent_log();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];
@@ -3258,11 +3392,19 @@ void ask_consent() {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     g_dark = os_apps_dark();
+    // ショートカットキー「単語を登録」: --register 読み 単語。登録の小さな窓だけを出す (設定の窓を開いたままでも使える)
+    std::vector<std::wstring> args;
+    int argc = 0;
+    if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+        args.assign(argv, argv + argc);
+        LocalFree(argv);
+    }
+    const bool reg_word = args.size() >= 2 && args[1] == L"--register";
     // ショートカットキー「ユーザー辞書を開く」: --dict なら起動後にユーザー辞書の欄に移る
     const bool open_dict = cmd && wcsstr(cmd, L"--dict") != nullptr;
     // 2 つ目は開かずに、開いている窓を前に出す
-    HANDLE once = CreateMutexW(nullptr, TRUE, L"ShuntiImeSettings");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    HANDLE once = reg_word ? nullptr : CreateMutexW(nullptr, TRUE, L"ShuntiImeSettings");
+    if (!reg_word && GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND other = FindWindowW(L"ShuntiImeSettings", nullptr)) SetForegroundWindow(other);
         return 0;
     }
@@ -3276,6 +3418,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     fs::create_directories(g_dir, ec);
     load_settings(g_dir / L"settings.json", g_s);
     refresh_window_colors();
+    if (reg_word) {
+        UserDict words(g_dir / L"userdict.json");
+        g_dict = &words;
+        return run_register_word(args.size() > 2 ? args[2] : L"", args.size() > 3 ? args[3] : L"");
+    }
     {   // 前の版が AI学習のために残した確定した文 (C 行) を、更新のあと 1 度だけ消す (AI学習がオフでも。IME 側と同じ印)
         std::error_code mc;
         if (!fs::exists(g_dir / L"commit_log_removed", mc)) {

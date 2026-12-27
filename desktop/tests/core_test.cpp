@@ -796,16 +796,19 @@ int main(int argc, char** argv) {
         Settings sb;
         const bool loaded = load_settings(work / "shortcut_kind_settings.json", sb);
         ok_line("press kind settings roundtrip", loaded && sb.shortcuts == kinds);
-        // 古い設定 (shortcuts_v 3) は元の割り当てをそのまま読み、Ctrl 長押しの既定だけを 1 回足す
+        // 古い設定 (shortcuts_v 3) は元の割り当てをそのまま読み、後から増えた既定だけを 1 回足す
         {
             std::ofstream f(work / "shortcut_old_settings.json");
             f << "{\"keymap\":\"msime\",\"shortcuts_v\":3,\"shortcuts\":[\"Ctrl+U=hiragana\",\"Ctrl+Shift+Space=voice_input\"]}\n";
         }
         Settings old;
         const bool old_loaded = load_settings(work / "shortcut_old_settings.json", old);
-        const bool old_ok = old_loaded && old.shortcuts.size() == 3 && old.shortcuts[0].first == "Ctrl+U" &&
+        const bool old_ok = old_loaded && old.shortcuts.size() == 6 && old.shortcuts[0].first == "Ctrl+U" &&
                             old.shortcuts[0].second == "hiragana" && old.shortcuts[1].first == "Ctrl+Shift+Space" &&
-                            old.shortcuts[2].first == press_kind_key("Ctrl", PressKind::Long) && old.shortcuts[2].second == "voice_input";
+                            old.shortcuts[2].first == press_kind_key("Ctrl", PressKind::Long) && old.shortcuts[2].second == "voice_input" &&
+                            old.shortcuts[3] == std::make_pair(std::string("Ctrl+Down"), std::string("seg_commit")) &&
+                            old.shortcuts[4] == std::make_pair(std::string("Ctrl+N"), std::string("seg_commit")) &&
+                            old.shortcuts[5] == std::make_pair(std::string("Ctrl+F7"), std::string("register_word"));
         ok_line("press kind old settings keep entries and add default", old_ok);
         save_settings(work / "shortcut_old_settings.json", old);
         Settings old2;
@@ -813,7 +816,7 @@ int main(int argc, char** argv) {
         ok_line("press kind old settings migration runs once", old2.shortcuts == old.shortcuts);
         std::string saved_text;
         if (std::ifstream f(work / "shortcut_old_settings.json", std::ios::binary); f) saved_text.assign(std::istreambuf_iterator<char>(f), {});
-        ok_line("press kind settings writes v4", saved_text.find("\"shortcuts_v\": 4") != std::string::npos);
+        ok_line("press kind settings writes v5", saved_text.find("\"shortcuts_v\": 5") != std::string::npos);
 
         const PressKey ctrl{SC_VK_CONTROL, false, false, false};
         const PressKey shift{SC_VK_SHIFT, false, false, false};
@@ -2027,11 +2030,11 @@ int main(int argc, char** argv) {
     if (!c.start_reconvert(back, rc_text)) { printf("FAIL start_reconvert original\n"); failures++; }
     keys(c, "{bs}{esc}");   // 読みに戻してからやめても元の文に戻る
     expect("reconvert cancelled", c.take_commit(), rc_text);
-    if (c.reading_of(u"ほかで入れた漢字") != u"") { printf("FAIL reading_of unknown\n"); failures++; }
+    expect("reading_of unknown", c.reading_of(u"ほかで入れた漢字"), u"ほかでいれたかんじ");   // 確定の記録に無い文は辞書から推し量る
     c.options.private_mode = true;
-    keys(c, "himitunokotoba{sp}{enter}");
+    keys(c, "himitunokotoba{f10}{enter}");   // 英字は辞書から推し量らないので、読みが返れば確定の記録が残っている
     u16 secret = c.take_commit();
-    if (!c.reading_of(secret).empty() && secret.find(u'密') != u16::npos) { printf("FAIL private kept\n"); failures++; }
+    if (secret.empty() || !c.reading_of(secret).empty()) { printf("FAIL private kept\n"); failures++; }
     c.options.private_mode = false;
     c.add_romaji(u"xn", u"ん");
     keys(c, "kaxn{enter}");

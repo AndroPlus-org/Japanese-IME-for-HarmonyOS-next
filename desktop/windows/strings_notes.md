@@ -232,3 +232,6 @@ desktop/windows の画面に出る日本語の文言。番号は strings.json �
 | 347 | テーマのファイルが正しくありません。 | settings_app.cpp (te_import) |
 | 348 | テーマを読み込みました。「保存」で使います。 | settings_app.cpp (te_import) |
 | 349〜353 | 今日は・京は・きょうは・俊値・しゅんち | theme_ui.cpp (見た目の編集の見本の候補・読みの帯・新語追加の本文) |
+| 400 | 単語の登録 | settings_app.cpp (ショートカットキー「単語を登録」で出る窓の題) |
+| 401〜402 | バックアップ…・復元… | settings_app.cpp (メインの窓の下のボタンと、知らせの題) |
+| 403〜408 | バックアップ・復元の確認と結果 | settings_app.cpp (backup_save・backup_restore) |
