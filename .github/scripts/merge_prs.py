@@ -5,6 +5,7 @@
 
 prs.json は GitHub API の「PR の一覧」の形 (使うのは number・title・html_url・base.ref・head.ref・head.sha)。
 結果は plan.json に書く。取り込めない PR があれば conflicts に入れ、終了コード 2 で終わる。
+--extra は、上流の PR のほかに最後に取り込むコミット (このリポジトリの PR を試すとき)。
 --rr-cache は git rerere の記録の置き場所。PR どうしのコンフリクトを一度直して記録しておくと、次から同じ直し方を使う。
 """
 import argparse
@@ -27,6 +28,7 @@ def main():
     ap.add_argument('--work', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--rr-cache')
+    ap.add_argument('--extra', help='最後に取り込むコミット (リポジトリの URL:コミット)')
     a = ap.parse_args()
     work = os.path.abspath(a.work)
 
@@ -83,6 +85,13 @@ def main():
         alone = git('merge-tree', '--write-tree', f'refs/remotes/upstream/{p["base"]["ref"]}', ref, check=False).returncode
         info['kind'] = 'upstream' if alone else 'other_pr'
         conflicts.append(info)
+
+    if a.extra:
+        repo, sha = a.extra.rsplit(':', 1)
+        git('fetch', '-q', repo, sha)
+        r = git('merge', '-q', '--no-edit', 'FETCH_HEAD', check=False)
+        if r.returncode:
+            sys.exit(f'試す PR を取り込めない: {conflicted()}\n{r.stdout}')
 
     listing = [l for l in git('ls-tree', '-r', 'HEAD', '--', *PATHS).stdout.splitlines() if not l.split('\t', 1)[1].startswith(IGNORE)]
     plan = {'upstream_branch': default, 'upstream_sha': upstream_sha, 'base_sha': base_sha, 'included': included, 'conflicts': conflicts,
