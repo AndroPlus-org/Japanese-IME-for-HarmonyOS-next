@@ -2103,16 +2103,20 @@ PosRects resolve_vertical(HRESULT hr_range, const RECT& range, HRESULT hr_sel, c
     return p;
 }
 
-// 縦書きで、入力中の字が次の列へ折り返しているとき、その列まで避ける四角。from = 入力中の字の頭から何字目を head にしたか
-RECT vertical_columns(TfEditCookie ec, ITfContextView* view, ITfRange* range, LONG from, const PosRects& p, const RECT& head) {
-    if (!view || !range || !p.ok || p.from_sel || p.from_cache) return head;
+// 縦書きで、候補の窓などが避ける四角。head から下はこれから字が続く所なので画面の下の端まで、
+// 入力中の字が次の列へ折り返しているときはその列まで広げる。from = 入力中の字の頭から何字目を head にしたか
+RECT vertical_line(TfEditCookie ec, ITfContextView* view, ITfRange* range, LONG from, const PosRects& p, RECT head) {
     ComPtr<ITfRange> rest;
-    if (FAILED(range->Clone(&rest))) return head;
-    LONG moved = 0;
-    BOOL clipped = FALSE;
-    RECT rc = {};
-    rest->ShiftStart(ec, from, &moved, nullptr);
-    return view->GetTextExt(ec, rest.Get(), &rc, &clipped) == S_OK ? widen_to_columns(head, rc) : head;
+    if (view && range && p.ok && !p.from_sel && !p.from_cache && SUCCEEDED(range->Clone(&rest))) {
+        LONG moved = 0;
+        BOOL clipped = FALSE;
+        RECT rc = {};
+        rest->ShiftStart(ec, from, &moved, nullptr);
+        if (view->GetTextExt(ec, rest.Get(), &rc, &clipped) == S_OK) head = widen_to_columns(head, rc);
+    }
+    MONITORINFO mi = {sizeof mi};
+    if (GetMonitorInfoW(MonitorFromRect(&head, MONITOR_DEFAULTTONEAREST), &mi)) head.bottom = std::max(head.bottom, mi.rcWork.bottom);
+    return head;
 }
 
 // デバッグ用のビルド (SHUNTI_INPUT_LOG) だけ、位置取りの値を %APPDATA%\shunti IME\debug_input_log.jsonl に書く
@@ -2207,7 +2211,7 @@ void TextService::update_strip(TfEditCookie ec, ITfContext* ctx, const View& v) 
         : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x, &caret_rc_, caret_root_, 0);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
-    if (strip_.vertical) rc = vertical_columns(ec, view.Get(), r.Get(), 0, p, rc);
+    if (strip_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), 0, p, rc);
     log_position(app_name(), "strip", p, rc, hwnd);
     strip_.show(v.typed, v.typed_fixed, v.typed_mark, rc, hwnd, v.typed_heat);
 }
@@ -2322,7 +2326,7 @@ void TextService::update_candidates(TfEditCookie ec, ITfContext* ctx, const View
         : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, left_shift, near_x, &caret_rc_, caret_root_, cache_shift);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
-    if (cand_.vertical) rc = vertical_columns(ec, view.Get(), r.Get(), at, p, rc);
+    if (cand_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), at, p, rc);
     log_position(app_name(), "cand", p, rc, hwnd);
     cand_.set_tree(v.tree, v.tree_rs, v.tree_re, v.cand_short, v.cand_scores, v.cand_fork);
     cand_.avoid = strip_.shown_rect();
@@ -2545,7 +2549,7 @@ void TextService::voice_update_candidates(TfEditCookie ec, ITfContext* ctx) {
         : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x, &caret_rc_, caret_root_, 0);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
-    if (cand_.vertical) rc = vertical_columns(ec, view.Get(), r.Get(), off, p, rc);
+    if (cand_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), off, p, rc);
     log_position(app_name(), "voice", p, rc, hwnd);
     cand_.label.clear();
     cand_.set_tree({}, -1, -1);

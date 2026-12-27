@@ -135,6 +135,9 @@ static void test_place() {
     ok("left of the line", r.right == 496 && r.top == 100);
     ok("does not cover the rest of the line", !overlap(r, line));
 
+    r = at(place_beside({500, 100, 520, 800}, 200, 150, wa, none, 4), 200, 150);
+    ok("same place for the whole line", r.right == 496 && r.top == 100);
+
     r = at(place_beside({60, 100, 80, 120}, 200, 150, wa, none, 4), 200, 150);
     ok("right when the left has no room", r.left == 84 && r.top == 100);
 
