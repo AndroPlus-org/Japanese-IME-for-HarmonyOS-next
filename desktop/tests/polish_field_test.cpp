@@ -564,6 +564,7 @@ static void test_chromium() {
         st.focus(x);
         SetFocus(x ? g_child : nullptr);
         p->on_focus_changed();
+        printf("   go %p focus %p child %p active %p\n", (void*)x, (void*)GetFocus(), (void*)g_child, (void*)GetActiveWindow());
     };
     go(&a);
     press(*p);
