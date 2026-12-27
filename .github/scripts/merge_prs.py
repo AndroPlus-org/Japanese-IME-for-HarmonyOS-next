@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""上流の最新のソースに、このフォークから上流へ出している PR をすべて取り込む。
+
+  python3 merge_prs.py --prs prs.json --work <空のフォルダ> --out plan.json [--rr-cache <フォルダ>]
+
+prs.json は GitHub API の「PR の一覧」の形 (使うのは number・title・html_url・base.ref・head.ref・head.sha)。
+結果は plan.json に書く。取り込めない PR があれば conflicts に入れ、終了コード 2 で終わる。
+--rr-cache は git rerere の記録の置き場所。PR どうしのコンフリクトを一度直して記録しておくと、次から同じ直し方を使う。
+"""
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+
+UPSTREAM = 'https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next'
+# Windows 版の中身が変わったかどうかを見る場所 (ここが前と同じなら出し直さない)
+PATHS = ['desktop', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'tools/ai_assets.json', 'tools/fetch_ai_assets.py']
+IGNORE = ('desktop/linux/', 'desktop/tests/', 'desktop/tools/')
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--prs', required=True)
+    ap.add_argument('--work', required=True)
+    ap.add_argument('--out', required=True)
+    ap.add_argument('--rr-cache')
+    a = ap.parse_args()
+    work = os.path.abspath(a.work)
+
+    def git(*args, check=True):
+        r = subprocess.run(['git', '-C', work, *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8')
+        if check and r.returncode:
+            sys.exit(f'git {" ".join(args)}\n{r.stdout}')
+        return r
+
+    def conflicted():
+        return git('diff', '--name-only', '--diff-filter=U').stdout.split('\n')[:-1]
+
+    prs = sorted(json.load(open(a.prs, encoding='utf-8')), key=lambda p: p['number'])
+    os.makedirs(work, exist_ok=True)
+    git('init', '-q')
+    for k, v in {'user.name': 'windows-build', 'user.email': 'windows-build@users.noreply.github.com', 'core.autocrlf': 'false',
+                 'rerere.enabled': 'true', 'rerere.autoupdate': 'true', 'merge.conflictStyle': 'merge'}.items():
+        git('config', k, v)
+    if git('remote', 'get-url', 'upstream', check=False).returncode:
+        git('remote', 'add', 'upstream', UPSTREAM)
+    if a.rr_cache and os.path.isdir(a.rr_cache):
+        shutil.copytree(a.rr_cache, os.path.join(work, '.git', 'rr-cache'), dirs_exist_ok=True)
+
+    # 既定のブランチと、PR の出し先のブランチ (feature/windows など) を取ってくる
+    head = git('ls-remote', '--symref', 'upstream', 'HEAD').stdout
+    default = next(l.split()[1][len('refs/heads/'):] for l in head.splitlines() if l.startswith('ref: '))
+    bases = [default] + sorted({p['base']['ref'] for p in prs} - {default})
+    git('fetch', '-q', 'upstream', *[f'+refs/heads/{b}:refs/remotes/upstream/{b}' for b in bases],
+        *[f'+refs/pull/{p["number"]}/head:refs/prs/{p["number"]}' for p in prs])
+
+    git('checkout', '-q', '--detach', f'refs/remotes/upstream/{default}')
+    for b in bases[1:]:
+        if git('merge', '-q', '--no-edit', f'refs/remotes/upstream/{b}', check=False).returncode:
+            sys.exit(f'上流の {default} と {b} を合わせられない: {conflicted()}')
+    base_sha = git('rev-parse', 'HEAD').stdout.strip()
+    upstream_sha = git('rev-parse', f'refs/remotes/upstream/{default}').stdout.strip()
+
+    included, conflicts = [], []
+    for p in prs:
+        ref = f'refs/prs/{p["number"]}'
+        info = {'number': p['number'], 'title': p['title'], 'url': p['html_url'], 'base': p['base']['ref'],
+                'branch': p['head']['ref'], 'sha': git('rev-parse', ref).stdout.strip()}
+        r = git('merge', '-q', '--no-edit', ref, check=False)
+        if r.returncode and not conflicted() and git('rev-parse', '-q', '--verify', 'MERGE_HEAD', check=False).returncode == 0:
+            r = git('commit', '-q', '--no-edit', check=False)   # rerere が前と同じ直し方で直せた
+        if r.returncode == 0:
+            included.append(info)
+            continue
+        info['files'] = conflicted()
+        if not info['files']:
+            sys.exit(f'PR {p["number"]} の取り込みに失敗\n{r.stdout}')
+        git('merge', '--abort', check=False)
+        # PR の出し先のブランチとだけ合わせてみて、PR 自体の遅れか、ほかの PR との重なりかを分ける
+        alone = git('merge-tree', '--write-tree', f'refs/remotes/upstream/{p["base"]["ref"]}', ref, check=False).returncode
+        info['kind'] = 'upstream' if alone else 'other_pr'
+        conflicts.append(info)
+
+    listing = [l for l in git('ls-tree', '-r', 'HEAD', '--', *PATHS).stdout.splitlines() if not l.split('\t', 1)[1].startswith(IGNORE)]
+    plan = {'upstream_branch': default, 'upstream_sha': upstream_sha, 'base_sha': base_sha, 'included': included, 'conflicts': conflicts,
+            'content_key': hashlib.sha256('\n'.join(listing).encode()).hexdigest()}
+    with open(a.out, 'w', encoding='utf-8') as f:
+        json.dump(plan, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    print(json.dumps(plan, ensure_ascii=False, indent=2))
+    sys.exit(2 if conflicts else 0)
+
+
+if __name__ == '__main__':
+    main()
