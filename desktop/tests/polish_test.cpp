@@ -95,6 +95,7 @@ int main(int argc, char** argv) {
         ok("no sampling", !v.get("temperature") && !v.get("thinking"));
     }
     ok("reply", parse_reply(200, message("end_turn", "{\"text\":\"直した文\\r\\n次\"}")).text == "直した文\n次");
+    ok("reply draft", parse_reply(200, message("end_turn", "{\"kind\":\"draft\",\"text\":\"ぜひレビューさせてください。\"}")).text == "ぜひレビューさせてください。");
     ok("reply status", parse_reply(200, message("end_turn", "{\"text\":\"a\"}")).status == Status::Ok);
     ok("reply refusal", parse_reply(200, message("refusal", "")).status == Status::Refused);
     ok("reply cut", parse_reply(200, message("max_tokens", "{\"text\":\"直し")).status == Status::BadReply);

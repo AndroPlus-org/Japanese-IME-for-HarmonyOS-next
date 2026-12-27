@@ -1995,7 +1995,7 @@ void open_polish() {
     g_wnd = g_pl;
     g_loading = true;
     make(L"BUTTON", T(425), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 12, 490, 22, PL_ON);
-    make(L"STATIC", T(426), 0, 14, 40, 492, 86, PL_NOTE);
+    make(L"STATIC", T(426), 0, 14, 38, 492, 94, PL_NOTE);
     make(L"STATIC", T(427), 0, 14, 137, 76, 20, 0);
     HWND key = make(L"EDIT", L"", ES_AUTOHSCROLL | ES_PASSWORD | WS_BORDER | WS_TABSTOP, 94, 134, 236, 23, PL_KEY);
     SendMessageW(key, EM_SETLIMITTEXT, 400, 0);
