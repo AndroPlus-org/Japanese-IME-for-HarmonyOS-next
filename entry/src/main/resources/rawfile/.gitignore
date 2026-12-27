@@ -1,0 +1,14 @@
+# Build intermediates written by tools/mozc_data/build_mozc_engine.py and
+# the JMdict/SudachiDict augmentation scripts, consumed by
+# tools/mozc_data/convert_to_binary.py -- never shipped in the app (see
+# tools/mozc_data/README.md's "On-device format" section). Regenerating
+# track B locally recreates these next to the actual shipped mozc_*.bin/
+# mozc_readings.json/mozc_*_surfaces.json/mozc_*_index.bin files; don't
+# `git add` them.
+mozc_dict.json
+mozc_costs.json
+
+# 注意: gitignore は「同梱されない」ことを意味しない。rawfile 配下のファイルは
+# 追跡の有無に関わらず HAP に丸ごと入る。上の2つを生成したまま置いておくと
+# 85MB が黙って同梱される (実際に一度そうなり、HAP が 98MB -> 181MB になった)。
+# convert_to_binary.py を回したあとは必ず消すこと。

@@ -1,0 +1,8 @@
+{
+  "modelVersion": "6.0.1",
+  "name": "shunti-ime",
+  "author": "shunti",
+  "version": "1.0.0",
+  "description": "shunti IME — Japanese Input Method for HarmonyOS NEXT",
+  "dependencies": {}
+}

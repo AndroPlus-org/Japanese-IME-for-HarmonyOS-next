@@ -1,0 +1,49 @@
+# Claude Code local tooling state (e.g. background-agent worktrees) --
+# never part of the project itself.
+.claude/
+
+# 開発ビルドの入力ログ (ime/InputLog.ets)。実際に打った文がそのまま入るので、
+# private リポジトリであってもコミットしない -- clone・バックアップ・
+# コラボレータに渡り、git 履歴からは消せない。
+# tools/pull_input_log.js の保存先は tools/.inputlog/。
+*.jsonl
+debug_input_log*
+tools/.inputlog/
+__pycache__/
+tools/.cache/
+
+# 署名情報。build-profile.json5 自体は追跡対象だが、ローカルで
+# signingConfigs (リリース用 .p12/.p7b のパスと storePassword/keyPassword) を
+# 足して使うため、その変更は絶対にコミットしない。このリポジトリは public。
+# ファイル本体は git update-index --skip-worktree で変更を無視させてある
+# (解除は --no-skip-worktree)。控えのバックアップもここで弾く。
+build-profile.json5.release-backup
+*.p12
+*.p7b
+*.cer
+
+# ビルド生成物・IDE の作業状態 (/build/ は署名済み .app の出力先)
+/build/
+.hvigor/
+.idea/
+entry/build/
+entry/.preview/
+
+# 端末ごとの SDK パス。個人のユーザー名が入るので追跡しない
+local.properties
+
+# AI 変換 (shuntelligence) の辞書とモデル。大きいので GitHub Releases に置く
+# (tools/ai_assets.json と tools/fetch_ai_assets.py)。ネイティブのビルドの生成物も入れない
+entry/src/main/resources/rawfile/kkc_lex.bin
+entry/src/main/resources/rawfile/kkc_model.bin
+entry/.cxx/
+entry/oh_modules/
+oh_modules/
+
+# 軽量・高精度の変換モデル (PC・Android。tools/fetch_ai_assets.py で取得)
+models/
+desktop/tests/*.obj
+
+# 声のモデルは models/ から写す (Android と同じく Release の資産で配る)
+entry/src/main/resources/rawfile/voice_e3.bin
+entry/src/main/resources/rawfile/voice_xs3l0.bin
