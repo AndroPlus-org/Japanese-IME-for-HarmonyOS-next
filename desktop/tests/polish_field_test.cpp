@@ -563,8 +563,9 @@ static void test_chromium() {
     auto go = [&](Box* x) {   // ブラウザの中で欄を移る (null = 別のアプリに移る)
         st.focus(x);
         SetFocus(x ? g_child : nullptr);
+        g_tm->SetFocus(nullptr);   // 同じ種類の欄に移るときも、いったん外して付け直す (TSFBridge の OnTextInputTypeChanged)
+        if (x) g_tm->SetFocus(d.dm.Get());
         p->on_focus_changed();
-        printf("   go %p focus %p child %p active %p\n", (void*)x, (void*)GetFocus(), (void*)g_child, (void*)GetActiveWindow());
     };
     go(&a);
     press(*p);
