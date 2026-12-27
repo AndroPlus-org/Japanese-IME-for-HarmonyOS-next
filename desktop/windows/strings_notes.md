@@ -220,6 +220,9 @@ desktop/windows の画面に出る日本語の文言。番号は strings.json �
 | 320 | 未知語を覚える | settings_app.cpp (学習の欄。既定はオン。オフで「読みを推し量って覚える」を止める。12/24) |
 | 321 | 「日本語入力をオン」はオフのときだけ。オンでは同じキーの次の割り当てが効きます | settings_app.cpp (キー割り当ての説明) |
 | 322 | 見た目を編集… | settings_app.cpp (詳細設定の「表示」のボタン) |
+| 400 | 単語の登録 | settings_app.cpp (ショートカットキー「単語を登録」で出る窓の題) |
+| 401〜402 | バックアップ…・復元… | settings_app.cpp (メインの窓の下のボタンと、知らせの題) |
+| 403〜408 | バックアップ・復元の確認と結果 | settings_app.cpp (backup_save・backup_restore) |
 | 323 | shunti IME の見た目の編集 | settings_app.cpp (見た目の編集の窓の題) |
 | 324〜332 | 背景・文字・補助の文字・候補の背景・読みの帯の背景・選んだ候補の背景・選んだ候補の文字・アクセント・枠線 | settings_app.cpp (見た目の編集の色の欄) |
 | 333〜336 | 角の丸み・候補の行の間・文字の大きさ (%)・不透明度 (%) | settings_app.cpp (見た目の編集の数値の欄) |
@@ -232,6 +235,3 @@ desktop/windows の画面に出る日本語の文言。番号は strings.json �
 | 347 | テーマのファイルが正しくありません。 | settings_app.cpp (te_import) |
 | 348 | テーマを読み込みました。「保存」で使います。 | settings_app.cpp (te_import) |
 | 349〜353 | 今日は・京は・きょうは・俊値・しゅんち | theme_ui.cpp (見た目の編集の見本の候補・読みの帯・新語追加の本文) |
-| 400 | 単語の登録 | settings_app.cpp (ショートカットキー「単語を登録」で出る窓の題) |
-| 401〜402 | バックアップ…・復元… | settings_app.cpp (メインの窓の下のボタンと、知らせの題) |
-| 403〜408 | バックアップ・復元の確認と結果 | settings_app.cpp (backup_save・backup_restore) |
