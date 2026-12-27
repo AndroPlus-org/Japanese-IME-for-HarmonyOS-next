@@ -47,7 +47,7 @@
       <h2 class="section-label" id="app-title">入力した内容は端末の中だけで処理します</h2>
       <div class="group">
         <ul class="plain-list">
-          <li>変換は端末の中で完結し、打った文字や変換の履歴を外部のサーバーに送信しません。</li>
+          <li>変換は端末の中で完結し、打った文字や変換の履歴を外部のサーバーに送信しません。例外は、Windows 版で自分でオンにしたときだけ働く「AI 推敲」です（下で説明します）。</li>
           <li>学習した内容とユーザー辞書は、端末の中にだけ保存します。保存先は、Windows 版が <code>%APPDATA%\shunti IME</code>、Linux 版が <code>~/.local/share/shunti-ime</code>、Android 版と HarmonyOS 版がアプリ専用の領域です。</li>
           <li>アプリを削除すると、保存したデータも消えます。ただし Windows 版の <code>%APPDATA%\shunti IME</code> と Linux 版の <code>~/.local/share/shunti-ime</code> は、手動で削除するまで残ります。</li>
           <li>Android 版は、インターネット通信の権限を持っていません。</li>
@@ -56,12 +56,13 @@
     </section>
 
     <section class="section" aria-labelledby="update-title">
-      <h2 class="section-label" id="update-title">外部と通信するのは Windows 版の「更新を確認」だけです</h2>
+      <h2 class="section-label" id="update-title">外部と通信するのは Windows 版の「更新を確認」と「AI 推敲」だけです</h2>
       <div class="group">
         <ul class="plain-list">
           <li>Windows 版の設定画面には「更新を確認」ボタンがあります。押すと GitHub の API（api.github.com）に接続して、Windows 版の最新リリースを調べます。新しい版があれば、確認の画面で「はい」を選んだときに GitHub から zip をダウンロードして入れ替えます。</li>
           <li>設定画面を開いたときにも、24 時間に 1 回まで同じ確認を自動で行います。自動の確認では、新しい版がある場合にだけ更新するか確認する画面を出します。</li>
           <li>この通信で GitHub に届くのは、通常の HTTPS 通信と同じ情報（IP アドレスや OS・通信ソフトの種類など）です。入力した文字、学習した内容、ユーザー辞書は送りません。</li>
+          <li>Windows 版の「AI 推敲」は、初めはオフです。自分の API キーを入れてオンにすると、入力欄で右 Ctrl を長押ししたときだけ、その欄の文（選んでいれば選んだ所）を Anthropic の Claude API（api.anthropic.com）に送り、直した文を受け取ります。長押ししない限り送りません。パスワードの欄からは送りません。送った文の扱いは Anthropic の規約に従います。API キーはパソコンの中に暗号化して保存します。</li>
           <li>ほかの OS の版には、変換のために外部と通信する機能はありません。入力した文字や学習の内容を外部に送る機能もありません。</li>
         </ul>
       </div>

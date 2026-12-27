@@ -204,6 +204,9 @@ bool load_settings(const fs::path& p, Settings& s) {
     boolean("punct_commit", s.punct_commit);
     boolean("clip_history", s.clip_history);
     boolean("voice_auto_commit", s.voice_auto_commit);
+    boolean("polish", s.polish);
+    str("polish_model", s.polish_model);
+    str("polish_instruction", s.polish_instruction);
     str("voice_hold_mode", s.voice_hold_mode);
     if (s.voice_hold_mode != "hold" && s.voice_hold_mode != "toggle") s.voice_hold_mode = "hold";
     boolean("mode_tip", s.mode_tip);
@@ -307,6 +310,9 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"punct_commit\": ") + b(s.punct_commit) + ",\n";
     o += std::string("  \"clip_history\": ") + b(s.clip_history) + ",\n";
     o += std::string("  \"voice_auto_commit\": ") + b(s.voice_auto_commit) + ",\n";
+    o += std::string("  \"polish\": ") + b(s.polish) + ",\n";
+    o += "  \"polish_model\": " + json::quote(s.polish_model) + ",\n";
+    o += "  \"polish_instruction\": " + json::quote(s.polish_instruction) + ",\n";
     o += "  \"voice_hold_mode\": " + json::quote(s.voice_hold_mode) + ",\n";
     o += std::string("  \"mode_tip\": ") + b(s.mode_tip) + ",\n";
     o += std::string("  \"voice_learn\": ") + b(s.voice_learn) + ",\n";
