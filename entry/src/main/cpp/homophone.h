@@ -3,7 +3,7 @@
 //
 // - 構成 → 校正 (原稿を書き上げて構成を頼む): Wikipedia の文で測ると、モデルは 校正 が正しい文でもほとんど 構成 にしていた。
 //   構成 のほうがずっと多い語なので、校正 の点数をいつも上げると 構成 が正しい文が壊れる
-// - 現行 → 原稿 (現行の構成を考える): モデルはどちらも 95% ほど当てる。間違えやすい言い方だけを、点数の差が小さいときに直す
+// - 現行 → 原稿 (現行の構成を考える) と、逆の 原稿 → 現行 (原稿を維持する): モデルはどちらも 95% ほど当てる。間違えやすい言い方だけを、点数の差が小さいときに直す
 #pragma once
 #include <initializer_list>
 #include <iterator>
@@ -74,6 +74,27 @@ inline bool is_manuscript(const str& pre, const str& post) {
            any({U"記事", U"雑誌", U"執筆", U"連載", U"編集者", U"締め切り", U"締切", U"入稿", U"読者", U"段落", U"見出し", U"出版"}, near);
 }
 
+// 原稿 の前の文 pre・後ろの文 post から、現行 と言い切れるか
+inline bool is_current(const str& pre, const str& post) {
+    if (is_manuscript(pre, post)) return false;   // 下の 2 つの規則が互いに打ち消さないように
+    const auto next = [&](const char32_t* t) { return starts(post, t); };
+    const auto near = [&](const char32_t* t) { return has(pre, t) || has(post, t); };
+    // じかに続けば 現行 に決まる語 (現行モデル・現行制度)。原稿用紙・原稿料 などは入れない
+    if (any({U"記事", U"作品", U"制度", U"法", U"憲法", U"刑法", U"民法", U"版", U"モデル", U"車", U"機", U"型", U"品", U"世代", U"シリーズ", U"路線", U"ダイヤ", U"ルール",
+             U"システム", U"バージョン", U"ヴァージョン", U"プラン", U"サービス", U"契約", U"体制"}, next)) return true;
+    // 書き物の話なら 原稿 のまま (原稿の質を維持する・原稿のまま入稿する)
+    if (any({U"執筆", U"編集者", U"連載", U"入稿", U"校正", U"校閲", U"推敲", U"締め切り", U"締切", U"〆切", U"作家", U"著者", U"書き上げ", U"掲載", U"出版", U"講演", U"スピーチ",
+             U"手書き", U"直筆", U"質", U"クオリティ", U"ペース"}, near)) return false;
+    // 今のままにする・今のものと比べる言い方
+    if (any({U"を維持", U"を踏襲", U"を継続", U"を据え置", U"のまま使", U"のまま維持", U"のまま運用", U"のまま継続", U"のまま続", U"のまま据え", U"のままで良", U"のままでよ",
+             U"のままでい", U"のままで問題", U"のままで大丈夫", U"とは異な", U"とは違", U"より安", U"より高", U"より早", U"より速", U"より大き", U"より小さ", U"より広", U"より軽",
+             U"より優", U"の制度", U"の法", U"の体制", U"のシステム", U"のモデル", U"の機種", U"のバージョン", U"のヴァージョン", U"のやり方", U"の運用", U"の契約", U"のレーベル",
+             U"のシリーズ", U"の車両", U"の路線", U"のダイヤ", U"の設備", U"のプラン", U"のサービス", U"の記事"}, next)) return true;
+    // 現行の〜を維持する (同じ節の中だけ)
+    const str clause = post.substr(0, post.find_first_of(U"、。"));
+    return next(U"の") && any({U"を維持", U"を踏襲", U"を据え置"}, [&](const char32_t* t) { return has(clause, t); });
+}
+
 struct Rule {
     const char32_t* from;
     const char32_t* to;
@@ -81,6 +102,7 @@ struct Rule {
     bool (*test)(const str& pre, const str& post);
 };
 constexpr Rule RULES[] = {   // 上から順に当てる (原稿 に直してから 校正 を見る)
+    {U"原稿", U"現行", 2500.0, is_current},
     {U"現行", U"原稿", 2500.0, is_manuscript},
     {U"構成", U"校正", 1e9, is_proofreading},
 };
