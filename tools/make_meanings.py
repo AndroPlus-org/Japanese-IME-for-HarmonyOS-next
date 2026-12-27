@@ -30,6 +30,10 @@ SKIP_TEXT = re.compile('性交|性行為|口淫|性器|陰茎|陰部|自慰|射�
 SEE_ALSO = re.compile('^(（[^）]*）)?[:：]?詳細は.*参照|^「[^」]*」(を|も)?参照。?$|^「[^」]*」の(連用形|未然形|連体形|終止形|仮定形|命令形|活用形).*$|^(（[^）]*）)+$')
 
 
+# 語義の番号。「1. 」は空白の所で改行されて番号だけの行ができるので、丸数字を付ける
+NUMBERS = '①②③④⑤⑥⑦⑧⑨'
+
+
 def hira(s):
     return ''.join(chr(ord(c) - 0x60) if 'ァ' <= c <= 'ヶ' else c for c in s)
 
@@ -50,7 +54,8 @@ def read_usage(path):
     for line in open(path, encoding='utf-8'):
         p = line.rstrip('\n').split('\t')
         if len(p) == 4 and not line.startswith('#') and p[3]:
-            rows.append((p[1], [p[0]], p[3].strip()))   # 改行ははじめから \n と書いてある
+            text = re.sub(r'(^|\\n)([1-9])\. ?', lambda m: m[1] + NUMBERS[int(m[2]) - 1], p[3].strip())   # 改行ははじめから \n と書いてある
+            rows.append((p[1], [p[0]], text))
     return rows
 
 
@@ -90,7 +95,7 @@ def read_wiktionary(path):
         if suru and word in nouns:
             continue
         texts = texts[:MAX_SENSES]
-        rows.append((word, readings, texts[0] if len(texts) == 1 else '\\n'.join(f'{i}. {t}' for i, t in enumerate(texts, 1))))
+        rows.append((word, readings, texts[0] if len(texts) == 1 else '\\n'.join(NUMBERS[i] + t for i, t in enumerate(texts))))
     return rows, links
 
 
