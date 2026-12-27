@@ -1,0 +1,81 @@
+{
+  "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
+  "upstream_sha": "1c125595ad0549f47cc697bab2df0437e1e8fefe",
+  "base_sha": "1c125595ad0549f47cc697bab2df0437e1e8fefe",
+  "included": [
+    {
+      "number": 76,
+      "title": "PC: 入力の続きの予測を、スペースで変換した後と文の途中でも出す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/76",
+      "base": "feature/windows",
+      "branch": "predict-longer-words",
+      "sha": "dc3dcfb3e1a1fa66c9ca94b092b7e8d4bef3c75e"
+    },
+    {
+      "number": 78,
+      "title": "Windows: 辞書の管理で、登録した単語を編集できるようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/78",
+      "base": "feature/windows",
+      "branch": "edit-user-dict",
+      "sha": "367f238e4d756308e29a63c1929afd40b7d5028f"
+    },
+    {
+      "number": 79,
+      "title": "Windows: 上書きインストールに失敗し、IME が使えなくなることがある問題を直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/79",
+      "base": "feature/windows",
+      "branch": "fix-install-host-lock",
+      "sha": "aa14cca2a1c3672ee4cd77df4290634377f1938b"
+    },
+    {
+      "number": 80,
+      "title": "予測: 「インストール」「自分」「基本的」などの単語も候補に出す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/80",
+      "base": "feature/windows",
+      "branch": "predict-sahen-nouns",
+      "sha": "15d2449829c354fad54660a32603f6fbc5edfe25"
+    },
+    {
+      "number": 82,
+      "title": "PC: 学習が消える・余計な言葉が付く・候補を消すと文が崩れる不具合を直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/82",
+      "base": "feature/windows",
+      "branch": "fix-learning-space-tree-delete",
+      "sha": "cd0c533994dda8a2598e7ea9d9a95acf68714233"
+    },
+    {
+      "number": 83,
+      "title": "PC: 消した候補が次の変換でまた出る不具合と、解放済みのメモリを読む不具合を直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/83",
+      "base": "feature/windows",
+      "branch": "fix-hidden-cands-fork-ref",
+      "sha": "67b9ebd5a525ee972fa2edcb1ca6c967c19d507b"
+    },
+    {
+      "number": 84,
+      "title": "Windows: 配布版から開発用の機能を外し、消したデータなどが残る不具合を直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/84",
+      "base": "feature/windows",
+      "branch": "fix-privacy",
+      "sha": "aad9947e0cfa8549e0b478a09337dab6eacb7da9"
+    },
+    {
+      "number": 85,
+      "title": "変換: 「まるいち」「いち」で丸数字の ① を候補の上の方に出す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/85",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "circled-numbers",
+      "sha": "7bf8535f261f540d5d5aef9e6233d5cb20903468"
+    },
+    {
+      "number": 94,
+      "title": "Windows: ログイン直後に音声入力の窓が勝手に出てしまう不具合を直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/94",
+      "base": "feature/windows",
+      "branch": "fix-voice-preload-shown",
+      "sha": "cb1715a40f4461a16d437e09dc41c4134867f9e0"
+    }
+  ],
+  "conflicts": [],
+  "content_key": "d1d93f856b172c452096fe9073d8eae018bb7dea06d41c1397ea2a0b4c4575ae"
+}
