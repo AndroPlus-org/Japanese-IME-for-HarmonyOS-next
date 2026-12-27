@@ -200,6 +200,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     if (const json::Value* x = v.get("tree_v"); !x || x->type != json::Value::Number || int(x->num) < 1) s.cand_tree = true;
     boolean("rephrase", s.rephrase);
     boolean("proofread", s.proofread);
+    boolean("show_meaning", s.show_meaning);
     boolean("space_literal", s.space_literal);
     boolean("punct_commit", s.punct_commit);
     boolean("clip_history", s.clip_history);
@@ -225,6 +226,8 @@ bool load_settings(const fs::path& p, Settings& s) {
     if (const json::Value* x = v.get("ctx_right"); x && x->type == json::Value::Number) s.ctx_right = std::clamp(int(x->num), 0, CTX_LIMIT);
     if (const json::Value* x = v.get("numpad"); x && x->type == json::Value::Number) s.numpad = std::clamp(int(x->num), 0, 3);
     if (const json::Value* x = v.get("page_size"); x && x->type == json::Value::Number) s.page_size = std::clamp(int(x->num), 5, 9);
+    boolean("date_full_paren", s.date_full_paren);
+    if (const json::Value* x = v.get("date_top"); x && x->type == json::Value::Number) s.date_top = std::clamp(int(x->num), -1, 12);
     boolean("muhenkan_off", s.muhenkan_off);
     boolean("reconvert", s.reconvert);
     boolean("private_mode", s.private_mode);
@@ -273,6 +276,12 @@ bool load_settings(const fs::path& p, Settings& s) {
             for (auto& p : s.shortcuts) used |= p.first == long_ctrl;
             if (!used) s.shortcuts.push_back({long_ctrl, "voice_input"});
         }
+        if (shortcuts_v <= 4)   // 版 5: 部分確定と単語登録。同じキーを使っていれば足さない
+            for (auto& d : shortcuts_added_v5(s.keymap)) {
+                bool used = false;
+                for (auto& p : s.shortcuts) used |= p.first == d.first;
+                if (!used) s.shortcuts.push_back(d);
+            }
     } else {
         auto defs = build_default_shortcuts(s.keymap, s.ctrl_keys, s.ctrl_space, s.muhenkan_off, s.reconvert);
         defs.insert(defs.end(), listed.begin(), listed.end());
@@ -301,6 +310,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"infer_readings\": ") + b(s.infer_readings) + ",\n";
     o += std::string("  \"rephrase\": ") + b(s.rephrase) + ",\n";
     o += std::string("  \"proofread\": ") + b(s.proofread) + ",\n";
+    o += std::string("  \"show_meaning\": ") + b(s.show_meaning) + ",\n";
     o += std::string("  \"space_literal\": ") + b(s.space_literal) + ",\n";
     o += std::string("  \"punct_commit\": ") + b(s.punct_commit) + ",\n";
     o += std::string("  \"clip_history\": ") + b(s.clip_history) + ",\n";
@@ -323,6 +333,8 @@ std::string settings_json(const Settings& s) {
     o += "  \"ctx_left\": " + std::to_string(s.ctx_left) + ",\n";
     o += "  \"ctx_right\": " + std::to_string(s.ctx_right) + ",\n";
     o += "  \"page_size\": " + std::to_string(s.page_size) + ",\n";
+    o += std::string("  \"date_full_paren\": ") + b(s.date_full_paren) + ",\n";
+    o += "  \"date_top\": " + std::to_string(s.date_top) + ",\n";
     o += std::string("  \"private_mode\": ") + b(s.private_mode) + ",\n";
     o += std::string("  \"app_default_open\": ") + b(s.app_default_open) + ",\n";
     o += "  \"keymap\": " + json::quote(s.keymap) + ",\n";
@@ -333,7 +345,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"layout_continuous\": ") + b(s.layout_continuous) + ",\n";
     o += std::string("  \"layout_thumb_tap\": ") + b(s.layout_thumb_tap) + ",\n";
     o += std::string("  \"layout_repeat\": ") + b(s.layout_repeat) + ",\n";
-    o += "  \"shortcuts_v\": 4,\n";
+    o += "  \"shortcuts_v\": 5,\n";
     o += "  \"tree_v\": 1,\n";
     o += "  \"shortcuts\": [";
     for (size_t i = 0; i < s.shortcuts.size(); i++) {

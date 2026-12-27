@@ -17,6 +17,14 @@ inline const char* keymap_ctrl_chars(const std::string& keymap) {
     return "UIOPT";
 }
 
+// 版 5 で増えた既定 (古い設定にも 1 回だけ足す): 部分確定 (ATOK・MS-IME と同じ Ctrl+↓・Ctrl+N)・単語登録 (ATOK・MS-IME と同じ Ctrl+F7)
+inline std::vector<std::pair<std::string, std::string>> shortcuts_added_v5(const std::string& keymap) {
+    std::vector<std::pair<std::string, std::string>> out = {{"Ctrl+Down", "seg_commit"}};
+    if (keymap != "kotoeri") out.push_back({"Ctrl+N", "seg_commit"});
+    out.push_back({"Ctrl+F7", "register_word"});
+    return out;
+}
+
 // 既定のショートカットキーの一覧。ctrl は型ごとの 5 字、ctrl_space・muhenkan_off・reconvert が false の機能は
 // 入れない (古い settings.json を読み替えるときに、オフにしていた機能をそのままにするため)。
 inline std::vector<std::pair<std::string, std::string>> build_default_shortcuts(
@@ -51,6 +59,7 @@ inline std::vector<std::pair<std::string, std::string>> build_default_shortcuts(
         else if (keymap == "kotoeri") out.push_back({"Ctrl+Shift+R", "reconvert"});
         else out.push_back({"Henkan", "reconvert"});
     }
+    for (auto& p : shortcuts_added_v5(keymap)) out.push_back(p);
     return out;
 }
 
@@ -155,6 +164,7 @@ struct Settings {
     bool ai_learn = false;           // AI学習: 確定した文から変換の点に上乗せする小さいモデルを育てる (Converter::set_ai_learn)。既定はオフ
     bool rephrase = true;            // 言い換え: 変換中の文節の候補に類義語を足す (2026-11-28)
     bool proofread = true;           // 校正: 二重敬語・慣用句の誤り・重言を直した文を候補に足す (2026-11-28)
+    bool show_meaning = true;        // 意味: 変換中に選んでいる候補の意味を、候補の窓の横に出す
     bool cand_tree = false;          // ツリー状の候補バー (文節の札・強さの色・別の区切り)。12/10 から既定はオン、12/26 オフに戻す (好まない人が多い)
     bool learn_unknown_words = true; // 未知語を覚える (組み立てた未知語・推し量った読み・新語追加・準候補)
     bool infer_readings = true;      // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)
@@ -165,6 +175,8 @@ struct Settings {
     std::string half_symbols;        // 半角で入れる記号 (! ? ( ) @ など。ここに無い記号は全角。, . / - [ ] は 、。・ー「」 の代わりに半角)
     int numpad = 0;                  // テンキー: 0 = いつも半角、1 = 数字の設定に合わせる、2 = いつも全角、3 = 直接入力
     int page_size = 9;               // 候補の窓の 1 ページの数 (5〜9)
+    bool date_full_paren = false;    // 日付の候補の曜日のカッコを全角 （木） に (issue #92)
+    int date_top = -1;               // 日付の候補の先頭に出す形 (datetime.cpp の date_forms の番号、-1 = 決めない)
     bool muhenkan_off = true;        // 無変換キーで日本語入力をオフ (打っていないとき。shortcuts に移した。読み替え用)
     bool reconvert = true;           // 選んだ文字を変換キーで変換し直す (再変換。shortcuts に移した。読み替え用)
     bool app_default_open = true;    // 初めて使うソフトでの日本語入力 (以後はソフトごとに前の状態を覚える。ブログの要望 2026-10-18)

@@ -42,6 +42,7 @@ bool register_class() {
 CandWindow::~CandWindow() { destroy(); }
 
 void CandWindow::destroy() {
+    meaning_.destroy();
     if (hwnd_) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     if (thwnd_) DestroyWindow(thwnd_);
@@ -59,6 +60,7 @@ void CandWindow::hide() {
         ShowWindow(hwnd_, SW_HIDE);
     }
     if (thwnd_) ShowWindow(thwnd_, SW_HIDE);
+    meaning_.hide();
 }
 
 LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -80,6 +82,7 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                     SetWindowPos(h, HWND_TOPMOST, rc.left, rc.top, self->width_, self->height_, SWP_NOACTIVATE | SWP_NOZORDER);
                     apply_theme_window(h, resolved_theme_style(self->theme, self->custom_theme, apps_dark(), self->dpi_ ? int(self->dpi_) : 96), true);
                     InvalidateRect(h, nullptr, FALSE);
+                    UpdateWindow(h);
                 }
                 if (self->on_notice_timeout) self->on_notice_timeout();
                 return 0;
@@ -139,6 +142,18 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
                       int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
+    const u16 word = std::move(meaning_word_), text = std::move(meaning_text_);
+    meaning_word_.clear();
+    meaning_text_.clear();
+    show_cands(cands, sel, anchor, owner, sugg, sugg_sel, notes, inferred, notice);
+    RECT r = {};
+    const HWND shown = thwnd_ && IsWindowVisible(thwnd_) ? thwnd_ : hwnd_ && IsWindowVisible(hwnd_) ? hwnd_ : nullptr;
+    if (shown) GetWindowRect(shown, &r);
+    meaning_.show(word, text, r, anchor, owner, theme, custom_theme);
+}
+
+void CandWindow::show_cands(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
+                            int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
     notes_ = notes;
     inferred_ = inferred;
     const ULONGLONG now = GetTickCount64();
@@ -215,6 +230,9 @@ void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor
     }
     SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width_, height_, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(hwnd_, nullptr, FALSE);
+    // その場で描く。WM_PAINT を待つと、自分の窓のメッセージしか取り出さないゲーム (AION2 など) では
+    // 描かれないまま枠と影だけが出る (issue #91。UpdateLayeredWindow で出す候補の木は出ていた)
+    UpdateWindow(hwnd_);
 }
 
 void CandWindow::layout() {
@@ -1080,7 +1098,7 @@ void KeyStrip::show(const u16& typed, bool fixed, const std::vector<bool>& mark,
     const int x = anchor.left - px, y = anchor.top - h_ - MulDiv(1, int(dpi_), 96);
     apply_theme_window(hwnd_, stl, false);
     SetWindowPos(hwnd_, HWND_TOPMOST, x, y, w_, h_, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    InvalidateRect(hwnd_, nullptr, FALSE);
+    InvalidateRect(hwnd_, nullptr, FALSE);    UpdateWindow(hwnd_);   // その場で描く (issue #91)
 }
 
 RECT KeyStrip::shown_rect() const {

@@ -8,6 +8,7 @@
 #include <mutex>
 
 #include "input_log.h"
+#include "../core/datetime.h"
 
 namespace shunti {
 namespace win {
@@ -115,6 +116,8 @@ Core::Core()
         std::string t;
         if (read_file(dir_ / L"kkc_synonyms.tsv", t)) synonyms.load(t);
         if (read_file(dir_ / L"kkc_proof.tsv", t)) proof.load(t);
+        size_t n = 0;   // 意味の表は大きいので読み込まず、置いた場所のまま引く
+        if (const void* p = map_file(dir_ / L"kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(p), n);
     }
     settings.refresh();
     use_model(settings.get().model, settings.get().dict);
@@ -183,6 +186,8 @@ void Core::use_model(const std::string& name, const std::string& dict) {
 }
 
 void Core::apply(const Settings& s) {
+    g_date_style.full_paren = s.date_full_paren;   // 日付の候補の形 (issue #92)
+    g_date_style.top = s.date_top;
     use_model(s.model, s.dict);   // 変換モデル・辞書を替えた (同じなら何もしない)
     conv.set_suggest(true);   // 提案は候補に混ぜて種類を添える (Composer)。分けて出す設定は廃止 (ユーザー 2026-10-23「統合の方がわかりやすい」)
     conv.set_latin(s.latin_auto);
