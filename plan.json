@@ -1,7 +1,7 @@
 {
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
-  "upstream_sha": "1c125595ad0549f47cc697bab2df0437e1e8fefe",
-  "base_sha": "1c125595ad0549f47cc697bab2df0437e1e8fefe",
+  "upstream_sha": "667e92a0d03fd24ecada20dbef2bd9590227c2ee",
+  "base_sha": "667e92a0d03fd24ecada20dbef2bd9590227c2ee",
   "included": [
     {
       "number": 76,
@@ -57,7 +57,7 @@
       "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/84",
       "base": "feature/windows",
       "branch": "fix-privacy",
-      "sha": "aad9947e0cfa8549e0b478a09337dab6eacb7da9"
+      "sha": "26b6d38c6de259459ede9a48e409fe5fe098916b"
     },
     {
       "number": 85,
@@ -74,8 +74,48 @@
       "base": "feature/windows",
       "branch": "fix-voice-preload-shown",
       "sha": "cb1715a40f4461a16d437e09dc41c4134867f9e0"
+    },
+    {
+      "number": 100,
+      "title": "Windows: 変換中に、選んでいる候補の意味を表示する",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/100",
+      "base": "feature/windows",
+      "branch": "show-word-meanings",
+      "sha": "000b36313d17d017c0e1a9fcd84302156bd284a4"
+    },
+    {
+      "number": 102,
+      "title": "辞書の読み込み: ATOK の単語ファイルの品詞を読み替える",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/102",
+      "base": "feature/windows",
+      "branch": "import-atok-dict",
+      "sha": "b62b019f0b3d495f55854c04f5978cd5508f0a42"
+    },
+    {
+      "number": 103,
+      "title": "Windows: 部分確定 (Ctrl+↓・Ctrl+N) と、選んだ文字の単語登録 (Ctrl+F7) を足す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/103",
+      "base": "feature/windows",
+      "branch": "commit-clause-register-word",
+      "sha": "b7e504adc909d98300e4c071388420d859e952c7"
+    },
+    {
+      "number": 104,
+      "title": "PC: この IME で確定していない文も再変換できるようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/104",
+      "base": "feature/windows",
+      "branch": "reconvert-any-text",
+      "sha": "a1307bb7f36ab8fe03a8be845a72886118c3b93a"
+    },
+    {
+      "number": 105,
+      "title": "Windows: 学習・辞書・設定をバックアップ・復元できるようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/105",
+      "base": "feature/windows",
+      "branch": "backup-restore",
+      "sha": "603d05a328e75fd144896e2285d4c755c4956502"
     }
   ],
   "conflicts": [],
-  "content_key": "d1d93f856b172c452096fe9073d8eae018bb7dea06d41c1397ea2a0b4c4575ae"
+  "content_key": "f0a0e2265b344597bd401c92cc38260f33f3a2f038393f147c548d3f45c5f99b"
 }
