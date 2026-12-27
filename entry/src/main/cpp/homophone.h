@@ -1,10 +1,12 @@
-// 同じ読みの語の選び直し。モデルがどんな文でも片方の語に寄せてしまう組だけを、前後の語を根拠に直す。
+// 同じ読みの語の選び直し。モデルが取り違えやすい組だけを、前後の語を根拠に直す。
 // 根拠がはっきりしないときは何もしない (モデルの答えのまま)。
 //
-// 今あるのは こうせい の 構成 → 校正 だけ (原稿を書き上げて構成を頼む)。Wikipedia の文で測ると、モデルは 校正 が正しい文でも
-// ほとんど 構成 にしていた。構成 のほうがずっと多い語なので、校正 の点数をいつも上げると 構成 が正しい文が壊れる
+// - 構成 → 校正 (原稿を書き上げて構成を頼む): Wikipedia の文で測ると、モデルは 校正 が正しい文でもほとんど 構成 にしていた。
+//   構成 のほうがずっと多い語なので、校正 の点数をいつも上げると 構成 が正しい文が壊れる
+// - 現行 → 原稿 (現行の構成を考える): モデルはどちらも 95% ほど当てる。間違えやすい言い方だけを、点数の差が小さいときに直す
 #pragma once
 #include <initializer_list>
+#include <iterator>
 #include <string>
 
 namespace homophone {
@@ -16,14 +18,8 @@ inline bool ends(const str& s, const char32_t* t) { const str k(t); return s.siz
 inline bool has(const str& s, const char32_t* t) { return s.find(t) != str::npos; }
 template <class F> bool any(std::initializer_list<const char32_t*> l, F f) { for (const char32_t* t : l) if (f(t)) return true; return false; }
 
-constexpr const char32_t* FROM = U"構成";
-constexpr const char32_t* TO = U"校正";
-
 // 構成 の前の文 pre・後ろの文 post (どちらも変換した表記) から、校正 と言い切れるか
-inline bool prefers_to(const str& pre_all, const str& post_all) {
-    // 離れた話題に引かれないように、近くだけを見る
-    const str pre = pre_all.size() > 40 ? pre_all.substr(pre_all.size() - 40) : pre_all;
-    const str post = post_all.substr(0, 24);
+inline bool is_proofreading(const str& pre, const str& post) {
     const auto next = [&](const char32_t* t) { return starts(post, t); };
     const auto prev = [&](const char32_t* t) { return ends(pre, t); };
 
@@ -33,7 +29,7 @@ inline bool prefers_to(const str& pre_all, const str& post_all) {
     if (any({U"係", U"刷", U"ずり", U"スリ", U"紙", U"記号", U"ミス", U"上のミス", U"漏れ", U"もれ", U"支援", U"完了", U"不足", U"・校閲", U"校閲", U"と校閲", U"や校閲"}, next)) return true;
     // 後ろに続けば 構成 の語 (構成要素・構成を考える)
     if (any({U"要素", U"員", U"比", U"図", U"案", U"さ", U"する要素", U"する単語", U"する文", U"する部分", U"している要素", U"を考", U"を決", U"を練", U"を変",
-             U"を見直", U"を組", U"を工夫", U"を立て", U"を作", U"を整", U"を説明", U"を示", U"を理解", U"を検討"}, next)) return false;
+             U"を見直", U"を組", U"を工夫", U"を立て", U"を作", U"を整", U"を説明", U"を示", U"を理解", U"を検討", U"を相談", U"をまと", U"を固", U"を直", U"を維持", U"を崩", U"を分析"}, next)) return false;
     // 前に並べば 校正 に決まる語 (推敲・校正)
     if (any({U"推敲・", U"推敲と", U"推敲や", U"推敲、", U"校閲・", U"校閲と", U"校閲や", U"校閲、", U"点検・", U"点検と", U"点検や", U"誤字脱字の", U"誤植の", U"原稿を", U"草稿を",
              U"ゲラの", U"ゲラを", U"刷りの", U"刷りを", U"計測器を", U"測定器を"}, prev)) return true;
@@ -58,6 +54,40 @@ inline bool prefers_to(const str& pre_all, const str& post_all) {
            any({U"作業", U"をお願", U"を願", U"を受け", U"を終", U"をかけ", U"をし", U"を行", U"を済ま", U"をチェック", U"を始", U"を急", U"を任せ", U"を経", U"に出", U"に回",
                 U"が終", U"が済", U"が必要", U"が入", U"が行わ", U"がなさ", U"がほとんど", U"が不十分", U"が足り", U"は終", U"の仕事", U"の段階", U"の担当", U"の締", U"の際",
                 U"も行", U"も兼", U"前に", U"後に", U"中に", U"し終", U"し直", U"して", U"した", U"します", U"し、", U"するため", U"スタッフ"}, next);
+}
+
+// 現行 の前の文 pre・後ろの文 post から、原稿 と言い切れるか
+inline bool is_manuscript(const str& pre, const str& post) {
+    const auto next = [&](const char32_t* t) { return starts(post, t); };
+    const auto near = [&](const char32_t* t) { return has(pre, t) || has(post, t); };
+    // 制度や製品の話、今のままにする・変える話なら 現行
+    if (any({U"システム", U"サーバ", U"ネットワーク", U"制度", U"法律", U"法令", U"憲法", U"番組", U"体制", U"組織", U"チーム", U"内閣", U"車両", U"機種", U"モデル", U"製品",
+             U"部品", U"設備", U"画面", U"アプリ", U"維持", U"踏襲", U"変更", U"廃止", U"移行"}, near)) return false;
+    // 後ろに続けば 原稿 に決まる言い方
+    if (any({U"紛失", U"枚数", U"待ち", U"執筆", U"の紛失", U"の枚数", U"の執筆", U"の締め", U"の締切", U"の〆切", U"の提出を", U"の提出が", U"の提出は", U"の提出期限",
+             U"の依頼を", U"の依頼が", U"の依頼に", U"の校正", U"の推敲", U"の清書", U"の添削", U"の件で", U"の件に", U"の件は"}, next)) return true;
+    if (!next(U"の構成")) return false;
+    // 文章を組み立てる話 (原稿の構成を考える)、または出版の話
+    const str rest = post.substr(3);
+    return any({U"を考", U"を練", U"を決", U"を組", U"を立て", U"を相談", U"を担当", U"をまと", U"がまと", U"が決", U"が固", U"が甘", U"が弱", U"で悩", U"に悩", U"に迷", U"に困",
+                U"について相談", U"について打", U"についてアドバイス", U"案"}, [&](const char32_t* t) { return starts(rest, t); }) ||
+           any({U"記事", U"雑誌", U"執筆", U"連載", U"編集者", U"締め切り", U"締切", U"入稿", U"読者", U"段落", U"見出し", U"出版"}, near);
+}
+
+struct Rule {
+    const char32_t* from;
+    const char32_t* to;
+    double max_gap;   // モデルの点数の差 (コスト) がこれより大きければ直さない
+    bool (*test)(const str& pre, const str& post);
+};
+constexpr Rule RULES[] = {   // 上から順に当てる (原稿 に直してから 校正 を見る)
+    {U"現行", U"原稿", 2500.0, is_manuscript},
+    {U"構成", U"校正", 1e9, is_proofreading},
+};
+
+// pre・post は長くてもよい。離れた話題に引かれないように、近くだけを見る
+inline bool applies(const Rule& r, const str& pre, const str& post) {
+    return r.test(pre.size() > 40 ? pre.substr(pre.size() - 40) : pre, post.substr(0, 24));
 }
 
 }  // namespace homophone
