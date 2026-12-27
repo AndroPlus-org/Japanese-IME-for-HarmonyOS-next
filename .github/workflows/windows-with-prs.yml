@@ -1,5 +1,6 @@
 # 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版を作って Release に出す。
 #
+# - 上流へは出さない、このリポジトリの版だけの機能は、既定のブランチに入れておくと取り込む (説明は .github/own-features.txt に 1 行足す)
 # - 6 時間ごとに見て、Windows 版の中身が前の Release と変わっていれば出す (Android・Linux・サイトだけの変更では出さない)
 # - 下書きの PR は取り込まない
 # - コンフリクトがあれば Release は出さずに失敗で終わり、内容を windows-build-state ブランチの plan.json に書く。
@@ -18,10 +19,10 @@ on:
         default: false
   push:
     branches: [claude/harmonyos-japanese-ime-app-3OaxO]
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features.txt', 'desktop/**', 'entry/src/main/cpp/**']
   # このリポジトリの PR では、その中身も取り込んでビルドと試験だけする (Release は出さない。zip は実行結果の Artifacts から取れる)
   pull_request:
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', 'desktop/**', 'entry/src/main/cpp/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features.txt', 'desktop/**', 'entry/src/main/cpp/**']
 
 permissions:
   contents: read
@@ -67,11 +68,13 @@ jobs:
       - name: 上流に PR を取り込む
         id: merge
         env:
+          OWN: ${{ github.event.pull_request.base.sha || github.sha }}
           TRY: ${{ github.event.pull_request.head.sha }}
         run: |
           rc=0
           python3 .github/scripts/merge_prs.py --prs "$RUNNER_TEMP/prs.json" --work "$RUNNER_TEMP/src" \
-            --out "$RUNNER_TEMP/plan.json" --rr-cache "$RUNNER_TEMP/state/rr-cache" ${TRY:+--extra "https://github.com/$GITHUB_REPOSITORY:$TRY"} || rc=$?
+            --out "$RUNNER_TEMP/plan.json" --rr-cache "$RUNNER_TEMP/state/rr-cache" \
+            --own "https://github.com/$GITHUB_REPOSITORY:$OWN" ${TRY:+--extra "https://github.com/$GITHUB_REPOSITORY:$TRY"} || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           [ "$rc" = 0 ] || [ "$rc" = 2 ]
       - name: 結果を windows-build-state に書く
@@ -88,7 +91,7 @@ jobs:
         run: |
           {
             echo '## 取り込めない PR があります (Release は出しません)'
-            jq -r '.conflicts[] | "- [\(.title)](\(.url)) (`\(.branch)`): \(if .kind == "upstream" then "上流とのコンフリクト" else "ほかの PR とのコンフリクト" end) \(.files | join(", "))"' "$RUNNER_TEMP/plan.json"
+            jq -r '.conflicts[] | "- [\(.title)](\(.url)) (`\(.branch)`): \(if .kind == "upstream" then "上流とのコンフリクト" elif .kind == "own" then "上流か、取り込む PR とのコンフリクト" else "ほかの PR とのコンフリクト" end) \(.files | join(", "))"' "$RUNNER_TEMP/plan.json"
           } | tee -a "$GITHUB_STEP_SUMMARY"
           # このリポジトリの PR を試すときは、取り込めない PR を除いて続ける
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo '::warning::取り込めない PR を除いてビルドします'; exit 0; fi

@@ -5,7 +5,9 @@
 
 prs.json は GitHub API の「PR の一覧」の形 (使うのは number・title・html_url・base.ref・head.ref・head.sha)。
 結果は plan.json に書く。取り込めない PR があれば conflicts に入れ、終了コード 2 で終わる。
---extra は、上流の PR のほかに最後に取り込むコミット (このリポジトリの PR を試すとき)。
+--own は、上流へは出さず、このリポジトリの版にだけ入れる変更のあるコミット (既定のブランチ)。上流の PR の後に取り込む。
+--extra は、最後に取り込むコミット (このリポジトリの PR を試すとき)。
+どちらも、Windows 版の中身に関わらないファイル (README・サイトなど) が重なったら、上流の側を使う。
 --rr-cache は git rerere の記録の置き場所。PR どうしのコンフリクトを一度直して記録しておくと、次から同じ直し方を使う。
 """
 import argparse
@@ -28,6 +30,7 @@ def main():
     ap.add_argument('--work', required=True)
     ap.add_argument('--out', required=True)
     ap.add_argument('--rr-cache')
+    ap.add_argument('--own', help='このリポジトリの版にだけ入れる変更 (リポジトリの URL:コミット)')
     ap.add_argument('--extra', help='最後に取り込むコミット (リポジトリの URL:コミット)')
     a = ap.parse_args()
     work = os.path.abspath(a.work)
@@ -40,6 +43,29 @@ def main():
 
     def conflicted():
         return git('diff', '--name-only', '--diff-filter=U').stdout.split('\n')[:-1]
+
+    def merging():
+        return git('rev-parse', '-q', '--verify', 'MERGE_HEAD', check=False).returncode == 0
+
+    def merge_commit(spec):
+        """リポジトリの URL:コミット を取り込む。直せずに残ったファイルの一覧を返す (空なら取り込めた)"""
+        repo, sha = spec.rsplit(':', 1)
+        git('fetch', '-q', repo, sha)
+        r = git('merge', '-q', '--no-edit', 'FETCH_HEAD', check=False)
+        if r.returncode == 0:
+            return []
+        if not merging():
+            sys.exit(f'{sha} の取り込みに失敗\n{r.stdout}')
+        for f in conflicted():
+            if not any(f == p or f.startswith(p + '/') for p in PATHS):
+                if git('cat-file', '-e', f'HEAD:{f}', check=False).returncode == 0:
+                    git('checkout', 'HEAD', '--', f)
+                else:
+                    git('rm', '-q', '-f', '--', f)
+        left = conflicted()
+        if not left:
+            git('commit', '-q', '--no-edit')
+        return left
 
     prs = sorted(json.load(open(a.prs, encoding='utf-8')), key=lambda p: p['number'])
     os.makedirs(work, exist_ok=True)
@@ -72,7 +98,7 @@ def main():
         info = {'number': p['number'], 'title': p['title'], 'url': p['html_url'], 'base': p['base']['ref'],
                 'branch': p['head']['ref'], 'sha': git('rev-parse', ref).stdout.strip()}
         r = git('merge', '-q', '--no-edit', ref, check=False)
-        if r.returncode and not conflicted() and git('rev-parse', '-q', '--verify', 'MERGE_HEAD', check=False).returncode == 0:
+        if r.returncode and not conflicted() and merging():
             r = git('commit', '-q', '--no-edit', check=False)   # rerere が前と同じ直し方で直せた
         if r.returncode == 0:
             included.append(info)
@@ -86,12 +112,15 @@ def main():
         info['kind'] = 'upstream' if alone else 'other_pr'
         conflicts.append(info)
 
+    if a.own:
+        left = merge_commit(a.own)
+        if left:
+            git('merge', '--abort')
+            conflicts.append({'title': 'このリポジトリだけの変更', 'url': '', 'branch': '既定のブランチ', 'kind': 'own', 'files': left})
     if a.extra:
-        repo, sha = a.extra.rsplit(':', 1)
-        git('fetch', '-q', repo, sha)
-        r = git('merge', '-q', '--no-edit', 'FETCH_HEAD', check=False)
-        if r.returncode:
-            sys.exit(f'試す PR を取り込めない: {conflicted()}\n{r.stdout}')
+        left = merge_commit(a.extra)
+        if left:
+            sys.exit(f'試す PR を取り込めない: {left}')
 
     listing = [l for l in git('ls-tree', '-r', 'HEAD', '--', *PATHS).stdout.splitlines() if not l.split('\t', 1)[1].startswith(IGNORE)]
     plan = {'upstream_branch': default, 'upstream_sha': upstream_sha, 'base_sha': base_sha, 'included': included, 'conflicts': conflicts,
