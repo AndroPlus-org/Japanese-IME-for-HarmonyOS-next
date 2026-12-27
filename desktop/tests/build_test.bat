@@ -20,8 +20,6 @@ rem ATOK から移る人のための機能 (再変換の読み・部分確定・
 if not exist "%OUT%\atok" mkdir "%OUT%\atok"
 cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I"%ROOT%\entry\src\main\cpp" /Fo"%OUT%\atok\\" /Fe"%OUT%\atok_test.exe" ^
   "%~dp0atok_test.cpp" "%ROOT%\desktop\core\*.cpp" "%OUT%\engine.obj" "%OUT%\glide.obj" "%OUT%\glide_nn.obj" "%OUT%\engine_avx2.obj" || exit /b 1
-"%OUT%\atok_test.exe" ^
-  "%~dp0atok_test.cpp" "%ROOT%\desktop\core\backup.cpp" "%OUT%\text.obj" "%OUT%\romaji.obj" "%OUT%\store.obj" "%OUT%\converter.obj" "%OUT%\style.obj" "%OUT%\composer.obj" "%OUT%\unknown_words.obj" "%OUT%\flow.obj" "%OUT%\layout.obj" "%OUT%\typo_alts.obj" "%OUT%\datetime.obj" "%OUT%\rephrase.obj" "%OUT%\settings.obj" "%OUT%\engine.obj" "%OUT%\glide.obj" "%OUT%\glide_nn.obj" "%OUT%\engine_avx2.obj" || exit /b 1
 "%OUT%\atok_test.exe" "%ROOT%\entry\src\main\resources\rawfile\kkc_lex.bin" "%ROOT%\entry\src\main\resources\rawfile\kkc_model.bin" "%OUT%\atokwork" || exit /b 1
 "%OUT%\userdict_extra_test.exe" "%OUT%\udwork" >nul || (echo FAIL userdict_extra_test & exit /b 1)
 "%OUT%\core_test.exe" "%ROOT%\entry\src\main\resources\rawfile\kkc_lex.bin" "%ROOT%\entry\src\main\resources\rawfile\kkc_model.bin" "%OUT%\work"
