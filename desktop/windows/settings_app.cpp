@@ -1,6 +1,6 @@
 // shunti IME の設定 (shunti_settings.exe)。Windows の標準の部品だけで作った小さな窓。
 // 変えるとすぐ %APPDATA%\shunti IME\settings.json に書き、IME は次に打ち始めたときに読み直す。
-// ユーザー辞書 (userdict.json) の登録・削除と、学習 (learned.json) のリセットもここで行う。
+// ユーザー辞書 (userdict.json) の登録・編集・削除と、学習 (learned.json) のリセットもここで行う。
 #include "update.h"
 #include <windows.h>
 #include <commctrl.h>
@@ -23,6 +23,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../core/backup.h"
 #include "../core/clip_rules.h"
 #include "../core/flow.h"
 #include "../core/settings.h"
@@ -40,11 +41,11 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.1";
+constexpr wchar_t VERSION[] = L"1.0.2";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
-    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
+    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICEON, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
 };
 
 // 変換モデル (settings.json の model の値と、画面の表示)。名前は配布の呼び名 (開発名は出さない)
@@ -677,8 +678,15 @@ bool checked(int id) { return SendDlgItemMessageW(g_wnd, id, BM_GETCHECK, 0, 0) 
 void select(int id, int i) { SendDlgItemMessageW(g_wnd, id, CB_SETCURSEL, WPARAM(i), 0); }
 int selected(int id) { return int(SendDlgItemMessageW(g_wnd, id, CB_GETCURSEL, 0, 0)); }
 
+// プライベートはショートカットキー (IME 側) でも変わる。ほかの設定を保存するときは、ファイルの今の値を残す
+void keep_private() {
+    Settings now;
+    if (load_settings(g_dir / L"settings.json", now)) g_s.private_mode = now.private_mode;
+}
+
 void save() {
     if (g_loading) return;
+    keep_private();
     g_s.punct = std::max(0, selected(ID_PUNCT));
     g_s.space_fullwidth = checked(ID_SPACE);
     g_s.digits_fullwidth = checked(ID_DIGITS);
@@ -694,6 +702,7 @@ void save() {
     g_s.typo_fix = checked(ID_TYPO);
     g_s.punct_commit = checked(ID_PUNCTCOMMIT);
     g_s.clip_history = checked(ID_CLIPHIST);
+    g_s.voice_enabled = checked(ID_VOICEON);
     g_s.voice_auto_commit = checked(ID_VOICEAUTO);
     g_s.voice_hold_mode = selected(ID_VOICEHOLD) == 1 ? "toggle" : "hold";
     g_s.mode_tip = checked(ID_MODETIP);
@@ -709,10 +718,17 @@ void save() {
         MessageBoxW(g_wnd, T(12), L"shunti IME", MB_ICONWARNING);
 }
 
+// 品詞の欄の何番目か。無ければ -1
+int pos_index(const UserDict::Entry& e) {
+    const auto& ps = pos_items();
+    for (size_t i = 0; i < ps.size(); i++)
+        if (e.pos == ps[i].pos && (e.pos != "verb" || e.group == ps[i].group || (e.group.empty() && std::string(ps[i].group) == "godan"))) return int(i);
+    return -1;
+}
+
 std::wstring pos_label(const UserDict::Entry& e) {
-    for (auto& p : pos_items())
-        if (e.pos == p.pos && (e.pos != "verb" || e.group == p.group || (e.group.empty() && std::string(p.group) == "godan"))) return p.label;
-    return W8(e.pos);
+    const int i = pos_index(e);
+    return i >= 0 ? std::wstring(pos_items()[size_t(i)].label) : W8(e.pos);
 }
 
 // ---------------- 名前を入れる小さな窓 (パックの名前。読み込みのときは「パックとして保存する」のチェックつき) ----------------
@@ -814,6 +830,88 @@ bool ask_name(HWND owner, NamePrompt& p) {
     return p.accepted;
 }
 
+// ---------------- 単語の登録 (IME のショートカットキー「単語を登録」。設定の窓は開かず、これだけを出す) ----------------
+enum { RW_WORD = 20, RW_READING, RW_POS };
+
+LRESULT CALLBACK rw_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_proc_message(h, m, w, l, dark)) return dark;
+    if (m == WM_COMMAND) {
+        const int id = LOWORD(w);
+        auto text = [h](int c) {
+            HWND e = GetDlgItem(h, c);
+            std::wstring v(size_t(GetWindowTextLengthW(e)) + 1, L'\0');
+            v.resize(size_t(GetWindowTextW(e, v.data(), int(v.size()))));
+            return v;
+        };
+        if (id == RW_POS && HIWORD(w) == CBN_SELCHANGE) {   // 英字の語は、綴りが読みになるので読みは要らない (辞書の管理と同じ)
+            const int p = std::max(0, int(SendDlgItemMessageW(h, RW_POS, CB_GETCURSEL, 0, 0)));
+            EnableWindow(GetDlgItem(h, RW_READING), std::string(pos_items()[size_t(p)].pos) != "latin");
+        } else if (id == IDOK) {
+            const int p = std::max(0, int(SendDlgItemMessageW(h, RW_POS, CB_GETCURSEL, 0, 0)));
+            const auto& pi = pos_items()[size_t(p)];
+            const std::string err = g_dict->add(std::string(pi.pos) == "latin" ? u16() : U(text(RW_READING)), U(text(RW_WORD)), pi.pos, pi.group);
+            if (err.empty()) DestroyWindow(h);
+            else MessageBoxW(h, W8(err).c_str(), T(407), MB_ICONINFORMATION);
+        } else if (id == IDCANCEL) {
+            DestroyWindow(h);
+        }
+        return 0;
+    }
+    if (m == WM_DESTROY) { PostQuitMessage(0); return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
+int run_register_word(const std::wstring& reading, const std::wstring& word) {
+    // 前に開いたままの登録の窓は閉じる (新しく選んだ語で開き直す)
+    if (HWND old = FindWindowW(L"ShuntiImeRegister", nullptr)) PostMessageW(old, WM_CLOSE, 0, 0);
+    WNDCLASSEXW wc = {sizeof wc};
+    wc.lpfnWndProc = rw_proc;
+    wc.hInstance = GetModuleHandleW(nullptr);
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+    wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+    wc.lpszClassName = L"ShuntiImeRegister";
+    RegisterClassExW(&wc);
+    // 打っていた窓と同じ画面の中央に出す
+    MONITORINFO mi = {sizeof mi};
+    POINT pt = {};
+    GetCursorPos(&pt);
+    HWND front = GetForegroundWindow();
+    GetMonitorInfoW(front ? MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi);
+    const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
+    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, T(407), style, mi.rcWork.left, mi.rcWork.top, 100, 100, nullptr, nullptr,
+                             GetModuleHandleW(nullptr), nullptr);
+    if (!h) return 1;
+    use_dpi(GetDpiForWindow(h));
+    RECT r = {0, 0, S(400), S(184)};
+    AdjustWindowRectExForDpi(&r, style, FALSE, 0, g_dpi);
+    const int ww = r.right - r.left, wh = r.bottom - r.top;
+    SetWindowPos(h, nullptr, (mi.rcWork.left + mi.rcWork.right - ww) / 2, (mi.rcWork.top + mi.rcWork.bottom - wh) / 2, ww, wh, SWP_NOZORDER | SWP_NOACTIVATE);
+    g_wnd = h;
+    make(L"STATIC", T(119), 0, 14, 17, 60, 20, 0);
+    HWND ew = make(L"EDIT", word.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 14, 306, 23, RW_WORD);
+    make(L"STATIC", T(118), 0, 14, 49, 60, 20, 0);
+    HWND er = make(L"EDIT", reading.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 46, 306, 23, RW_READING);
+    make(L"STATIC", T(120), 0, 14, 81, 60, 20, 0);
+    HWND pos = make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 80, 78, 306, 240, RW_POS);
+    for (auto& p : pos_items()) SendMessageW(pos, CB_ADDSTRING, 0, LPARAM(p.label));
+    SendMessageW(pos, CB_SETCURSEL, 0, 0);
+    make(L"STATIC", T(279), 0, 14, 110, 380, 36, 0);
+    make(L"BUTTON", T(278), BS_DEFPUSHBUTTON | WS_TABSTOP, 208, 150, 86, 25, IDOK);
+    make(L"BUTTON", T(249), BS_PUSHBUTTON | WS_TABSTOP, 300, 150, 86, 25, IDCANCEL);
+    apply_window_theme(h);
+    ShowWindow(h, SW_SHOW);
+    SetForegroundWindow(h);
+    HWND first = word.empty() ? ew : er;   // 語が入っていれば、確かめるのは読み
+    SetFocus(first);
+    SendMessageW(first, EM_SETSEL, 0, -1);
+    MSG msg;
+    while (GetMessageW(&msg, nullptr, 0, 0) > 0)
+        if (!IsDialogMessageW(h, &msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+    return 0;
+}
+
 // ---------------- 辞書の管理 (別の窓): 左にすべて・未収録・パック、右にその語の一覧 ----------------
 HWND g_dm = nullptr, g_dm_packs = nullptr, g_dm_list = nullptr;
 std::vector<std::string> g_dm_names;             // 左の一覧の 3 行目から (パックの名前)
@@ -821,7 +919,11 @@ std::vector<std::string> g_dm_empty;             // 作ったばかりで語が�
 std::vector<uint32_t> g_dm_rows;                 // 右の一覧の行 → 辞書の語の番号 (一覧は表示する行だけ字を問い合わせる形。10 万語でも止まらないように)
 int g_dm_sel = 0;                                // 0 = すべて、1 = 未収録、2 以降 = パック
 std::string g_dm_target;                         // 新規登録の登録先のパック (空 = 未収録)。左でパック・未収録を選ぶとそれに合わせる
-enum { DM_PACKS = 700, DM_LIST, DM_READING, DM_WORD, DM_POS, DM_ADD, DM_DEL, DM_MOVETO, DM_MOVE, DM_NEW, DM_RENAME, DM_DROP, DM_IMPORT, DM_FORMAT, DM_EXPORT, DM_TARGET, DM_MOVELBL, DM_TRIM };
+enum { DM_PACKS = 700, DM_LIST, DM_READING, DM_WORD, DM_POS, DM_ADD, DM_DEL, DM_MOVETO, DM_MOVE, DM_NEW, DM_RENAME, DM_DROP, DM_IMPORT, DM_FORMAT, DM_EXPORT, DM_TARGET, DM_MOVELBL, DM_TRIM, DM_EDIT, DM_EDITCANCEL, DM_FORM };
+bool g_dm_editing = false;                       // 新規登録の欄で、登録した語 (g_dm_edit_old) を編集している
+std::pair<u16, u16> g_dm_edit_old;
+std::string g_dm_edit_target;                    // 編集の前の登録先 (終わったら戻す)
+WPARAM g_dm_edit_trim = BST_CHECKED;             // 編集の前の「前後の空白を取り除く」(終わったら戻す)
 
 // 今の左の選択に当たるパックの名前。すべてなら null
 const std::string* dm_filter() {
@@ -917,13 +1019,14 @@ std::vector<std::pair<u16, u16>> dm_selected() {
 
 // パックの移動 (移動先・移す) と削除は、語を選んでいるときだけ使える (それ以外は灰色。2026-11-18 ユーザー)
 void dm_move_visibility() {
-    const BOOL on = ListView_GetSelectedCount(g_dm_list) > 0;
+    const BOOL on = !g_dm_editing && ListView_GetSelectedCount(g_dm_list) > 0;
     for (int id : {DM_MOVETO, DM_MOVE, DM_DEL}) EnableWindow(GetDlgItem(g_dm, id), on);
     // 見出しの字は無効にしない: 無効の STATIC は Windows が浮き彫りの 2 重の字で描き、ダークでは字がにじんだ (12/25)。
     // 灰色にするのは印 (dim) で、handle_ctl_color が字の色を変える
     HWND lbl = GetDlgItem(g_dm, DM_MOVELBL);
     if (on) RemovePropW(lbl, L"shunti_dim"); else SetPropW(lbl, L"shunti_dim", HANDLE(1));
     InvalidateRect(lbl, nullptr, TRUE);
+    EnableWindow(GetDlgItem(g_dm, DM_EDIT), !g_dm_editing && ListView_GetSelectedCount(g_dm_list) == 1);
 }
 
 std::wstring dlg_text(HWND h, int id) {
@@ -933,13 +1036,78 @@ std::wstring dlg_text(HWND h, int id) {
     return s;
 }
 
+// 品詞が英字の語なら、読みの欄は使わない (綴りが読みになる)
+void dm_pos_changed() {
+    const int p = std::max(0, int(SendDlgItemMessageW(g_dm, DM_POS, CB_GETCURSEL, 0, 0)));
+    const bool latin = std::string(pos_items()[size_t(p)].pos) == "latin";
+    if (latin) SetDlgItemTextW(g_dm, DM_READING, L"");
+    EnableWindow(GetDlgItem(g_dm, DM_READING), !latin);
+}
+
+// 編集の間は、一覧の選び直し・削除をさせない。無効にするとダークで選んだ行の字が読めなくなるので、クリックとキーを受けないだけにする
+LRESULT CALLBACK dm_list_sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR) {
+    if (m == WM_NCDESTROY) RemoveWindowSubclass(h, dm_list_sub, id);
+    else if (g_dm_editing && (m == WM_KEYDOWN || m == WM_CHAR || (m >= WM_LBUTTONDOWN && m <= WM_MBUTTONDBLCLK && m != WM_LBUTTONUP))) return 0;
+    return DefSubclassProc(h, m, w, l);
+}
+
+// 編集の間は下の欄だけを使えるようにする (途中で語やパックが変わらないように)
+void dm_edit_mode(bool on) {
+    g_dm_editing = on;
+    SetDlgItemTextW(g_dm, DM_FORM, T(on ? 319 : 276));
+    SetDlgItemTextW(g_dm, DM_ADD, T(on ? 248 : 278));
+    ShowWindow(GetDlgItem(g_dm, DM_EDITCANCEL), on ? SW_SHOW : SW_HIDE);
+    for (int id : {DM_PACKS, DM_NEW, DM_RENAME, DM_DROP, DM_IMPORT, DM_EXPORT, DM_FORMAT})
+        EnableWindow(GetDlgItem(g_dm, id), !on);
+    dm_move_visibility();
+}
+
+void dm_edit_begin() {
+    const int row = ListView_GetNextItem(g_dm_list, -1, LVNI_SELECTED);
+    const auto& es = g_dict->entries();
+    if (g_dm_editing || ListView_GetSelectedCount(g_dm_list) != 1 || row < 0 || size_t(row) >= g_dm_rows.size() || g_dm_rows[size_t(row)] >= es.size()) return;
+    const UserDict::Entry e = es[g_dm_rows[size_t(row)]];
+    g_dm_edit_old = {e.reading, e.word};
+    g_dm_edit_target = g_dm_target;
+    g_dm_target = e.pack;
+    const auto f = std::find(g_dm_names.begin(), g_dm_names.end(), e.pack);
+    SendDlgItemMessageW(g_dm, DM_TARGET, CB_SETCURSEL, f == g_dm_names.end() ? 0 : WPARAM(1 + (f - g_dm_names.begin())), 0);
+    SetDlgItemTextW(g_dm, DM_READING, W(e.reading).c_str());
+    SetDlgItemTextW(g_dm, DM_WORD, W(e.word).c_str());
+    SendDlgItemMessageW(g_dm, DM_POS, CB_SETCURSEL, WPARAM(std::max(0, pos_index(e))), 0);
+    dm_pos_changed();
+    // 前後に空白のある語は、そのまま保存しても空白が消えないようにチェックを外しておく
+    auto space = [](char16_t c) { return c == u' ' || c == 0x3000; };
+    g_dm_edit_trim = WPARAM(SendDlgItemMessageW(g_dm, DM_TRIM, BM_GETCHECK, 0, 0));
+    if (!e.word.empty() && (space(e.word.front()) || space(e.word.back()))) SendDlgItemMessageW(g_dm, DM_TRIM, BM_SETCHECK, BST_UNCHECKED, 0);
+    HWND word = GetDlgItem(g_dm, DM_WORD);
+    SetFocus(word);
+    SendMessageW(word, EM_SETSEL, 0, -1);
+    dm_edit_mode(true);
+}
+
+void dm_edit_end() {
+    dm_edit_mode(false);
+    SetFocus(g_dm_list);
+    g_dm_target = g_dm_edit_target;
+    SendDlgItemMessageW(g_dm, DM_TRIM, BM_SETCHECK, g_dm_edit_trim, 0);
+    SetDlgItemTextW(g_dm, DM_READING, L"");
+    SetDlgItemTextW(g_dm, DM_WORD, L"");
+    SendDlgItemMessageW(g_dm, DM_POS, CB_SETCURSEL, 0, 0);
+    dm_pos_changed();
+    dm_refresh();
+}
+
+// 新規登録・編集の保存
 void dm_add() {
     const int p = std::max(0, int(SendDlgItemMessageW(g_dm, DM_POS, CB_GETCURSEL, 0, 0)));
     const auto& pi = pos_items()[size_t(p)];
     const std::wstring r = std::string(pi.pos) == "latin" ? L"" : dlg_text(g_dm, DM_READING), w = dlg_text(g_dm, DM_WORD);
     const bool trim = SendDlgItemMessageW(g_dm, DM_TRIM, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    const std::string err = g_dict->add(U(r), U(w), pi.pos, pi.group, g_dm_target, trim);
+    const std::string err = g_dm_editing ? g_dict->update(g_dm_edit_old.first, g_dm_edit_old.second, U(r), U(w), pi.pos, pi.group, g_dm_target, trim)
+                                         : g_dict->add(U(r), U(w), pi.pos, pi.group, g_dm_target, trim);
     if (!err.empty()) { MessageBoxW(g_dm, W8(err).c_str(), T(13), MB_ICONINFORMATION); return; }
+    if (g_dm_editing) { dm_edit_end(); return; }
     SetDlgItemTextW(g_dm, DM_READING, L"");
     SetDlgItemTextW(g_dm, DM_WORD, L"");
     dm_refresh();
@@ -1049,8 +1217,11 @@ LRESULT CALLBACK dm_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (dark_proc_message(h, m, w, l, dark)) return dark;
     if (m == WM_COMMAND) {
         const int id = LOWORD(w), code = HIWORD(w);
-        if (id == IDCANCEL) DestroyWindow(h);
-        else if (id == IDOK) {   // 読み・単語の欄で Enter → 追加
+        if (id == IDCANCEL) {
+            if (g_dm_editing && GetKeyState(VK_ESCAPE) < 0) dm_edit_end();   // 編集中の Esc は編集だけをやめる
+            else DestroyWindow(h);
+        }
+        else if (id == IDOK) {   // 読み・単語の欄で Enter → 追加・保存
             const HWND f = GetFocus();
             if (f == GetDlgItem(h, DM_READING) || f == GetDlgItem(h, DM_WORD)) dm_add();
         }
@@ -1063,13 +1234,10 @@ LRESULT CALLBACK dm_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const int t = int(SendDlgItemMessageW(h, DM_TARGET, CB_GETCURSEL, 0, 0));
             g_dm_target = t >= 1 && size_t(t - 1) < g_dm_names.size() ? g_dm_names[size_t(t - 1)] : "";
         }
-        else if (id == DM_POS && code == CBN_SELCHANGE) {
-            const int p = std::max(0, int(SendDlgItemMessageW(h, DM_POS, CB_GETCURSEL, 0, 0)));
-            const bool latin = std::string(pos_items()[size_t(p)].pos) == "latin";
-            if (latin) SetDlgItemTextW(h, DM_READING, L"");
-            EnableWindow(GetDlgItem(h, DM_READING), !latin);
-        }
+        else if (id == DM_POS && code == CBN_SELCHANGE) dm_pos_changed();
         else if (id == DM_ADD) dm_add();
+        else if (id == DM_EDIT) dm_edit_begin();
+        else if (id == DM_EDITCANCEL) dm_edit_end();
         else if (id == DM_DEL) dm_delete();
         else if (id == DM_MOVE) dm_move();
         else if (id == DM_NEW) dm_new_pack();
@@ -1084,6 +1252,7 @@ LRESULT CALLBACK dm_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_dark && nm && nm->code == NM_CUSTOMDRAW && nm->hwndFrom == g_dm_list)
             return dark_listview_customdraw(reinterpret_cast<NMLVCUSTOMDRAW*>(l));
         if (nm->idFrom == DM_LIST && nm->code == LVN_KEYDOWN && reinterpret_cast<NMLVKEYDOWN*>(l)->wVKey == VK_DELETE) dm_delete();
+        if (nm->idFrom == DM_LIST && nm->code == NM_DBLCLK && reinterpret_cast<NMITEMACTIVATE*>(l)->iItem >= 0) dm_edit_begin();
         if (nm->idFrom == DM_LIST && nm->code == LVN_ITEMCHANGED && (reinterpret_cast<NMLISTVIEW*>(l)->uChanged & LVIF_STATE)) dm_move_visibility();
         if (nm->idFrom == DM_LIST && nm->code == LVN_ODSTATECHANGED) dm_move_visibility();   // Shift で範囲を選んだとき
         if (nm->idFrom == DM_LIST && nm->code == LVN_GETDISPINFOW) dm_dispinfo(reinterpret_cast<NMLVDISPINFOW*>(l));
@@ -1091,6 +1260,7 @@ LRESULT CALLBACK dm_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_DESTROY) {
         g_dm = nullptr;
+        g_dm_editing = false;
         g_dm_empty.clear();
         EnableWindow(g_wnd, TRUE);
         SetForegroundWindow(g_wnd);
@@ -1128,6 +1298,7 @@ void open_dict_manager() {
     // 右: 語の一覧 (いくつも選べる)
     g_dm_list = make(WC_LISTVIEWW, L"", LVS_REPORT | LVS_OWNERDATA | LVS_SHOWSELALWAYS | WS_BORDER | WS_TABSTOP, 222, 10, 568, 242, DM_LIST);
     ListView_SetExtendedListViewStyle(g_dm_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    SetWindowSubclass(g_dm_list, dm_list_sub, 1, 0);
     const wchar_t* cols[] = {T(115), T(116), T(117), T(256)};
     const int widths[] = {140, 160, 130, 120};
     for (int i = 0; i < 4; i++) {
@@ -1137,13 +1308,14 @@ void open_dict_manager() {
         c.cx = S(widths[i]);
         ListView_InsertColumn(g_dm_list, i, &c);
     }
-    // 一覧の下: 選んだ語の削除と、ほかのパックへの移動
+    // 一覧の下: 選んだ語の編集 (1 つだけ選んだとき。ダブルクリックでも)・削除と、ほかのパックへの移動
     make(L"STATIC", T(264), 0, 222, 266, 140, 20, DM_MOVELBL);
-    make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 366, 262, 220, 240, DM_MOVETO);
-    make(L"BUTTON", T(265), BS_PUSHBUTTON | WS_TABSTOP, 592, 261, 84, 25, DM_MOVE);
+    make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 366, 262, 130, 240, DM_MOVETO);
+    make(L"BUTTON", T(265), BS_PUSHBUTTON | WS_TABSTOP, 502, 261, 84, 25, DM_MOVE);
+    make(L"BUTTON", T(319), BS_PUSHBUTTON | WS_TABSTOP, 616, 261, 84, 25, DM_EDIT);
     make(L"BUTTON", T(79), BS_PUSHBUTTON | WS_TABSTOP, 706, 261, 84, 25, DM_DEL);
-    // 新規登録 (仕切った欄。登録先のパックも選ぶ)
-    make(L"BUTTON", T(276), BS_GROUPBOX, 222, 296, 568, 144, 0);
+    // 新規登録と編集 (仕切った欄。登録先のパックも選ぶ)
+    make(L"BUTTON", T(276), BS_GROUPBOX, 222, 296, 568, 144, DM_FORM);
     make(L"STATIC", T(118), 0, 236, 321, 44, 20, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 282, 318, 190, 23, DM_READING);
     make(L"STATIC", T(119), 0, 486, 321, 44, 20, 0);
@@ -1155,9 +1327,10 @@ void open_dict_manager() {
     make(L"STATIC", T(277), 0, 486, 352, 60, 20, 0);
     make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 548, 348, 140, 240, DM_TARGET);
     make(L"BUTTON", T(278), BS_PUSHBUTTON | WS_TABSTOP, 692, 347, 84, 25, DM_ADD);
-    make(L"BUTTON", T(314), BS_AUTOCHECKBOX | WS_TABSTOP, 236, 377, 540, 22, DM_TRIM);
+    make(L"BUTTON", T(314), BS_AUTOCHECKBOX | WS_TABSTOP, 236, 377, 450, 22, DM_TRIM);
     SendDlgItemMessageW(g_dm, DM_TRIM, BM_SETCHECK, BST_CHECKED, 0);
     make(L"STATIC", T(279), 0, 236, 404, 540, 20, 0);
+    ShowWindow(make(L"BUTTON", T(249), BS_PUSHBUTTON | WS_TABSTOP, 692, 379, 84, 25, DM_EDITCANCEL), SW_HIDE);
     // ファイル: 読み込み (パックとして保存するかを聞く)・書き出し (左で選んでいるもの: すべて・未収録・そのパック)
     make(L"BUTTON", T(121), BS_PUSHBUTTON | WS_TABSTOP, 222, 448, 200, 25, DM_IMPORT);
     make(L"BUTTON", T(266), BS_PUSHBUTTON | WS_TABSTOP, 530, 447, 98, 25, DM_EXPORT);
@@ -1291,6 +1464,7 @@ void load_layouts() {
 int layout_index(const std::string& id);
 
 void adv_layout_relayout(bool resize_window);
+void show_advanced_settings();
 
 int layout_index(const std::string& id) {
     for (size_t i = 0; i < g_layouts.size(); i++)
@@ -1388,7 +1562,7 @@ void reregister_icon() {
                     L"shunti IME", MB_ICONINFORMATION);
 }
 
-void adv_save() {
+void adv_save(bool private_clicked = false) {
     if (g_loading) return;
     HWND keep = g_wnd;
     g_wnd = g_adv;
@@ -1402,7 +1576,9 @@ void adv_save() {
     g_s.numpad = std::clamp(selected(ADV_NUMPAD), 0, 3);
     g_s.date_top = std::clamp(selected(ADV_DATETOP), 0, 13) - 1;
     g_s.date_full_paren = checked(ADV_DATEPAREN);
-    g_s.private_mode = checked(ADV_PRIVATE);
+    if (private_clicked) g_s.private_mode = checked(ADV_PRIVATE);
+    else keep_private();
+    check(ADV_PRIVATE, g_s.private_mode);
     g_s.app_default_open = SendDlgItemMessageW(g_adv, ADV_APPOPEN, CB_GETCURSEL, 0, 0) != 1;
     if (!g_layouts.empty()) {
         g_s.layout = g_layouts[size_t(std::clamp(selected(ADV_LAYOUT), 0, int(g_layouts.size()) - 1))].id;
@@ -2325,7 +2501,12 @@ LRESULT CALLBACK adv_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     if (m == WM_VSCROLL) { scroll_vscroll(h, g_adv_scroll, w); return 0; }
     if (m == WM_MOUSEWHEEL) { scroll_wheel(h, g_adv_scroll, w); return 0; }
-    if (m == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE) load_settings(g_dir / L"settings.json", g_s);   // メインの窓と同じ。古い値で書き戻さない
+    if (m == WM_ACTIVATE && LOWORD(w) != WA_INACTIVE) {   // メインの窓と同じ。古い値で書き戻さない
+        const std::string layout = g_s.layout;
+        load_settings(g_dir / L"settings.json", g_s);
+        show_advanced_settings();
+        if (g_s.layout != layout) adv_layout_relayout(false);
+    }
     if (m == WM_COMMAND) {
         int id = LOWORD(w), code = HIWORD(w);
         if (id == ADV_CLOSE || id == IDCANCEL) DestroyWindow(h);
@@ -2347,7 +2528,7 @@ LRESULT CALLBACK adv_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             sym_label(id - ADV_SYM0);
             adv_save();
         }
-        else if (id == ADV_PRIVATE && code == BN_CLICKED) adv_save();
+        else if (id == ADV_PRIVATE && code == BN_CLICKED) adv_save(true);
         else if (id == ADV_ROMAJI) open_romaji_table();
         else if ((id == ADV_LAYOUT || id == ADV_LTHUMBS) && code == CBN_SELCHANGE) { adv_save(); adv_layout_relayout(false); }
         else if ((id == ADV_LCONT || id == ADV_LTAP || id == ADV_LREP) && code == BN_CLICKED) adv_save();
@@ -2489,6 +2670,34 @@ LRESULT CALLBACK hotkey_sub(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DW
     return DefSubclassProc(h, msg, wp, lp);
 }
 
+// 詳細設定の部品に g_s の値を映す (開いたときと、前に出て設定を読み直したとき)
+void show_advanced_settings() {
+    HWND keep = g_wnd;
+    g_wnd = g_adv;
+    g_loading = true;
+    g_half = g_s.half_symbols;
+    for (int i = 0; SYMS[i]; i++) sym_label(i);
+    select(ADV_THEME, g_s.theme == "light" ? 1 : g_s.theme == "dark" ? 2 : g_s.theme == "custom" ? 3 : 0);
+    check(ADV_STRIP, g_s.typed_strip);
+    select(ADV_NUMPAD, g_s.numpad);
+    select(ADV_DATETOP, std::clamp(g_s.date_top, -1, 12) + 1);
+    check(ADV_DATEPAREN, g_s.date_full_paren);
+    select(ADV_TYPOLV, std::clamp(g_s.typo_level, 0, 2));
+    SetDlgItemInt(g_adv, ADV_CTXL, UINT(std::clamp(g_s.ctx_left, 0, CTX_LIMIT)), FALSE);
+    SetDlgItemInt(g_adv, ADV_CTXR, UINT(std::clamp(g_s.ctx_right, 0, CTX_LIMIT)), FALSE);
+    check(ADV_PRIVATE, g_s.private_mode);
+    select(ADV_APPOPEN, g_s.app_default_open ? 0 : 1);
+    select(ADV_KEYMAP, g_s.keymap == "atok" ? 1 : g_s.keymap == "kotoeri" ? 2 : 0);
+    select(ADV_LAYOUT, layout_index(g_s.layout));
+    select(ADV_LTHUMBS, g_s.layout_thumbs);
+    check(ADV_LCONT, g_s.layout_continuous);
+    check(ADV_LTAP, g_s.layout_thumb_tap);
+    check(ADV_LREP, g_s.layout_repeat);
+    if (!g_layouts.empty()) SetWindowTextW(GetDlgItem(g_adv, ADV_LAYOUT_NOTE), g_layouts[size_t(layout_index(g_s.layout))].note.c_str());
+    g_loading = false;
+    g_wnd = keep;
+}
+
 void create_advanced_controls() {
     int y = 8;
     group(T(49), y, 138);
@@ -2620,28 +2829,8 @@ void create_advanced_controls() {
     make(L"BUTTON", T(90), BS_PUSHBUTTON | WS_TABSTOP, 26, 88, 160, 25, ADV_ATOGGLE);
     make(L"BUTTON", T(91), BS_PUSHBUTTON | WS_TABSTOP, 194, 88, 120, 25, ADV_ADEL);
     apps_refresh();
-    g_loading = true;
-    g_half = g_s.half_symbols;
-    for (int i = 0; SYMS[i]; i++) sym_label(i);
-    select(ADV_THEME, g_s.theme == "light" ? 1 : g_s.theme == "dark" ? 2 : g_s.theme == "custom" ? 3 : 0);
-    check(ADV_STRIP, g_s.typed_strip);
-    select(ADV_NUMPAD, g_s.numpad);
-    select(ADV_DATETOP, std::clamp(g_s.date_top, -1, 12) + 1);
-    check(ADV_DATEPAREN, g_s.date_full_paren);
-    select(ADV_TYPOLV, std::clamp(g_s.typo_level, 0, 2));
-    SetDlgItemInt(g_adv, ADV_CTXL, UINT(std::clamp(g_s.ctx_left, 0, CTX_LIMIT)), FALSE);
-    SetDlgItemInt(g_adv, ADV_CTXR, UINT(std::clamp(g_s.ctx_right, 0, CTX_LIMIT)), FALSE);
-    check(ADV_PRIVATE, g_s.private_mode);
-    select(ADV_APPOPEN, g_s.app_default_open ? 0 : 1);
-    select(ADV_KEYMAP, g_s.keymap == "atok" ? 1 : g_s.keymap == "kotoeri" ? 2 : 0);
-    select(ADV_LAYOUT, layout_index(g_s.layout));
-    select(ADV_LTHUMBS, g_s.layout_thumbs);
-    check(ADV_LCONT, g_s.layout_continuous);
-    check(ADV_LTAP, g_s.layout_thumb_tap);
-    check(ADV_LREP, g_s.layout_repeat);
+    show_advanced_settings();
     adv_layout_relayout(true);
-    if (!g_layouts.empty()) SetWindowTextW(GetDlgItem(g_wnd, ADV_LAYOUT_NOTE), g_layouts[size_t(layout_index(g_s.layout))].note.c_str());
-    g_loading = false;
 }
 
 // ---------------- 見た目の編集 (別の窓): 候補の窓・読みの帯・モードの表示の色と形 ----------------
@@ -2911,6 +3100,7 @@ void te_rebuild_for_dpi(HWND h, UINT dpi) {
 void te_save(HWND h) {
     te_apply_numeric(h);
     te_refresh_controls(h);
+    keep_private();
     g_s.theme_custom = g_te_theme;
     g_s.theme = "custom";
     g_s.page_size = 5 + std::max(0, int(SendDlgItemMessageW(h, TE_PAGE, CB_GETCURSEL, 0, 0)));
@@ -3210,7 +3400,7 @@ void forget_recent_learning() {
         return;
     }
     if (MessageBoxW(g_wnd, T(175), T(174), MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
-    const int n = forget_recent(g_dir, since, "LHSFC");
+    const int n = forget_recent(g_dir, since);
     const std::wstring msg = n > 0 ? std::to_wstring(n) + T(176) : std::wstring(T(177));
     MessageBoxW(g_wnd, msg.c_str(), L"shunti IME", MB_ICONINFORMATION);
 }
@@ -3226,6 +3416,120 @@ void cut_recent_log() {
 }
 
 void show_settings();
+
+// ---------------- 設定・辞書・学習の書き出しと読み込み (core/backup.h、12/29 #105 の案) ----------------
+// 窓口は「書き出す…」「読み込む…」の 1 組。書き出すときに入れる分類をチェックで選ぶ (設定だけなら人に渡せる)
+enum { ID_EXPORT = 1900, ID_IMPORT, BK_PART0 = 1910, BK_SAVE = 1920 };
+HWND g_bk = nullptr;
+const unsigned BK_PARTS[] = {BACKUP_SETTINGS, BACKUP_DICT, BACKUP_LEARN, BACKUP_AI, BACKUP_APPS};
+const int BK_LABEL[] = {401, 402, 403, 404, 405};
+
+void bk_save() {
+    unsigned parts = 0;
+    for (int i = 0; i < 5; i++) if (IsDlgButtonChecked(g_bk, BK_PART0 + i) == BST_CHECKED) parts |= BK_PARTS[i];
+    if (!parts) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t path[MAX_PATH];
+    swprintf_s(path, parts == BACKUP_SETTINGS ? L"shunti-IME-settings-%04d%02d%02d" : L"shunti-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_bk;
+    of.lpstrFilter = L"JSON (*.json)\0*.json\0";
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.lpstrDefExt = L"json";
+    of.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetSaveFileNameW(&of)) return;
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const std::string b = make_backup(g_dir, parts);
+    const bool ok = !b.empty() && write_file_atomic(path, b);
+    SetCursor(old);
+    MessageBoxW(g_bk, T(ok ? 407 : 408), T(417), ok ? MB_ICONINFORMATION : MB_ICONWARNING);
+    if (ok) DestroyWindow(g_bk);
+}
+
+LRESULT CALLBACK bk_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_proc_message(h, m, w, l, dark)) return dark;
+    if (m == WM_COMMAND) {
+        const int id = LOWORD(w);
+        if (id == IDCANCEL) DestroyWindow(h);
+        else if (id == BK_SAVE) bk_save();
+        else if (id >= BK_PART0 && id < BK_PART0 + 5) {
+            bool any = false;
+            for (int i = 0; i < 5; i++) any |= IsDlgButtonChecked(h, BK_PART0 + i) == BST_CHECKED;
+            EnableWindow(GetDlgItem(h, BK_SAVE), any);
+        }
+        return 0;
+    }
+    if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { EnableWindow(g_wnd, TRUE); SetForegroundWindow(g_wnd); g_bk = nullptr; return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void open_export() {
+    if (g_bk) { SetForegroundWindow(g_bk); return; }
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {sizeof wc};
+        wc.lpfnWndProc = bk_proc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+        wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+        wc.lpszClassName = L"ShuntiImeExport";
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+    RECT r = {0, 0, S(400), S(250)};
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
+    g_bk = CreateWindowExW(0, L"ShuntiImeExport", T(417), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, g_wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!g_bk) return;
+    HWND keep = g_wnd;
+    g_wnd = g_bk;
+    make(L"STATIC", T(400), 0, 10, 10, 380, 36, 0);
+    for (int i = 0; i < 5; i++) {
+        make(L"BUTTON", T(BK_LABEL[i]), BS_AUTOCHECKBOX | WS_TABSTOP, 20, 52 + i * 28, 370, 22, BK_PART0 + i);
+        if (BK_PARTS[i] != BACKUP_APPS) CheckDlgButton(g_bk, BK_PART0 + i, BST_CHECKED);
+    }
+    make(L"BUTTON", T(406), BS_DEFPUSHBUTTON | WS_TABSTOP, 270, 210, 120, 28, BK_SAVE);
+    g_wnd = keep;
+    apply_window_theme(g_bk);
+    EnableWindow(g_wnd, FALSE);
+    ShowWindow(g_bk, SW_SHOW);
+}
+
+void do_import() {
+    wchar_t path[MAX_PATH] = L"";
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_wnd;
+    of.lpstrFilter = L"JSON (*.json)\0*.json\0";
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&of)) return;
+    std::string b;
+    if (!read_file(path, b)) { MessageBoxW(g_wnd, T(410), T(409), MB_ICONWARNING); return; }
+    // 何が置き換わるかを先に見せる (中身はまだ確かめていない。確かめるのは restore_backup)
+    std::wstring what;
+    for (int i = 0; i < 5; i++)
+        if (b.find(std::string("\"") + backup_part_name(BK_PARTS[i]) + "\"") != std::string::npos) what += std::wstring(L"・") + T(BK_LABEL[i]) + L"\n";
+    if (what.empty()) { MessageBoxW(g_wnd, T(410), T(409), MB_ICONWARNING); return; }
+    if (MessageBoxW(g_wnd, (std::wstring(T(411)) + L"\n\n" + what + L"\n" + T(412)).c_str(), T(409), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const RestoreError e = restore_backup(g_dir, b);
+    SetCursor(old);
+    load_settings(g_dir / L"settings.json", g_s);
+    if (refresh_window_colors()) apply_window_theme(g_wnd);
+    show_settings();
+    if (e == RestoreError::None)
+        MessageBoxW(g_wnd, (std::wstring(T(413)) + L"\n" + (g_dir / BACKUP_BEFORE).wstring()).c_str(), T(409), MB_ICONINFORMATION);
+    else
+        MessageBoxW(g_wnd, T(e == RestoreError::WriteFailed ? 414 : 410), T(409), MB_ICONWARNING);
+}
 
 void build() {
     int y = 8;
@@ -3256,7 +3560,8 @@ void build() {
     make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 280, 22, ID_REPHRASE);
     make(L"BUTTON", T(9023), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 352, 140, 25, ID_POLISH);   // AI 推敲 (Claude API)
     make(L"BUTTON", T(285), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 379, 430, 22, ID_PROOF);
-    make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 430, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
+    make(L"BUTTON", T(399), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 200, 22, ID_VOICEON);   // 音声入力を使う (12/28)
+    make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 230, y + 404, 224, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
     make(L"STATIC", T(361), 0, 24, y + 432, 170, 20, 0);
     combo(200, y + 428, 250, ID_VOICEHOLD, {T(362), T(363)});
     make(L"BUTTON", T(305), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 456, 280, 22, ID_VOICELEARN);   // 声の入力の学習 (β、12/09)
@@ -3282,6 +3587,9 @@ void build() {
     y += 148;
     make(L"BUTTON", T(124), BS_PUSHBUTTON | WS_TABSTOP, 10, y, 120, 25, ID_ADVANCED);
     make(L"BUTTON", T(125), BS_PUSHBUTTON | WS_TABSTOP, 138, y, 120, 25, ID_UPDATE);
+    y += 35;
+    make(L"BUTTON", T(415), BS_PUSHBUTTON | WS_TABSTOP, 10, y, 140, 25, ID_EXPORT);   // 設定を書き出す… (12/29)
+    make(L"BUTTON", T(416), BS_PUSHBUTTON | WS_TABSTOP, 158, y, 140, 25, ID_IMPORT);   // 設定を読み込む…
     y += 35;
 
     std::wstring about = std::wstring(L"shunti IME ") + VERSION;
@@ -3321,6 +3629,7 @@ void show_settings() {
     check(ID_TYPO, g_s.typo_fix);
     check(ID_PUNCTCOMMIT, g_s.punct_commit);
     check(ID_CLIPHIST, g_s.clip_history);
+    check(ID_VOICEON, g_s.voice_enabled);
     check(ID_VOICEAUTO, g_s.voice_auto_commit);
     select(ID_VOICEHOLD, g_s.voice_hold_mode == "toggle" ? 1 : 0);
     check(ID_MODETIP, g_s.mode_tip);
@@ -3379,7 +3688,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             int id = LOWORD(w), code = HIWORD(w);
             if ((id == ID_PUNCT || id == ID_MODEL || id == ID_DICT || id == ID_LIVEDISPLAY || id == ID_VOICEHOLD) && code == CBN_SELCHANGE) { save(); if (id == ID_MODEL) show_settings(); }
             else if (id == IDCANCEL) DestroyWindow(h);   // 「閉じる」と Esc
-            else if (((id >= ID_SPACE && id <= ID_LIVECOMMIT) || id == ID_CANDTREE || id == ID_SPACELIT || id == ID_LATIN || id == ID_CAPS || id == ID_TYPO || id == ID_PUNCTCOMMIT || id == ID_CLIPHIST || id == ID_VOICEAUTO || id == ID_MODETIP || id == ID_INFERREAD || id == ID_LEARNUNK || id == ID_VOICELEARN || id == ID_REPHRASE || id == ID_PROOF) && code == BN_CLICKED) {
+            else if (((id >= ID_SPACE && id <= ID_LIVECOMMIT) || id == ID_CANDTREE || id == ID_SPACELIT || id == ID_LATIN || id == ID_CAPS || id == ID_TYPO || id == ID_PUNCTCOMMIT || id == ID_CLIPHIST || id == ID_VOICEAUTO || id == ID_VOICEON || id == ID_MODETIP || id == ID_INFERREAD || id == ID_LEARNUNK || id == ID_VOICELEARN || id == ID_REPHRASE || id == ID_PROOF) && code == BN_CLICKED) {
                 save();
                 if (id == ID_LEARNUNK) EnableWindow(GetDlgItem(g_wnd, ID_INFERREAD), g_s.learn_unknown_words);
             }
@@ -3396,6 +3705,8 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_ADVANCED) open_advanced();
             else if (id == ID_POLISH) open_polish();
             else if (id == ID_UPDATE) check_update(true);
+            else if (id == ID_EXPORT) open_export();
+            else if (id == ID_IMPORT) do_import();
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
             else if (id == ID_LOG_CUT) cut_recent_log();
             else if (id == ID_LICENSE) {
@@ -3440,11 +3751,19 @@ void ask_consent() {
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     g_dark = os_apps_dark();
+    // ショートカットキー「単語を登録」: --register 読み 単語。登録の小さな窓だけを出す (設定の窓を開いたままでも使える)
+    std::vector<std::wstring> args;
+    int argc = 0;
+    if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
+        args.assign(argv, argv + argc);
+        LocalFree(argv);
+    }
+    const bool reg_word = args.size() >= 2 && args[1] == L"--register";
     // ショートカットキー「ユーザー辞書を開く」: --dict なら起動後にユーザー辞書の欄に移る
     const bool open_dict = cmd && wcsstr(cmd, L"--dict") != nullptr;
     // 2 つ目は開かずに、開いている窓を前に出す
-    HANDLE once = CreateMutexW(nullptr, TRUE, L"ShuntiImeSettings");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    HANDLE once = reg_word ? nullptr : CreateMutexW(nullptr, TRUE, L"ShuntiImeSettings");
+    if (!reg_word && GetLastError() == ERROR_ALREADY_EXISTS) {
         if (HWND other = FindWindowW(L"ShuntiImeSettings", nullptr)) SetForegroundWindow(other);
         return 0;
     }
@@ -3458,6 +3777,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     fs::create_directories(g_dir, ec);
     load_settings(g_dir / L"settings.json", g_s);
     refresh_window_colors();
+    if (reg_word) {
+        UserDict words(g_dir / L"userdict.json");
+        g_dict = &words;
+        return run_register_word(args.size() > 2 ? args[2] : L"", args.size() > 3 ? args[3] : L"");
+    }
     {   // 前の版が AI学習のために残した確定した文 (C 行) を、更新のあと 1 度だけ消す (AI学習がオフでも。IME 側と同じ印)
         std::error_code mc;
         if (!fs::exists(g_dir / L"commit_log_removed", mc)) {

@@ -20,6 +20,7 @@ public:
     ~CandWindow();
     // 重ねない四角 (打ったキーの帯。画面の座標、空なら無し)。窓が画面の下に入らず上に出す時に、帯とかぶっていた (12/10)
     RECT avoid = {};
+    bool vertical = false;   // 縦書きの欄: 字の下ではなく行の横に出す (vertical_pos.h)
     // anchor = 選んでいる文節の字の画面上の四角。owner = 入力欄の窓
     // sugg = 提案 (候補の上の 1 行。空なら出さない)
     // sugg = 提案 (いちばん下の行の左に札で並べる)。sugg_sel = 選んでいる提案 (-1 = 提案の列に入っていない)
@@ -97,6 +98,10 @@ private:
     std::vector<TLine> tlines_;
     std::vector<TPath> tpaths_;
     std::vector<std::pair<float, float>> tdots_;   // 二股の印の位置
+    bool vfont_ = false;   // 今のフォントが縦書き用か
+    int phys_w() const { return vertical ? height_ : width_; }   // 窓の大きさ (縦書きは絵を回すので幅と高さが入れ替わる)
+    int phys_h() const { return vertical ? width_ : height_; }
+    void present(HDC wdc, HDC dc) const;
     int tree_w_ = 0, tree_h_ = 0, list_x_ = 0, lw_ = 0, lh_ = 0;   // lw_・lh_ = 候補の一覧の幅と高さ      // 帯の幅と高さ、候補の一覧の左 (選んでいる文節の下)
     HFONT tfont_ = nullptr, tsmall_ = nullptr, talt_ = nullptr;
     int row_h_ = 0, pad_ = 0, num_w_ = 0, width_ = 0, height_ = 0, footer_h_ = 0, notice_h_ = 0;
@@ -113,6 +118,7 @@ public:
     void show(const u16& typed, bool fixed, const std::vector<bool>& mark, const RECT& anchor, HWND owner,
               const std::vector<float>& heat = {});
     RECT shown_rect() const;   // 出ている四角 (出ていなければ空)
+    bool vertical = false;     // 縦書きの欄: 字の上ではなく行の横に出す
     void move_y(int y);        // 縦の位置だけ動かす (候補の窓とかぶらないように)
     void hide();
     void destroy();

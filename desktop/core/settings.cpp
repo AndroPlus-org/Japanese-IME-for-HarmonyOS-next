@@ -203,6 +203,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     boolean("space_literal", s.space_literal);
     boolean("punct_commit", s.punct_commit);
     boolean("clip_history", s.clip_history);
+    boolean("voice_enabled", s.voice_enabled);
     boolean("voice_auto_commit", s.voice_auto_commit);
     boolean("polish", s.polish);
     str("polish_model", s.polish_model);
@@ -278,6 +279,12 @@ bool load_settings(const fs::path& p, Settings& s) {
             for (auto& p : s.shortcuts) used |= p.first == long_ctrl;
             if (!used) s.shortcuts.push_back({long_ctrl, "voice_input"});
         }
+        if (shortcuts_v <= 4)   // 版 5: 部分確定と単語登録。同じキーを使っていれば足さない
+            for (auto& d : shortcuts_added_v5(s.keymap)) {
+                bool used = false;
+                for (auto& p : s.shortcuts) used |= p.first == d.first;
+                if (!used) s.shortcuts.push_back(d);
+            }
     } else {
         auto defs = build_default_shortcuts(s.keymap, s.ctrl_keys, s.ctrl_space, s.muhenkan_off, s.reconvert);
         defs.insert(defs.end(), listed.begin(), listed.end());
@@ -309,6 +316,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"space_literal\": ") + b(s.space_literal) + ",\n";
     o += std::string("  \"punct_commit\": ") + b(s.punct_commit) + ",\n";
     o += std::string("  \"clip_history\": ") + b(s.clip_history) + ",\n";
+    o += std::string("  \"voice_enabled\": ") + b(s.voice_enabled) + ",\n";
     o += std::string("  \"voice_auto_commit\": ") + b(s.voice_auto_commit) + ",\n";
     o += std::string("  \"polish\": ") + b(s.polish) + ",\n";
     o += "  \"polish_model\": " + json::quote(s.polish_model) + ",\n";
@@ -343,7 +351,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"layout_continuous\": ") + b(s.layout_continuous) + ",\n";
     o += std::string("  \"layout_thumb_tap\": ") + b(s.layout_thumb_tap) + ",\n";
     o += std::string("  \"layout_repeat\": ") + b(s.layout_repeat) + ",\n";
-    o += "  \"shortcuts_v\": 4,\n";
+    o += "  \"shortcuts_v\": 5,\n";
     o += "  \"tree_v\": 1,\n";
     o += "  \"shortcuts\": [";
     for (size_t i = 0; i < s.shortcuts.size(); i++) {

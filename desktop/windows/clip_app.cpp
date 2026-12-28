@@ -20,6 +20,7 @@
 #include <memory>
 #include <map>
 #include <sstream>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -130,6 +131,14 @@ bool recording_on() {
     return !(x && x->type == json::Value::Bool && !x->b);
 }
 
+// 書き換え (clip_rules.json の enabled) がオンか。履歴を切っていても、書き換えのために常駐する (12/29)
+bool rewrite_on() {
+    cliprules::Rules r;
+    r.load(g_dir.parent_path() / L"clip_rules.json");
+    return r.enabled;
+}
+bool resident() { return recording_on() || rewrite_on(); }
+
 // ---------------------------------------------------------------- 保存 (clips.json)
 void save_index() {
     std::string o = "[\n";
@@ -152,15 +161,17 @@ void save_index() {
     MoveFileExW(tmp.c_str(), (g_dir / L"clips.json").c_str(), MOVEFILE_REPLACE_EXISTING);
 }
 
-void load_index() {
+// 全部読めたら true
+bool load_index() {
     std::ifstream f(g_dir / L"clips.json", std::ios::binary);
-    if (!f) return;
+    if (!f) return false;
     std::stringstream ss;
     ss << f.rdbuf();
     json::Value v;
-    if (!json::Parser(ss.str()).parse(v) || v.type != json::Value::Array) return;
+    if (!json::Parser(ss.str()).parse(v) || v.type != json::Value::Array) return false;
+    bool all = true;
     for (const auto& e : v.arr) {
-        if (e.type != json::Value::Object) continue;
+        if (e.type != json::Value::Object) { all = false; continue; }
         Clip c;
         auto num = [&](const char* k) -> int64_t { const json::Value* x = e.get(k); return x && x->type == json::Value::Number ? int64_t(x->num) : 0; };
         c.id = num("id");
@@ -176,9 +187,10 @@ void load_index() {
         c.sig = e.get_str("sig");
         if (const json::Value* a = e.get("paths"); a && a->type == json::Value::Array)
             for (const auto& s : a->arr) if (s.type == json::Value::String) c.paths.push_back(from_utf8(s.str));
-        if (c.kind < TEXT || c.kind > FILES) continue;
+        if (c.kind < TEXT || c.kind > FILES) { all = false; continue; }
         g_clips.push_back(std::move(c));
     }
+    return all;
 }
 
 // 名前は clips フォルダの中のものだけ (".." や区切りを含むものは消さない)
@@ -190,6 +202,21 @@ void drop_file(const std::wstring& name) {
 void drop_files(const Clip& c) {
     drop_file(c.file);
     drop_file(c.thumb);
+}
+
+// 一覧のどれも使っていない画像 (i…png・t…png) を消す (前の版で消し忘れた見本など)
+void drop_orphans() {
+    std::set<std::wstring> used;
+    for (auto& c : g_clips) { used.insert(c.file); used.insert(c.thumb); }
+    std::vector<std::wstring> gone;
+    std::error_code ec;
+    for (auto it = fs::directory_iterator(g_dir, ec); !ec && it != fs::directory_iterator(); it.increment(ec)) {
+        const std::wstring n = it->path().filename().wstring();
+        const bool ours = n.size() > 5 && (n[0] == L'i' || n[0] == L't') && n.compare(n.size() - 4, 4, L".png") == 0 &&
+                          n.find_first_not_of(L"0123456789", 1) == n.size() - 4;
+        if (ours && !used.count(n)) gone.push_back(n);
+    }
+    for (auto& n : gone) drop_file(n);
 }
 
 // 上限: 30 日・50 件・画像の合計 300MB (固定したものは残す。古いものから)
@@ -218,7 +245,7 @@ Clip* put(Clip c) {
     if (it != g_clips.end()) {
         Clip old = std::move(*it);
         g_clips.erase(it);
-        drop_file(c.file);   // 新しく書いた png は要らない
+        drop_files(c);   // 新しく書いた png と縮小した見本は要らない
         old.time = now_ms();
         g_clips.insert(g_clips.begin(), std::move(old));
     } else {
@@ -580,7 +607,7 @@ void notify_rewrite(const std::vector<std::string>& applied, const std::wstring&
     for (size_t i = 0; i < applied.size() && i < 3; i++) body += L"・" + from_utf8(applied[i]) + L"\n";
     body += result.size() > 120 ? result.substr(0, 120) + L"…" : result;
     wcsncpy_s(n.szInfo, body.c_str(), _TRUNCATE);
-    n.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+    n.dwInfoFlags = NIIF_NONE;
     Shell_NotifyIconW(NIM_DELETE, &n);
     Shell_NotifyIconW(NIM_ADD, &n);
     SetTimer(g_wnd, 9, 20000, nullptr);   // 少し後にアイコンを消す (WM_TIMER の 9)
@@ -938,7 +965,7 @@ void clear_unpinned() {
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CLIPBOARDUPDATE:
-            if (!recording_on() && !IsWindowVisible(h)) { DestroyWindow(h); return 0; }   // 設定で切った: 常駐をやめる
+            if (!resident() && !IsWindowVisible(h)) { DestroyWindow(h); return 0; }   // 設定で切った: 常駐をやめる
             SetTimer(h, TIMER_READ, 150, nullptr);   // 続けて変わったら最後の 1 回だけ読む
             return 0;
         case WM_SHOWLIST: show_list(reinterpret_cast<HWND>(wp)); return 0;
@@ -969,13 +996,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 KillTimer(h, TIMER_PASTE);
                 send_ctrl_v();
                 g_pasting = false;
-                if (!recording_on()) DestroyWindow(h);   // 記録しない設定なら、使い終わったら閉じる
+                if (!resident()) DestroyWindow(h);   // 記録しない設定なら、使い終わったら閉じる
             }
             return 0;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE && IsWindowVisible(h) && !g_pasting) {
                 hide();
-                if (!recording_on()) DestroyWindow(h);
+                if (!resident()) DestroyWindow(h);
             }
             return 0;
         case WM_MOUSEMOVE: {
@@ -1094,7 +1121,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (g_dir.empty()) return 1;
     std::error_code ec;
     fs::create_directories(g_dir, ec);
-    if (!show && !recording_on()) return 0;   // 記録しない設定: 常駐しない
+    if (!show && !resident()) return 0;   // 記録も書き換えもしない設定: 常駐しない
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     gp::GdiplusStartupInput gsi;
@@ -1105,7 +1132,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     CF_CANINCLUDE = RegisterClipboardFormatW(L"CanIncludeInClipboardHistory");
     CF_IGNORE = RegisterClipboardFormatW(L"Clipboard Viewer Ignore");
     CF_DROPEFFECT = RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT);
-    load_index();
+    if (load_index()) drop_orphans();   // 一覧を読めなかったときは、使っている画像が分からないので消さない
     prune();
 
     WNDCLASSW wc{};

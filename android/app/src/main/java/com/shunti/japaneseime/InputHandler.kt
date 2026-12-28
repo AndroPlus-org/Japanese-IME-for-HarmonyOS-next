@@ -430,7 +430,7 @@ class InputHandler(
         // 英字 (と数字の入力欄の数字) は、入力中の文字があれば足して一緒に変換する (ぱちんこ + CR -> パチンコCR)。
         // 無ければそのまま入れる。数字パッドの数字は入力中の文字として組み立てる (2000 -> 2,000・二千)
         val direct = (inputMode == InputMode.ALPHANUMERIC && subMode != SubMode.NUMERIC) || numericField
-        if (direct && composingText.isEmpty()) {
+        if (direct && composingText.isEmpty() && !(settings.alphaConvert && !numericField)) {
             commitPending()
             insertText(kana)
             return
@@ -473,12 +473,13 @@ class InputHandler(
         dismissPendingInferred()
         if (inputMode == InputMode.ALPHANUMERIC) {
             // 入力中の文字があれば英字も足して一緒に変換する (ぱちんこ + CR -> パチンコCR)。無ければそのまま入れる (英文)
-            if (composingText.isEmpty()) {
+            if (composingText.isEmpty() && !settings.alphaConvert) {
                 commitPending()
                 insertText(key)
                 return
             }
             if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()
+            beginIfIdle()
             composingText += romaji.flushPending() + key   // 打ちかけのローマ字は英字の前に
             inputState = InputState.COMPOSING
             conversionEnd = 0
@@ -1786,6 +1787,9 @@ class InputHandler(
         }
         if (fullKatakana !in cands) cands.add(fullKatakana)
         if (target !in cands) cands.add(target)
+        // 英数字の全角 (issue #101: 全角数字を打つ手段が無かった)
+        val wide = buildString { for (ch in target) append(if (ch in '!'..'~') ch + 0xFEE0 else ch) }
+        if (wide != target && wide !in cands) cands.add(wide)
         // 日付・時刻と数字の書き換えは 1 位のすぐ後ろに
         var insAt = if (cands.isNotEmpty()) 1 else 0
         for (u in UnknownWordLearner.candidates(target)) {
@@ -1855,8 +1859,8 @@ class InputHandler(
             val sg = ArrayList(ai.suggestions.filter { it.first != 8 && it.first != 9 })
             val dates = DateTimePredictor.predict(target, Calendar.getInstance())
             val moveDates = sg.any { it.first == 2 }
-            // 単位の記号 (℃・%・° …) は文の中で使うので提案に回さない (HarmonyOS 版のエンジンと同じ、2026-10-14)
-            val symbolic = { c: String -> c.any { it !in UNIT_MARKS } && c.none { it.isLetterOrDigit() } || (tables.EMOJI_MAP[target]?.contains(c) == true) || (tables.KAOMOJI_MAP[target]?.contains(c) == true) }
+            // 単位の記号 (℃・%・° …) と丸数字 (①) は文の中で使うので提案に回さない (HarmonyOS 版のエンジンと同じ、2026-10-14)
+            val symbolic = { c: String -> c.any { it !in UNIT_MARKS && !isCircledNumber(it) } && c.none { it.isLetterOrDigit() } || (tables.EMOJI_MAP[target]?.contains(c) == true) || (tables.KAOMOJI_MAP[target]?.contains(c) == true) }
             val moved = cands.filter { c -> c != target && (sg.any { it.second == c } || (moveDates && c in dates) || (symbolic(c) && target.any { it in 'ぁ'..'ゖ' })) }
             for (c in moved) if (sg.none { it.second == c }) sg.add(7 to c)
             val rest = cands.filter { it !in moved }
@@ -2062,6 +2066,9 @@ private fun isKanjiCpForOrder(x: Int): Boolean = (x in 0x4E00..0x9FFF) || (x in 
 private fun hiraCpForOrder(x: Int): Int = if (x in 0x30A1..0x30FA) x - 0x60 else x
 
 private fun isExtraSuggestionKindForOrder(kind: Int): Boolean = kind == 4 || kind == 6 || kind == 7
+
+/** 白丸の数字 ⓪〜㊿ (エンジンの circled_number が普通の候補に入れるもの) */
+private fun isCircledNumber(c: Char): Boolean = c == '⓪' || c in '①'..'⑳' || c in '㉑'..'㉟' || c in '㊱'..'㊿'
 
 private fun isExtraSurfaceForOrder(s: String): Boolean {
     if (s.isEmpty()) return false

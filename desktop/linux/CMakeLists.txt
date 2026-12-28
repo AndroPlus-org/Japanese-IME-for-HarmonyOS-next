@@ -2,7 +2,7 @@
 #   cmake -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && sudo cmake --install build
 # 辞書とモデル (entry/src/main/resources/rawfile/kkc_*.bin) は share/shunti-ime に入る (python tools/fetch_ai_assets.py で取得)。
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-shunti VERSION 1.0.1 LANGUAGES CXX)
+project(fcitx5-shunti VERSION 1.0.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)   # Fcitx5 5.1 の見出し (std::span など) が C++20 を要る
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -48,7 +48,7 @@ file(READ ${ROOT}/desktop/windows/LICENSE.txt LICENSE_TEXT)
 string(REPLACE "(Windows 版)" "(Linux 版)" LICENSE_TEXT "${LICENSE_TEXT}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/copyright "${LICENSE_TEXT}")
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/copyright README.md DESTINATION "${CMAKE_INSTALL_DATADIR}/doc/fcitx5-shunti")
-foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synonyms.tsv kkc_proof.tsv)
+foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synonyms.tsv kkc_proof.tsv kkc_homophones.tsv)
   if(EXISTS ${ROOT}/entry/src/main/resources/rawfile/${f})
     install(FILES ${ROOT}/entry/src/main/resources/rawfile/${f} DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
   else()

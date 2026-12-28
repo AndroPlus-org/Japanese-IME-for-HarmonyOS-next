@@ -81,6 +81,7 @@ struct Session {
             });
         c->set_style_log(&k.style);
         c->set_rephrase(&k.synonyms, &k.proof);
+        c->set_homophones(&k.homophones);
         c->set_app(app);
         c->flow = &k.flow;
         c->set_context_provider([this] { return left_ctx; });
@@ -370,6 +371,7 @@ void vh_reload() {
     g_vh.det.clear();
     g_vh.any = false;
     for (const auto& sc : st.shortcuts) {
+        if (!st.voice_enabled) break;   // 音声入力がオフなら長押しを見張らない
         if (sc.second != "voice_input") continue;
         const ShortcutKey k = parse_shortcut_key(sc.first);
         if (!k.ok || k.press != PressKind::Long) continue;

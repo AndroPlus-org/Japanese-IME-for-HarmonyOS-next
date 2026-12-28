@@ -603,6 +603,18 @@ bool small_number_reading(const ustr& r) {
     return parse(r, v, sk) && v >= 0 && v <= 10;
 }
 
+// 0〜50 の数の読み (まるいち・まるにじゅう・いち) に当たる白丸の数字 (①) を at 番目に。読み全体が数のときだけ。無ければ空
+ustr circled_number(const ustr& r, size_t& at) {
+    const bool maru = r.size() > 2 && r.compare(0, 2, U"まる") == 0;
+    const ustr num = maru ? r.substr(2) : r;
+    int64_t v;
+    if (!parse_num(num, v) || v < 0 || v > 50) return {};
+    // まるの無い数 (いち = 位置) は普通の語が先。1 字の に・ご・し・く は助詞などなので、いちばん後ろ
+    at = maru ? 2 : num.size() == 1 ? size_t(-1) : 5;
+    if (v == 0) return U"⓪";
+    return ustr(1, char32_t(v <= 20 ? 0x2460 + v - 1 : v <= 35 ? 0x3251 + v - 21 : 0x32B1 + v - 36));
+}
+
 // 小さい数の読みの数字だけのエッジの上乗せ。辞書の最大コスト (32,300) より大きくして、
 // 同じ区間の普通の語に必ず負けるようにする (いち -> 1 が 位置 を押しのけるのを止める。2026-12-24)
 constexpr int32_t SMALL_NUMBER_DIGIT_PENALTY = 100000;
@@ -4956,6 +4968,15 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         if (int(res.size()) > maxout) res.resize(size_t(maxout));
     }
     order_extras_after_variants(e, r, res);
+    // 丸数字は文の中で使うので、絵文字・記号の提案に回さず普通の候補に (記号の提案は表記ゆれの後ろに回り、20 番目あたりになっていた。2026-12-24)
+    size_t circled_at = 0;
+    const ustr circled = circled_number(r, circled_at);
+    if (!circled.empty() && maxout > 2 && res.size() >= 2) {
+        res.erase(std::remove(res.begin(), res.end(), circled), res.end());
+        e->suggest.erase(std::remove_if(e->suggest.begin(), e->suggest.end(), [&](const auto& x) { return x.second == circled; }), e->suggest.end());
+        if (int(res.size()) >= maxout) res.resize(size_t(maxout) - 1);
+        res.insert(res.begin() + long(std::min(circled_at, res.size())), circled);
+    }
     std::vector<uint16_t> buf;
     for (auto& s : res) { to16(s, buf); buf.push_back(0); }
     if (int(buf.size()) > cap) return -1;
@@ -5229,6 +5250,142 @@ KKC_API int kkc_latin_word(kkc_engine* e, const uint16_t* key, int nk, uint16_t*
     for (size_t i = 0; i < w.surf.size(); i++) out[i] = uint16_t(w.surf[i]);
     return int(w.surf.size());
 }
+// 表記から読みを推し量る (再変換・単語登録)。辞書の語を表記で引いて並べ、語のコストと連接のコストの和がいちばん低い並びの読みを返す。
+// かなは読みのまま (カタカナはひらがなに)、英数字・記号はその字のまま。読めない漢字があれば 0。
+// 表記の索引は持たず、辞書を 1 回なめて文に出てくる表記の語だけを拾う (人が操作したときにだけ呼ぶ)
+KKC_API int kkc_reading_of(kkc_engine* e, const uint16_t* text, int n, uint16_t* out, int cap) {
+    constexpr int MAX_TEXT = 256, MAX_WORD = 24;
+    if (!e || !text || n <= 0 || n > MAX_TEXT) return 0;
+    const Lex& L = e->lex;
+    auto hira = [](uint16_t c) { return c >= 0x3041 && c <= 0x3096; };
+    auto kata = [](uint16_t c) { return c >= 0x30A1 && c <= 0x30F6; };
+    auto kanji = [](uint16_t c) {   // 読みの要る字 (々〆ヶ は かな・記号の側では読めないので辞書に任せる)
+        return c == 0x3005 || c == 0x3006 || c == 0x30F6 || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xD800 && c <= 0xDFFF);
+    };
+    auto readable = [&](const uint16_t* r, int rn) {   // 読みがかなだけか (郵便番号・英字の綴りの項目を除く)
+        for (int i = 0; i < rn; i++) if (!hira(r[i]) && r[i] != 0x30FC) return false;
+        return rn > 0;
+    };
+    struct Arc { int s, e, lid, rid; int32_t cost; std::u16string read; };
+    std::vector<std::vector<Arc>> from(size_t(n) + 1);
+    // 同じ区間・読み・品詞の語は安いものだけ残す
+    auto add = [&](int s, int en, int lid, int rid, int32_t cost, std::u16string read) {
+        for (Arc& a : from[size_t(s)])
+            if (a.e == en && a.lid == lid && a.rid == rid && a.read == read) { a.cost = std::min(a.cost, cost); return; }
+        from[size_t(s)].push_back({s, en, lid, rid, cost, std::move(read)});
+    };
+    // 数字の並びの途中で語を切らない (25日 を 2 + 5日 と読まない)
+    auto digit = [](uint16_t c) { return (c >= u'0' && c <= u'9') || (c >= 0xFF10 && c <= 0xFF19); };
+    auto in_number = [&](int at) { return at > 0 && at < n && digit(text[at - 1]) && digit(text[at]); };
+    // 文の中の部分の並び -> 始まりの位置。英数字・記号だけの部分は引かない (その字のまま残す)
+    std::unordered_map<std::u16string, std::vector<int>> subs;
+    std::vector<uint8_t> heads(65536 / 8, 0);
+    const char16_t* t16 = reinterpret_cast<const char16_t*>(text);
+    for (int s = 0; s < n; s++) {
+        bool word = false;
+        for (int en = s + 1; en <= n && en - s <= MAX_WORD; en++) {
+            word = word || hira(text[en - 1]) || kata(text[en - 1]) || kanji(text[en - 1]);
+            if (word && !in_number(s) && !in_number(en)) subs[std::u16string(t16 + s, size_t(en - s))].push_back(s);
+        }
+        heads[text[s] >> 3] |= uint8_t(1u << (text[s] & 7));
+    }
+    uint16_t rbuf[Lex::MAXR];
+    std::u16string key;
+    for (int i = 0; i < L.nread; i++) {
+        int rn;
+        const uint16_t* r = L.ver == 1 ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
+        int ok = -1;
+        for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++) {
+            const Ent en = L.ent(j);
+            if (!en.slen || en.slen > MAX_WORD || en.slen > n || en.cost >= ENG_COST) continue;
+            const uint16_t* sf = L.s_blob + en.soff;
+            if (!(heads[sf[0] >> 3] >> (sf[0] & 7) & 1)) continue;
+            if (ok < 0) ok = readable(r, rn) ? 1 : 0;
+            if (!ok) break;
+            key.assign(reinterpret_cast<const char16_t*>(sf), en.slen);
+            auto it = subs.find(key);
+            if (it == subs.end()) continue;
+            for (int s : it->second) add(s, s + int(en.slen), en.lid, en.rid, en.cost, std::u16string(reinterpret_cast<const char16_t*>(r), size_t(rn)));
+        }
+    }
+    for (const auto& u : e->user.v) {   // ユーザー辞書の語 (短縮よみのように読み全体でだけ出す語は除く)
+        if (u.whole) continue;
+        std::vector<uint16_t> s16, r16;
+        to16(u.s, s16);
+        to16(u.r, r16);
+        if (!readable(r16.data(), int(r16.size()))) continue;
+        auto it = subs.find(std::u16string(reinterpret_cast<const char16_t*>(s16.data()), s16.size()));
+        if (it == subs.end()) continue;
+        for (int s : it->second) add(s, s + int(s16.size()), u.lid, u.rid, u.cost, std::u16string(reinterpret_cast<const char16_t*>(r16.data()), r16.size()));
+    }
+    // 辞書に無い字: かなは読みのまま、英数字・記号はその字のまま。カタカナの続きは 1 つの語として読む
+    for (int s = 0; s < n; s++) {
+        const uint16_t c = text[s];
+        if (kata(c) && (s == 0 || !(kata(text[s - 1]) || text[s - 1] == 0x30FC))) {
+            int en = s;
+            std::u16string r;
+            while (en < n && (kata(text[en]) || text[en] == 0x30FC)) { r += char16_t(text[en] == 0x30FC ? 0x30FC : text[en] - 0x60); en++; }
+            add(s, en, L.noun, L.noun, L.kata + L.kata_per * (en - s), r);
+        }
+        if (kanji(c)) continue;
+        const bool k = hira(c) || kata(c);
+        add(s, s + 1, L.noun, L.noun, k ? L.oov : L.pass, std::u16string(1, char16_t(kata(c) ? c - 0x60 : c)));
+    }
+    // いちばん安い道
+    struct Node { const Arc* a; int64_t cost; int prev_pos, prev; };
+    std::vector<std::vector<Node>> at(size_t(n) + 1);
+    at[0].push_back({nullptr, 0, -1, -1});
+    for (int s = 0; s < n; s++) {
+        if (at[size_t(s)].empty()) continue;
+        for (const Arc& a : from[size_t(s)]) {
+            int64_t best = INT64_MAX;
+            int bi = -1;
+            for (size_t p = 0; p < at[size_t(s)].size(); p++) {
+                const Node& q = at[size_t(s)][p];
+                const int64_t c = q.cost + L.conn(q.a ? q.a->rid : 0, a.lid) + a.cost;
+                if (c < best) { best = c; bi = int(p); }
+            }
+            at[size_t(a.e)].push_back({&a, best, s, bi});
+        }
+    }
+    const auto& last = at[size_t(n)];
+    int bi = -1;
+    int64_t best = INT64_MAX;
+    for (size_t p = 0; p < last.size(); p++) {
+        const int64_t c = last[p].cost + L.conn(last[p].a->rid, 0);
+        if (c < best) { best = c; bi = int(p); }
+    }
+    if (bi < 0) return 0;
+    std::vector<const Arc*> path;
+    for (int pos = n, i = bi; pos > 0;) {
+        const Node& q = at[size_t(pos)][size_t(i)];
+        path.push_back(q.a);
+        pos = q.prev_pos;
+        i = q.prev;
+    }
+    std::u16string r;
+    for (size_t k = path.size(); k-- > 0;) r += path[k]->read;
+    // 読みの候補: いちばん安い道と、その道の語を 1 つだけ同じ区間の別の読みに替えた道 (市場 → しじょう・いちば)。
+    // どれを採るかは呼ぶ側がモデルで決める (12/29、#104 の作りに足した)。改行で区切る
+    std::vector<std::u16string> alts{r};
+    for (size_t k = path.size(); k-- > 0 && alts.size() < 8;) {
+        std::u16string head, tail;
+        for (size_t j = path.size(); j-- > k + 1;) head += path[j]->read;
+        for (size_t j = k; j-- > 0;) tail += path[j]->read;
+        for (const Arc& a : from[size_t(path[k]->s)]) {
+            if (a.e != path[k]->e || a.read == path[k]->read) continue;
+            std::u16string x = head + a.read + tail;
+            if (std::find(alts.begin(), alts.end(), x) == alts.end()) alts.push_back(std::move(x));
+            if (alts.size() >= 8) break;
+        }
+    }
+    r.clear();
+    for (size_t k = 0; k < alts.size(); k++) r += (k ? u"\n" : u"") + alts[k];
+    if (int(r.size()) > cap) return 0;
+    for (size_t k = 0; k < r.size(); k++) out[k] = uint16_t(r[k]);
+    return int(r.size());
+}
+
 KKC_API double kkc_last_typo_margin(kkc_engine* e) { return e ? e->typo_margin : 0; }
 
 KKC_API int kkc_last_suggest(kkc_engine* e, uint16_t* out, int cap, int32_t* kinds, int kcap) {
@@ -5379,6 +5536,14 @@ KKC_API int kkc_user_add_pos(kkc_engine* e, const uint16_t* r, int nr, const uin
 // 固有名詞 (Mozc の ID: 固有名詞一般 1920・人名 1921・名 1922・姓 1923・組織 1929)。読みの続く語 (予測) には出さない:
 // 「いく」で 生田絵梨花・育、「おつ」で 尾辻舞・乙骨耐軒 が並んでいた (ユーザー 2026-10-17)。名前は読みを打ち切れば変換の候補に出る
 static bool proper_noun_lid(int lid) { return (lid >= 1920 && lid <= 1923) || lid == 1929; }
+// 「ね」へのつながりは高くても言い切れる語なので、KKC_FRAG では除かない品詞 (Mozc の ID): 名詞と接尾 1841〜2056
+// (インストール・自分・状況・基本的・安全性)、連体詞 2659〜2671 (大きな・こういう)。
+// 固有名詞 1920〜1929 は除いたまま (地名も入れると ふぉーく の 1 位が フォークランド になった)。
+// 接尾だけの項目 (左も接尾 1936〜2041: 東京IC の IC・階建て) も除いたまま (語の後ろに付く前提のコストなので、いんたー の 1 位が IC になった)
+static bool whole_word(int lid, int rid) {
+    if (lid >= 1936 && lid <= 2041) return false;
+    return (rid >= 1841 && rid <= 2056 && !(rid >= 1920 && rid <= 1929)) || (rid >= 2659 && rid <= 2671);
+}
 
 // 予測で、打っていない性的な語・罵倒の語を足さない (ちゃっとえ → チャットエッチ が出た。ユーザー 2026-11-07)。
 // 表記にこの字列を含む語は、その読みを打っているとき (えっち まで打った) だけ出す。変換そのものには関わらない
@@ -5444,7 +5609,7 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         // 順位は語のコスト (よく使う語ほど低い)。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
-            if (L.ent(j).cost < ENG_COST && L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG && !proper_noun_lid(L.ent(j).lid))
+            if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
                 found.push_back({L.ent(j).cost, j});
     }
     std::sort(found.begin(), found.end(), [](const C& a, const C& b) { return a.cost < b.cost; });
