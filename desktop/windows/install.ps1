@@ -32,6 +32,8 @@ if ($IsArm64) {
 }
 # 同じ読みの語を選び直す表。無ければ選び直さないだけで動く
 $Optional += 'kkc_context.bin'
+# 候補の意味の表。無ければ意味を出さないだけで動く
+$Optional += 'kkc_meanings.tsv'
 # スタートメニューの「shunti IME の設定」(全員分)
 $Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
 # 入力の方法の印 (言語 0411 = 日本語、テキストサービスの CLSID、プロファイルの GUID)

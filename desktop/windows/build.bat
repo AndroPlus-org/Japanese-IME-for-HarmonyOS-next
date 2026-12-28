@@ -51,6 +51,8 @@ if exist "%ROOT%\models\voice_e3.bin" xcopy /D /Y /Q "%ROOT%\models\voice_e3.bin
 if exist "%ROOT%\models\voice_xs3l0.bin" xcopy /D /Y /Q "%ROOT%\models\voice_xs3l0.bin" "%DIST%\" >nul
 rem 同じ読みの語を前後の文字列から選び直す表 (作り方は tools\context_words)
 xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_context.bin" "%DIST%\" >nul
+rem 候補の意味の表 (作り方は tools\make_meanings.py)
+xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 copy /Y "%HERE%install.ps1" "%DIST%\" >nul
 copy /Y "%HERE%install.bat" "%DIST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DIST%\" >nul
@@ -62,10 +64,11 @@ echo built: %DIST%
 exit /b 0
 
 :own
-rem このフォークの版だけの機能 (AI 推敲) の DLL の分。下のファイルの一覧に足すと、上流や提案中の PR とコンフリクトしやすいので分けてある
+rem このフォークの版だけの機能 (AI 推敲・意味の表示) の DLL の分。下のファイルの一覧に足すと、上流や提案中の PR とコンフリクトしやすいので分けてある
 rem (できた .obj は、DLL を作るときにフォルダごと入る)
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% %2 ^
-  /I"%ROOT%\entry\src\main\cpp" /Fo"%~1\\" "%HERE%polisher.cpp" "%HERE%polish_field.cpp" "%HERE%polish_client.cpp" || exit /b 1
+  /I"%ROOT%\entry\src\main\cpp" /Fo"%~1\\" "%HERE%polisher.cpp" "%HERE%polish_field.cpp" "%HERE%polish_client.cpp" ^
+  "%HERE%meaning_window.cpp" "%CORE%\meanings.cpp" || exit /b 1
 exit /b 0
 
 :build
@@ -127,7 +130,7 @@ rem resident conversion process (shunti_host.exe, 12/06): holds the engine, lear
 rem (uses the x64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
   "%HERE%host_app.cpp" "%X64%\globals.obj" "%X64%\input_log.obj" "%X64%\composer_api.obj" "%X64%\text.obj" "%X64%\romaji.obj" "%X64%\store.obj" "%X64%\settings.obj" ^
-  "%X64%\converter.obj" "%X64%\style.obj" "%X64%\composer.obj" "%X64%\unknown_words.obj" "%X64%\flow.obj" "%X64%\layout.obj" "%X64%\typo_alts.obj" "%X64%\datetime.obj" "%X64%\rephrase.obj" ^
+  "%X64%\converter.obj" "%X64%\style.obj" "%X64%\composer.obj" "%X64%\unknown_words.obj" "%X64%\flow.obj" "%X64%\layout.obj" "%X64%\typo_alts.obj" "%X64%\datetime.obj" "%X64%\rephrase.obj" "%X64%\meanings.obj" ^
   "%X64%\engine.obj" "%X64%\glide.obj" "%X64%\glide_nn.obj" "%X64%\engine_avx2.obj" /Fe"%DIST%\shunti_host.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1
 rem web installer: downloads the latest Windows release from GitHub and runs install.ps1
@@ -162,7 +165,7 @@ set A64=%HERE%..\build\obj_arm64%SUFFIX%
 rem resident conversion process (shunti_host.exe, 12/06): arm64 version (uses the arm64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
   "%HERE%host_app.cpp" "%A64%\globals.obj" "%A64%\input_log.obj" "%A64%\composer_api.obj" "%A64%\text.obj" "%A64%\romaji.obj" "%A64%\store.obj" "%A64%\settings.obj" ^
-  "%A64%\converter.obj" "%A64%\style.obj" "%A64%\composer.obj" "%A64%\unknown_words.obj" "%A64%\flow.obj" "%A64%\layout.obj" "%A64%\typo_alts.obj" "%A64%\datetime.obj" "%A64%\rephrase.obj" ^
+  "%A64%\converter.obj" "%A64%\style.obj" "%A64%\composer.obj" "%A64%\unknown_words.obj" "%A64%\flow.obj" "%A64%\layout.obj" "%A64%\typo_alts.obj" "%A64%\datetime.obj" "%A64%\rephrase.obj" "%A64%\meanings.obj" ^
   "%A64%\engine.obj" "%A64%\glide.obj" "%A64%\glide_nn.obj" /Fe"%DIST%\shunti_host_arm64.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1
 rem voice input: arm64 version (no AVX2 objects)

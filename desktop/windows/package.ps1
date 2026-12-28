@@ -17,6 +17,8 @@ foreach ($f in $files) { Copy-Item (Join-Path $dist $f) (Join-Path $stage $f) }
 Get-ChildItem -LiteralPath $dist -Filter 'layout_*.tsv' -File | Copy-Item -Destination $stage
 # 同じ読みの語を選び直す表
 Copy-Item (Join-Path $dist 'kkc_context.bin') $stage
+# 候補の意味の表
+Copy-Item (Join-Path $dist 'kkc_meanings.tsv') $stage
 $zip = Join-Path $Out "$name.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
