@@ -1505,6 +1505,8 @@ void Composer::update_live() {
     perf_mark("live_convert");
     live_paths_ = c.paths;
     apply_learned_words(c, conv_ctx());
+    fix_homophones(conv_ctx(), c);
+    drop_hidden(kana_, c);
     perf_mark("live_learned");
     live_words_ = c.words;
     heat_update(c);
@@ -2159,13 +2161,57 @@ std::vector<Word> Composer::split_compounds(const std::vector<Word>& words) cons
     return out;
 }
 
+// 取り違えやすい同じ読みの語を表で選び直す (12/29、#109 の案)。直した文を 1 位に、元の文を 2 位に。語の区切りは字数が同じなので保つ
+void Composer::fix_homophones(const u16& ctx, Conversion& c) {
+    if (!homo_ || homo_->empty() || c.cands.empty()) return;
+    const u16 fixed = homo_->apply(ctx, c.cands[0]);
+    if (fixed == c.cands[0] || fixed.size() != c.cands[0].size()) return;
+    size_t at = 0;
+    for (auto& w : c.words) {
+        if (at + w.surface.size() > fixed.size()) break;
+        w.surface = fixed.substr(at, w.surface.size());
+        at += w.surface.size();
+    }
+    c.cands.erase(std::remove(c.cands.begin() + 1, c.cands.end(), fixed), c.cands.end());
+    c.cands.insert(c.cands.begin(), fixed);
+}
+
+// 隠した語を含む文の候補を外す。1 位の語の並びに隠した語があれば 1 位も外し、語の並びは捨てる (固めない)
+void Composer::drop_hidden(const u16& reading, Conversion& c) {
+    if (!learning_ || c.cands.empty()) return;
+    const auto list = learning_->hidden_list();
+    if (list.empty()) return;
+    // 文の候補は語の区切りが分からないので、読みに隠した読みが、表記に隠した表記が両方含まれていれば外す
+    auto in_sentence = [&](const u16& s) {
+        if (learning_->hidden(reading, s)) return true;
+        for (auto& h : list)
+            if (!h.second.empty() && s.find(h.second) != u16::npos && (h.first.empty() || reading.find(h.first) != u16::npos)) return true;
+        return false;
+    };
+    bool top_hidden = in_sentence(c.cands[0]);
+    for (auto& w : c.words) if (learning_->hidden(w.reading, w.surface)) { top_hidden = true; break; }
+    std::vector<u16> keep;
+    for (size_t i = 0; i < c.cands.size(); i++) {
+        if (i == 0 ? top_hidden : in_sentence(c.cands[i])) continue;
+        keep.push_back(c.cands[i]);
+    }
+    if (!top_hidden && keep.size() == c.cands.size()) return;
+    if (keep.empty()) keep.push_back(reading);
+    if (top_hidden) { c.words.clear(); c.paths.clear(); }
+    c.cands.swap(keep);
+}
+
 std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& reading, std::vector<u16>* whole) {
     std::vector<Seg> out;
     if (conv_) prime_keys(reading);
     Conversion c = conv_ ? conv_->convert(ctx, reading, kCandidates) : Conversion();
     last_tree_ = std::move(c.tree);
+    fix_homophones(ctx, c);
     if (whole) {
-        *whole = c.cands;
+        Conversion w;
+        w.cands = c.cands;
+        drop_hidden(reading, w);
+        *whole = std::move(w.cands);
         prefer_greetings(reading, *whole);
     }
     std::vector<Word> words = split_compounds(c.words);
@@ -2440,6 +2486,28 @@ void Composer::load_cands(size_t i) {
             }
     }
     scores.resize(list.size(), -1.f);
+    if (learning_) {   // 隠した語は、文節の表記に含まれていても候補に出さない (12/27 ブログの報告: 「愛は」で 愛 が出た)
+        size_t k = 0;
+        int tree_k = s.tree_k, fork = s.fork_idx;
+        for (size_t j = 0; j < list.size(); j++) {
+            if (!list[j].empty() && learning_->hidden(s.reading, list[j])) {
+                if (int(j) < s.tree_k) tree_k--;
+                if (int(j) < s.fork_idx) fork--;
+                else if (int(j) == s.fork_idx) fork = -1;
+                continue;
+            }
+            if (k != j) {   // 自分自身への move は中身を消す (libstdc++。Linux で括弧の候補が空になった)
+                list[k] = std::move(list[j]);
+                scores[k] = scores[j];
+            }
+            k++;
+        }
+        list.resize(k);
+        scores.resize(k);
+        s.tree_k = std::max(0, tree_k);
+        s.fork_idx = fork;
+        if (list.empty()) { list.push_back(s.reading); scores.push_back(-1.f); }
+    }
     s.scores = std::move(scores);
     s.cands = std::move(list);
     s.sel = 0;
@@ -2788,7 +2856,22 @@ u16 Composer::reading_of(const u16& text) const {
         for (auto& e : dict_->entries())
             if (e.word == text && e.pos != "abbrev" && e.pos != "kaomoji") { r = e.reading; break; }
     }
-    if (kanji && r.empty() && conv_) r = conv_->reading_of(text);
+    if (kanji && r.empty() && conv_) {
+        // 辞書の道の候補 (先頭がいちばん安い道)。いちばん安い道の読みを変換して元の表記が候補に出るならそれを採る。
+        // 出ないときだけ、ほかの読みを変換して、元の表記がいちばん上に出る読みを採る (市場 → しじょう・いちば をモデルで選ぶ。12/29)。
+        // 両方の読みで元の表記が出るときは、辞書の道を信じる (入れた を はいれた と読まない)
+        const std::vector<u16> rs = conv_->readings_of(text);
+        int best = INT32_MAX;
+        for (size_t k = 0; k < rs.size(); k++) {
+            const Conversion c = conv_->convert(u16(), rs[k], 30);
+            const auto it = std::find(c.cands.begin(), c.cands.end(), text);
+            const int rank = it == c.cands.end() ? 1000 : int(it - c.cands.begin());
+            if (rank < best) { best = rank; r = rs[k]; }
+            if (k == 0 && rank < 1000) break;
+            if (rank == 0) break;
+        }
+        if (r.empty() && !rs.empty()) r = rs[0];
+    }
     reading_memo_ = {text, r};
     return r;
 }

@@ -32,7 +32,7 @@ xcopy /D /Y /Q "%ROOT%\entry\src\main\resources\rawfile\kkc_variants.tsv" "%DIST
 xcopy /D /Y /Q "%ROOT%\entry\src\main\resources\rawfile\kkc_register.bin" "%DIST%\" >nul
 xcopy /D /Y /Q "%ROOT%\entry\src\main\resources\rawfile\kkc_synonyms.tsv" "%DIST%\" >nul
 xcopy /D /Y /Q "%ROOT%\entry\src\main\resources\rawfile\kkc_proof.tsv" "%DIST%\" >nul
-xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
+xcopy /D /Y /Q "%ROOT%\entry\src\main\resources\rawfile\kkc_homophones.tsv" "%DIST%\" >nul
 rem light / high conversion models (models\, fetched by tools\fetch_ai_assets.py; optional)
 if exist "%ROOT%\models\kkc_model_light.bin" xcopy /D /Y /Q "%ROOT%\models\kkc_model_light.bin" "%DIST%\" >nul
 if exist "%ROOT%\models\kkc_model_s2.bin" copy /Y "%ROOT%\models\kkc_model_s2.bin" "%DIST%\" >nul
@@ -51,6 +51,8 @@ if exist "%ROOT%\models\voice_e3.bin" xcopy /D /Y /Q "%ROOT%\models\voice_e3.bin
 if exist "%ROOT%\models\voice_xs3l0.bin" xcopy /D /Y /Q "%ROOT%\models\voice_xs3l0.bin" "%DIST%\" >nul
 rem 同じ読みの語を前後の文字列から選び直す表 (作り方は tools\context_words)
 xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_context.bin" "%DIST%\" >nul
+rem 候補の意味の表 (作り方は tools\make_meanings.py)
+xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 copy /Y "%HERE%install.ps1" "%DIST%\" >nul
 copy /Y "%HERE%install.bat" "%DIST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DIST%\" >nul
@@ -62,10 +64,11 @@ echo built: %DIST%
 exit /b 0
 
 :own
-rem このフォークの版だけの機能 (AI 推敲) の DLL の分。下のファイルの一覧に足すと、上流や提案中の PR とコンフリクトしやすいので分けてある
+rem このフォークの版だけの機能 (AI 推敲・意味の表示) の DLL の分。下のファイルの一覧に足すと、上流や提案中の PR とコンフリクトしやすいので分けてある
 rem (できた .obj は、DLL を作るときにフォルダごと入る)
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% %2 ^
-  /I"%ROOT%\entry\src\main\cpp" /Fo"%~1\\" "%HERE%polisher.cpp" "%HERE%polish_field.cpp" "%HERE%polish_client.cpp" || exit /b 1
+  /I"%ROOT%\entry\src\main\cpp" /Fo"%~1\\" "%HERE%polisher.cpp" "%HERE%polish_field.cpp" "%HERE%polish_client.cpp" ^
+  "%HERE%meaning_window.cpp" "%CORE%\meanings.cpp" || exit /b 1
 exit /b 0
 
 :build
@@ -77,9 +80,9 @@ call :own "%OBJ%" || exit /b 1
 rc /nologo %DEFS% /fo "%OBJ%\shunti_ime.res" "%HERE%shunti_ime.rc" || exit /b 1
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% ^
   /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
-  "%HERE%dllmain.cpp" "%HERE%globals.cpp" "%HERE%text_service.cpp" "%HERE%cand_window.cpp" "%HERE%meaning_window.cpp" "%HERE%theme_ui.cpp" "%HERE%display_attr.cpp" "%HERE%langbar.cpp" ^
+  "%HERE%dllmain.cpp" "%HERE%globals.cpp" "%HERE%text_service.cpp" "%HERE%cand_window.cpp" "%HERE%theme_ui.cpp" "%HERE%display_attr.cpp" "%HERE%langbar.cpp" ^
   "%HERE%input_log.cpp" "%HERE%composer_api.cpp" "%HERE%strings.cpp" "%CORE%\text.cpp" "%CORE%\romaji.cpp" "%CORE%\store.cpp" "%CORE%\settings.cpp" ^
-  "%CORE%\converter.cpp" "%CORE%\style.cpp" "%CORE%\composer.cpp" "%CORE%\unknown_words.cpp" "%CORE%\flow.cpp" "%CORE%\layout.cpp" "%CORE%\typo_alts.cpp" "%CORE%\datetime.cpp" "%CORE%\rephrase.cpp" "%CORE%\meanings.cpp" "%ROOT%\entry\src\main\cpp\engine.cpp" "%ROOT%\entry\src\main\cpp\glide.cpp" "%ROOT%\entry\src\main\cpp\glide_nn.cpp" || exit /b 1
+  "%CORE%\converter.cpp" "%CORE%\style.cpp" "%CORE%\composer.cpp" "%CORE%\unknown_words.cpp" "%CORE%\flow.cpp" "%CORE%\layout.cpp" "%CORE%\typo_alts.cpp" "%CORE%\datetime.cpp" "%CORE%\rephrase.cpp" "%ROOT%\entry\src\main\cpp\engine.cpp" "%ROOT%\entry\src\main\cpp\glide.cpp" "%ROOT%\entry\src\main\cpp\glide_nn.cpp" || exit /b 1
 if /I "%1"=="arm64" goto build_arm64x
 rem 変換エンジンの AVX2 版の計算だけは /arch:AVX2 で (使うのは CPU が対応しているときだけ。engine_simd.h を参照)
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /arch:AVX2 %DEFS% /Fo"%OBJ%\\" ^
@@ -98,9 +101,9 @@ if not exist "%OBJEC%" mkdir "%OBJEC%"
 call :own "%OBJEC%" /arm64EC || exit /b 1
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /arm64EC ^
   /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJEC%\\" ^
-  "%HERE%dllmain.cpp" "%HERE%globals.cpp" "%HERE%text_service.cpp" "%HERE%cand_window.cpp" "%HERE%meaning_window.cpp" "%HERE%theme_ui.cpp" "%HERE%display_attr.cpp" "%HERE%langbar.cpp" ^
+  "%HERE%dllmain.cpp" "%HERE%globals.cpp" "%HERE%text_service.cpp" "%HERE%cand_window.cpp" "%HERE%theme_ui.cpp" "%HERE%display_attr.cpp" "%HERE%langbar.cpp" ^
   "%HERE%input_log.cpp" "%HERE%composer_api.cpp" "%HERE%strings.cpp" "%CORE%\text.cpp" "%CORE%\romaji.cpp" "%CORE%\store.cpp" "%CORE%\settings.cpp" ^
-  "%CORE%\converter.cpp" "%CORE%\style.cpp" "%CORE%\composer.cpp" "%CORE%\unknown_words.cpp" "%CORE%\flow.cpp" "%CORE%\layout.cpp" "%CORE%\typo_alts.cpp" "%CORE%\datetime.cpp" "%CORE%\rephrase.cpp" "%CORE%\meanings.cpp" "%ROOT%\entry\src\main\cpp\engine.cpp" "%ROOT%\entry\src\main\cpp\glide.cpp" "%ROOT%\entry\src\main\cpp\glide_nn.cpp" || exit /b 1
+  "%CORE%\converter.cpp" "%CORE%\style.cpp" "%CORE%\composer.cpp" "%CORE%\unknown_words.cpp" "%CORE%\flow.cpp" "%CORE%\layout.cpp" "%CORE%\typo_alts.cpp" "%CORE%\datetime.cpp" "%CORE%\rephrase.cpp" "%ROOT%\entry\src\main\cpp\engine.cpp" "%ROOT%\entry\src\main\cpp\glide.cpp" "%ROOT%\entry\src\main\cpp\glide_nn.cpp" || exit /b 1
 link /nologo /DLL /MACHINE:ARM64X /guard:cf /DEF:"%HERE%shunti_ime.def" /DEFARM64NATIVE:"%HERE%shunti_ime.def" /OUT:"%DIST%\shunti_ime_%1.dll" ^
   "%OBJ%\*.obj" "%OBJEC%\*.obj" "%OBJ%\shunti_ime.res" ^
   ole32.lib oleaut32.lib uuid.lib advapi32.lib user32.lib gdi32.lib shell32.lib dwmapi.lib gdiplus.lib || exit /b 1

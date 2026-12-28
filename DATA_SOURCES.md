@@ -186,7 +186,7 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
 - 異字同訓の書き分けの例文: 上の報告の用例の句（「客と会う時刻」など約1500句）ごとに、その句を使った新しい例文を Claude（Anthropic）で作り、読みを SudachiPy で確かめたもの（S9・PureXS2）。
 - 評価だけに使ったもの（学習には入れていない）: AJIMEE-Bench（CC BY-SA 3.0）、開発者本人の入力ログ（集計値のみ）。
 
-### 同じ読みの語を選び直す表（このフォークの Windows 版）— CC BY-SA 4.0
+### 同じ読みの語を選び直す表（Windows 版）— CC BY-SA 4.0
 
 `desktop/data/kkc_context.bin`。Wikipedia日本語版（2026年12月のダンプ）の約230万文を SudachiPy + SudachiDict（Apache 2.0）で語に分け、
 同じ読みの語（約4650の読み）ごとに、前後に出やすい字の並びと語を学んだもの。文そのものは入っていない。

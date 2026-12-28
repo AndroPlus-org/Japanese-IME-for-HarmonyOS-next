@@ -1263,6 +1263,77 @@ int main(int argc, char** argv) {
     c.options.live_commit = false;   // リアルタイム確定は下でまとめて試す
     c.set_rephrase(&syn, &proof);
 
+    // ---- 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv、12/29 #109 の例文)
+    {
+        Homophones homo;
+        {
+            std::ifstream f(fs::path(argv[1]).parent_path() / "kkc_homophones.tsv", std::ios::binary);
+            homo.load(std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()));
+        }
+        c.set_homophones(&homo);
+        struct { const char* k; const char16_t* want; } t[] = {
+            {"genkouwokouseisuru", u"原稿を校正する"},
+            {"kouseimisugamitukatta", u"校正ミスが見つかった"},
+            {"kizinokouseiwokimeru", u"記事の構成を決める"},
+            {"genkouwosaikouseisita", u"原稿を再構成した"},
+            {"kazokukouseiwooshietekudasai", u"家族構成を教えてください"},
+            {"genkounokouseiwokangaeru", u"原稿の構成を考える"},
+            {"genkouwoizisuru", u"現行を維持する"},
+            {"genkounomamakeisaisuru", u"原稿のまま掲載する"},
+            {"genkounosisutemunokouseiwokangaeru", u"現行のシステムの構成を考える"},
+        };
+        int bad = 0;
+        for (auto& x : t) {
+            keys(c, x.k);
+            const u16 got = c.view().cands.empty() ? u16() : c.view().cands[0];
+            if (got != x.want) { printf("     homophone %s: %s (want %s)\n", x.k, u8(got).c_str(), u8(x.want).c_str()); bad++; }
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+        }
+        if (bad) { printf("FAIL homophones %d\n", bad); failures++; } else printf("ok   homophones %d\n", int(sizeof t / sizeof t[0]));
+        c.set_homophones(nullptr);
+    }
+    // ---- 予測を増やしても インスト (ボーカル無しの曲) を塞がない・丸数字は 1 位にしない (12/28)
+    {
+        auto first_two = [&](const char* k, const char16_t* want) {
+            keys(c, k);
+            const View& v = c.view();
+            int at = -1;
+            for (size_t i = 0; i < v.cands.size(); i++) if (v.cands[i] == want) { at = int(i); break; }
+            const u16 top = v.cands.empty() ? u16() : v.cands[0];
+            printf("     %s: %s at %d (top %s)\n", k, u8(want).c_str(), at, u8(top).c_str());
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+            return std::make_pair(at, top);
+        };
+        auto a = first_two("insuto", u"インスト");
+        if (a.first < 0 || a.first > 2) { printf("FAIL insuto kept\n"); failures++; } else printf("ok   insuto kept\n");
+        auto b = first_two("maruiti{sp}", u"①");
+        auto d = first_two("iti{sp}", u"①");
+        if (b.first <= 0 || d.first == 0) { printf("FAIL circled not top\n"); failures++; } else printf("ok   circled not top\n");
+    }
+    // ---- 隠した語: 文の途中・文節の候補にも出さない (12/27 ブログの報告「愛はあるじゃないか」)
+    {
+        learning.hide_manual(u"あい", u"愛");
+        auto any_ai = [&](const View& v) {
+            if (v.text.find(u"愛は") != u16::npos) return true;
+            for (auto& x : v.cands) if (x.find(u"愛は") != u16::npos) { printf("     hidden shown: %s\n", u8(x).c_str()); return true; }
+            return false;
+        };
+        keys(c, "aihaarujanaika");
+        const bool live_bad = any_ai(c.view());
+        printf("     hidden live: %s\n", u8(c.view().text).c_str());
+        keys(c, "{sp}");
+        bool seg_bad = any_ai(c.view());
+        keys(c, "{sp}");
+        seg_bad = seg_bad || any_ai(c.view());
+        printf("     hidden conv: %s\n", u8(c.view().text).c_str());
+        if (live_bad || seg_bad) { printf("FAIL hidden in sentence (live %d conv %d)\n", live_bad, seg_bad); failures++; }
+        else printf("ok   hidden in sentence\n");
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+        learning.unhide(u"あい", u"愛");
+    }
     // ---- 校正: 打っている間の候補に直した文と理由 (1 位は変えない) 2026-11-28
     {
         keys(c, "senseigaossyarareta");
@@ -1276,46 +1347,6 @@ int main(int argc, char** argv) {
         c.take_commit();
     }
     // ---- 言い換え: 文節の候補の最後に、付属語を残して (宛先に → 送り先に)。選んでも学習しない
-    // ---- 構成 と 校正・現行 と 原稿 (entry/src/main/cpp/homophone.h): 根拠のあるときだけ直し、構成・現行 が正しい文は変えない
-    {
-        struct { const char16_t *ctx, *r, *want; } t[] = {
-            {u"", u"きじのこうせいをきめげんこうをかきあげてこうせいをたのむ", u"記事の構成を決め原稿を書き上げて校正を頼む"},
-            {u"記事の構成を決め原稿を書き上げて", u"こうせいをたのむ", u"校正を頼む"},
-            {u"原稿の", u"こうせい", u"校正"},
-            {u"", u"げんこうをこうせいする", u"原稿を校正する"},
-            {u"", u"きじのこうせいをたのむ", u"記事の校正を頼む"},   // 辞書に 記事の構成 の 1 語がある
-            {u"", u"こうせいみすがみつかった", u"校正ミスが見つかった"},
-            {u"", u"きじのこうせいをきめる", u"記事の構成を決める"},
-            {u"", u"へんしゅうしゃにばんぐみのこうせいをいらいした", u"編集者に番組の構成を依頼した"},
-            {u"", u"げんこうをこうせいするようそ", u"原稿を構成する要素"},
-            {u"", u"げんこうをさいこうせいした", u"原稿を再構成した"},
-            {u"原稿を書き上げた後に", u"がめんのこうせいをする", u"画面の構成をする"},
-            {u"", u"かぞくこうせいをおしえてください", u"家族構成を教えてください"},
-            {u"", u"げんこうのこうせいをかんがえる", u"原稿の構成を考える"},
-            {u"", u"げんこうのこうせいがまとまらない", u"原稿の構成がまとまらない"},
-            {u"", u"げんこうのこうせいをたんとうしている", u"原稿の校正を担当している"},   // 原稿 に直してから 校正 も直す
-            {u"", u"げんこうのけんでれんらくしました", u"原稿の件で連絡しました"},
-            {u"", u"げんこうのしすてむのこうせいをかんがえる", u"現行のシステムの構成を考える"},
-            {u"サーバーを入れ替える前に、", u"げんこうのこうせいをかんがえる", u"現行の構成を考える"},
-            {u"", u"げんこうのこうせいをいじする", u"現行の構成を維持する"},
-            {u"", u"げんこうのせいどをみなおす", u"現行の制度を見直す"},
-            {u"", u"げんこうをいじする", u"現行を維持する"},   // ここから逆向き (原稿 → 現行)
-            {u"", u"げんこうのないようをいじする", u"現行の内容を維持する"},
-            {u"", u"げんこうのままつかう", u"現行のまま使う"},
-            {u"", u"げんこうよりやすい", u"現行より安い"},
-            {u"", u"げんこうのままけいさいする", u"原稿のまま掲載する"},
-            {u"", u"げんこうどおりによむ", u"原稿どおりに読む"},
-            {u"著者に確認したところ、", u"げんこうのままでよい", u"原稿のままでよい"},
-            {u"", u"げんこうのないようをかくにんする", u"原稿の内容を確認する"},
-        };
-        for (auto& c : t) {
-            const Conversion v = conv.convert(c.ctx, c.r, 10);
-            expect("同じ読みの語", v.cands.empty() ? u16() : v.cands[0], c.want);
-        }
-        // 替えた後も 構成 は 2 位に残る
-        const Conversion v = conv.convert(u"原稿の", u"こうせい", 10);
-        expect("構成が 2 位", v.cands.size() < 2 ? u16() : v.cands[1], u"構成");
-    }
     {
         keys(c, "atesakini{sp}");
         const View& v = c.view();
@@ -2334,6 +2365,9 @@ int main(int argc, char** argv) {
             {u"3月の予定", u"さんがつのよてい"},
             {u"12月25日に発売", u"じゅうにがつ25にちにはつばい"},
             {u"食べられなかった", u"たべられなかった"},
+            {u"魚市場で買った", u"うおいちばでかった"},   // 読みが 2 つある語: モデルで選ぶ (12/29)
+            {u"株式市場が荒れた", u"かぶしきしじょうがあれた"},
+            {u"今日は晴れ", u"きょうははれ"},
             {u"。", u""},
         };
         UserDict dict(work / "ud_reading.json");

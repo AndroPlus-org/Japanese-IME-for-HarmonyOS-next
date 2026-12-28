@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "backup.h"
 #include "json.h"
 #include "store.h"
 #include "text.h"
@@ -435,7 +436,7 @@ inline Options options_for(const fs::path& dir, const Config& c) {
     o.dict = dir / "userdict.json";
     o.state = dir / "dict_sync_state.json";
     o.backup = dir / "userdict_backup";
-    o.restored = dir / "before_restore.shuntibackup";
+    o.restored = dir / BACKUP_BEFORE;
     if (!c.file.empty()) o.file = fs::path(from_utf8(c.file));
     o.auto_words = c.auto_words;
     return o;

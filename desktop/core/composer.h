@@ -24,6 +24,7 @@
 #include "converter.h"
 #include "unknown_words.h"
 #include "flow.h"
+#include "homophones.h"
 #include "meanings.h"
 #include "rephrase.h"
 #include "romaji.h"
@@ -158,6 +159,7 @@ public:
     void set_style_log(StyleLog* s) { style_ = s; }
     // 言い換えと校正の表 (rephrase.h)。無ければ使わない
     void set_rephrase(const Synonyms* syn, const Proofreader* proof) { syn_ = syn; proof_ = proof; }
+    void set_homophones(const Homophones* h) { homo_ = h; }   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     void set_meanings(const Meanings* m) { meanings_ = m; }
     void set_app(const std::string& app) { app_ = app; }
     void set_context_provider(std::function<u16()> f) { context_ = std::move(f); }
@@ -273,6 +275,8 @@ private:
     std::vector<Word> split_compounds(const std::vector<Word>& words) const;
     std::vector<Seg> convert_phrases(const u16& ctx, const u16& reading, std::vector<u16>* whole);
     u16 left_context(size_t seg) const;
+    void drop_hidden(const u16& reading, Conversion& c);
+    void fix_homophones(const u16& ctx, Conversion& c);
     void replace_hidden(size_t from);   // 消した候補が 1 位の文節を次の候補に替える
     void load_cands(size_t i);
     void load_more(size_t i);   // 最後のページに来た: 候補の続き (変換の上位をもっと + その読みの辞書の語を全部) を足す
@@ -381,6 +385,7 @@ private:
     const Synonyms* syn_ = nullptr;
     const Meanings* meanings_ = nullptr;
     const Proofreader* proof_ = nullptr;
+    const Homophones* homo_ = nullptr;
     std::vector<std::pair<u16, u16>> proof_notes_;   // 校正の候補と理由 (打っている間の候補)
     std::vector<u16> sugg_set_;           // 候補に混ぜた提案 (✦ を付けて見せる・学習しない)
     std::vector<u16> date_cands_;         // 日付・時刻の候補 (学習しない。sugg_note で日付と添える)

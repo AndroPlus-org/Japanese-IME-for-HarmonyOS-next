@@ -174,7 +174,7 @@ int main(int argc, char** argv) {
     {   // バックアップから古い辞書に戻した: 戻した後に登録した語を、ほかの端末から消さない
         const fs::path p = fresh(), f = p / "drive" / "sync.json";
         Dev a(p / "a", f), b(p / "b", f);
-        a.op.restored = a.dir / "before_restore.shuntibackup";
+        a.op.restored = a.dir / BACKUP_BEFORE;
         auto mark = [&](std::chrono::seconds ago) { write_shared(a.op.restored, "x"); fs::last_write_time(a.op.restored, fs::file_time_type::clock::now() - ago); };
         a.add(u"いち", u"一番"); a.add(u"に", u"二番");
         a.sync();
@@ -204,7 +204,7 @@ int main(int argc, char** argv) {
         check(a.sync().code == Code::Ok, "a restore that never finished does not block");
         // 同期を始める前からある印は、削除の邪魔をしない
         Dev c(p / "c", p / "drive" / "c.json");
-        c.op.restored = c.dir / "before_restore.shuntibackup";
+        c.op.restored = c.dir / BACKUP_BEFORE;
         write_shared(c.op.restored, "x");
         fs::last_write_time(c.op.restored, fs::file_time_type::clock::now() - std::chrono::hours(1));
         c.add(u"いち", u"一番"); c.sync(); c.del(u"いち", u"一番"); c.sync();

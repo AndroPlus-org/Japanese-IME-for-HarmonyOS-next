@@ -131,6 +131,14 @@ bool recording_on() {
     return !(x && x->type == json::Value::Bool && !x->b);
 }
 
+// 書き換え (clip_rules.json の enabled) がオンか。履歴を切っていても、書き換えのために常駐する (12/29)
+bool rewrite_on() {
+    cliprules::Rules r;
+    r.load(g_dir.parent_path() / L"clip_rules.json");
+    return r.enabled;
+}
+bool resident() { return recording_on() || rewrite_on(); }
+
 // ---------------------------------------------------------------- 保存 (clips.json)
 void save_index() {
     std::string o = "[\n";
@@ -599,7 +607,7 @@ void notify_rewrite(const std::vector<std::string>& applied, const std::wstring&
     for (size_t i = 0; i < applied.size() && i < 3; i++) body += L"・" + from_utf8(applied[i]) + L"\n";
     body += result.size() > 120 ? result.substr(0, 120) + L"…" : result;
     wcsncpy_s(n.szInfo, body.c_str(), _TRUNCATE);
-    n.dwInfoFlags = NIIF_NONE | NIIF_RESPECT_QUIET_TIME;
+    n.dwInfoFlags = NIIF_NONE;
     Shell_NotifyIconW(NIM_DELETE, &n);
     Shell_NotifyIconW(NIM_ADD, &n);
     SetTimer(g_wnd, 9, 20000, nullptr);   // 少し後にアイコンを消す (WM_TIMER の 9)
@@ -957,7 +965,7 @@ void clear_unpinned() {
 LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_CLIPBOARDUPDATE:
-            if (!recording_on() && !IsWindowVisible(h)) { DestroyWindow(h); return 0; }   // 設定で切った: 常駐をやめる
+            if (!resident() && !IsWindowVisible(h)) { DestroyWindow(h); return 0; }   // 設定で切った: 常駐をやめる
             SetTimer(h, TIMER_READ, 150, nullptr);   // 続けて変わったら最後の 1 回だけ読む
             return 0;
         case WM_SHOWLIST: show_list(reinterpret_cast<HWND>(wp)); return 0;
@@ -988,13 +996,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
                 KillTimer(h, TIMER_PASTE);
                 send_ctrl_v();
                 g_pasting = false;
-                if (!recording_on()) DestroyWindow(h);   // 記録しない設定なら、使い終わったら閉じる
+                if (!resident()) DestroyWindow(h);   // 記録しない設定なら、使い終わったら閉じる
             }
             return 0;
         case WM_ACTIVATE:
             if (LOWORD(wp) == WA_INACTIVE && IsWindowVisible(h) && !g_pasting) {
                 hide();
-                if (!recording_on()) DestroyWindow(h);
+                if (!resident()) DestroyWindow(h);
             }
             return 0;
         case WM_MOUSEMOVE: {
@@ -1113,7 +1121,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (g_dir.empty()) return 1;
     std::error_code ec;
     fs::create_directories(g_dir, ec);
-    if (!show && !recording_on()) return 0;   // 記録しない設定: 常駐しない
+    if (!show && !resident()) return 0;   // 記録も書き換えもしない設定: 常駐しない
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     gp::GdiplusStartupInput gsi;

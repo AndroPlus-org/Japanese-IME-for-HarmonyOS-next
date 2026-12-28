@@ -42,12 +42,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.1.9";
+constexpr wchar_t VERSION[] = L"1.0.2.1";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
-    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES, ID_MEANING,
+    ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICEON, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
 };
+enum { ID_MEANING = 181 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
 
 // 変換モデル (settings.json の model の値と、画面の表示)。名前は配布の呼び名 (開発名は出さない)
 std::vector<std::string> g_models = {"light", "standard", "s2", "m5", "pure"};   // 変換モデルの欄の並び
@@ -704,6 +705,7 @@ void save() {
     g_s.typo_fix = checked(ID_TYPO);
     g_s.punct_commit = checked(ID_PUNCTCOMMIT);
     g_s.clip_history = checked(ID_CLIPHIST);
+    g_s.voice_enabled = checked(ID_VOICEON);
     g_s.voice_auto_commit = checked(ID_VOICEAUTO);
     g_s.voice_hold_mode = selected(ID_VOICEHOLD) == 1 ? "toggle" : "hold";
     g_s.mode_tip = checked(ID_MODETIP);
@@ -853,7 +855,7 @@ LRESULT CALLBACK rw_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const auto& pi = pos_items()[size_t(p)];
             const std::string err = g_dict->add(std::string(pi.pos) == "latin" ? u16() : U(text(RW_READING)), U(text(RW_WORD)), pi.pos, pi.group);
             if (err.empty()) DestroyWindow(h);
-            else MessageBoxW(h, W8(err).c_str(), T(407), MB_ICONINFORMATION);
+            else MessageBoxW(h, W8(err).c_str(), T(9070), MB_ICONINFORMATION);
         } else if (id == IDCANCEL) {
             DestroyWindow(h);
         }
@@ -881,7 +883,7 @@ int run_register_word(const std::wstring& reading, const std::wstring& word) {
     HWND front = GetForegroundWindow();
     GetMonitorInfoW(front ? MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST) : MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mi);
     const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU;
-    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, T(407), style, mi.rcWork.left, mi.rcWork.top, 100, 100, nullptr, nullptr,
+    HWND h = CreateWindowExW(WS_EX_TOPMOST, wc.lpszClassName, T(9070), style, mi.rcWork.left, mi.rcWork.top, 100, 100, nullptr, nullptr,
                              GetModuleHandleW(nullptr), nullptr);
     if (!h) return 1;
     use_dpi(GetDpiForWindow(h));
@@ -1340,7 +1342,7 @@ void open_dict_manager() {
     make(L"BUTTON", T(266), BS_PUSHBUTTON | WS_TABSTOP, 530, 447, 98, 25, DM_EXPORT);
     combo(634, 448, 156, DM_FORMAT, {T(268), T(269), T(270)});
     SendDlgItemMessageW(g_dm, DM_FORMAT, CB_SETCURSEL, 0, 0);
-    make(L"BUTTON", T(409), BS_PUSHBUTTON | WS_TABSTOP, 222, 480, 200, 25, DM_SYNC);   // ほかの端末との同期
+    make(L"BUTTON", T(9040), BS_PUSHBUTTON | WS_TABSTOP, 222, 480, 200, 25, DM_SYNC);   // ほかの端末との同期
     make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 706, 480, 84, 25, IDCANCEL);
     g_wnd = keep;
     g_dm_sel = 0;
@@ -1416,15 +1418,15 @@ dict_sync::Config g_ds_conf;
 std::wstring ds_error(dict_sync::Code c) {
     using dict_sync::Code;
     switch (c) {
-        case Code::FileMissing: return T(421);
-        case Code::FileUnreadable: return T(422);
-        case Code::FileBroken: return T(423);
-        case Code::NotSyncFile: return T(424);
-        case Code::NewerFormat: return T(425);
-        case Code::DictUnreadable: return T(426);
-        case Code::DictWriteFailed: return T(427);
-        case Code::FileWriteFailed: return T(428);
-        default: return T(429);
+        case Code::FileMissing: return T(9052);
+        case Code::FileUnreadable: return T(9053);
+        case Code::FileBroken: return T(9054);
+        case Code::NotSyncFile: return T(9055);
+        case Code::NewerFormat: return T(9056);
+        case Code::DictUnreadable: return T(9057);
+        case Code::DictWriteFailed: return T(9058);
+        case Code::FileWriteFailed: return T(9059);
+        default: return T(9060);
     }
 }
 
@@ -1444,15 +1446,15 @@ void ds_show() {
     if (!g_ds) return;
     const bool on = !g_ds_conf.file.empty();
     auto put = [](int id, const std::wstring& t) { if (dlg_text(g_ds, id) != t) SetDlgItemTextW(g_ds, id, t.c_str()); };   // 3 秒ごとに呼ばれるので、変わったときだけ
-    put(DS_FILE, on ? W8(g_ds_conf.file) : std::wstring(T(414)));
+    put(DS_FILE, on ? W8(g_ds_conf.file) : std::wstring(T(9045)));
     SendDlgItemMessageW(g_ds, DS_AUTO, BM_SETCHECK, g_ds_conf.auto_words ? BST_CHECKED : BST_UNCHECKED, 0);
     for (int id : {DS_NOW, DS_STOP}) EnableWindow(GetDlgItem(g_ds, id), on);   // 未知語のチェックは無効にしない (ダークでは無効のチェックの字がにじむ)
     std::wstring t;
     const dict_sync::Status st = dict_sync::load_status(g_dir);
     if (on && st.any) {
-        if (st.ok_at > 0) t = T(419) + ds_time(st.ok_at);
+        if (st.ok_at > 0) t = T(9050) + ds_time(st.ok_at);
         if (st.code != dict_sync::Code::Ok) t += (t.empty() ? L"" : L"\n") + ds_error(st.code);
-        else if (st.held > 0) t += L"\n" + std::to_wstring(st.held) + T(420);
+        else if (st.held > 0) t += L"\n" + std::to_wstring(st.held) + T(9051);
     }
     put(DS_STATUS, t);
 }
@@ -1469,37 +1471,37 @@ void ds_sync(const dict_sync::Config& c, bool choosing) {
         SetCursor(old);
         return r;
     };
-    auto ask = [&](const std::wstring& t, UINT kind) { return MessageBoxW(g_ds, t.c_str(), T(410), kind | MB_ICONQUESTION | MB_DEFBUTTON2); };
+    auto ask = [&](const std::wstring& t, UINT kind) { return MessageBoxW(g_ds, t.c_str(), T(9041), kind | MB_ICONQUESTION | MB_DEFBUTTON2); };
     dict_sync::Result r = go();
     if ((r.code == Code::FileMissing && !choosing) || r.code == Code::FileBroken) {
         const bool missing = r.code == Code::FileMissing;
-        if (ask(ds_error(r.code) + L"\n\n" + T(missing ? 430 : 431), MB_YESNO) != IDYES) return;
+        if (ask(ds_error(r.code) + L"\n\n" + T(missing ? 9061 : 9062), MB_YESNO) != IDYES) return;
         (missing ? op.create : op.repair) = true;
         r = go();
     }
-    if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(410), MB_ICONWARNING);
+    if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(9041), MB_ICONWARNING);
     if (r.code == Code::Ok && r.held > 0) {
-        const int a = ask(std::to_wstring(r.held) + T(432), MB_YESNOCANCEL);
+        const int a = ask(std::to_wstring(r.held) + T(9063), MB_YESNOCANCEL);
         if (a == IDYES || a == IDNO) {
             op.deletes = a == IDYES ? dict_sync::Options::Deletes::Send : dict_sync::Options::Deletes::Restore;
             const dict_sync::Result r2 = go();
             r.code = r2.code; r.held = r2.held; r.sent += r2.sent;
             r.added += r2.added; r.changed += r2.changed; r.removed += r2.removed;
-            if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(410), MB_ICONWARNING);
+            if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(9041), MB_ICONWARNING);
         }
     }
     if (choosing && r.code == Code::Ok) {   // 使えるファイルだと分かったので、これからはこのファイルで同期する
-        if (!dict_sync::save_config(g_dir, c)) { MessageBoxW(g_ds, T(12), T(410), MB_ICONWARNING); return; }
+        if (!dict_sync::save_config(g_dir, c)) { MessageBoxW(g_ds, T(12), T(9041), MB_ICONWARNING); return; }
         g_ds_conf = c;
         dict_sync::save_status(g_dir, r);
         ds_show();
     }
     dm_refresh();
     if (r.code == Code::Ok && r.held == 0) {
-        std::wstring m = T(433);
-        m += L"\n\n" + std::wstring(T(434)) + std::to_wstring(r.added) + T(435) + std::to_wstring(r.changed) + T(436) + std::to_wstring(r.removed) +
-             L"\n" + T(437) + std::to_wstring(r.sent);
-        MessageBoxW(g_ds, m.c_str(), T(410), MB_ICONINFORMATION);
+        std::wstring m = T(9064);
+        m += L"\n\n" + std::wstring(T(9065)) + std::to_wstring(r.added) + T(9066) + std::to_wstring(r.changed) + T(9067) + std::to_wstring(r.removed) +
+             L"\n" + T(9068) + std::to_wstring(r.sent);
+        MessageBoxW(g_ds, m.c_str(), T(9041), MB_ICONINFORMATION);
     }
 }
 
@@ -1514,7 +1516,7 @@ void ds_choose() {
     of.lpstrFile = path;
     of.nMaxFile = 1024;
     of.lpstrDefExt = L"json";
-    of.lpstrTitle = T(415);
+    of.lpstrTitle = T(9046);
     // 「保存」の窓で、今あるファイルを選ぶことも、新しい名前を入れることもできる。中身はマージするだけなので、上書きの確かめは出さない
     of.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
     if (!GetSaveFileNameW(&of)) return;
@@ -1533,14 +1535,14 @@ LRESULT CALLBACK ds_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (id == DS_CHOOSE) ds_choose();
         else if (id == DS_AUTO) {
             g_ds_conf.auto_words = SendDlgItemMessageW(h, DS_AUTO, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            if (!dict_sync::save_config(g_dir, g_ds_conf)) MessageBoxW(h, T(12), T(410), MB_ICONWARNING);
+            if (!dict_sync::save_config(g_dir, g_ds_conf)) MessageBoxW(h, T(12), T(9041), MB_ICONWARNING);
         }
         else if (id == DS_NOW) { ds_sync(g_ds_conf, false); ds_show(); }
-        else if (id == DS_STOP && MessageBoxW(h, T(438), T(410), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
+        else if (id == DS_STOP && MessageBoxW(h, T(9069), T(9041), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
             dict_sync::Config c = g_ds_conf;
             c.file.clear();
             if (dict_sync::save_config(g_dir, c)) g_ds_conf = c;
-            else MessageBoxW(h, T(12), T(410), MB_ICONWARNING);
+            else MessageBoxW(h, T(12), T(9041), MB_ICONWARNING);
             ds_show();
         }
         return 0;
@@ -1573,19 +1575,19 @@ void open_dict_sync(HWND owner) {
     }
     RECT r = {0, 0, S(540), S(368)};
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
-    g_ds = CreateWindowExW(0, L"ShuntiImeDictSync", T(410), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+    g_ds = CreateWindowExW(0, L"ShuntiImeDictSync", T(9041), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                            CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!g_ds) return;
     HWND keep = g_wnd;
     g_wnd = g_ds;
-    make(L"STATIC", T(411), 0, 14, 12, 512, 154, 0);
-    make(L"STATIC", T(412), 0, 14, 177, 90, 20, 0);
+    make(L"STATIC", T(9042), 0, 14, 12, 512, 154, 0);
+    make(L"STATIC", T(9043), 0, 14, 177, 90, 20, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 106, 174, 328, 23, DS_FILE);
-    make(L"BUTTON", T(413), BS_PUSHBUTTON | WS_TABSTOP, 440, 173, 86, 25, DS_CHOOSE);
-    make(L"BUTTON", T(416), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 208, 512, 22, DS_AUTO);
+    make(L"BUTTON", T(9044), BS_PUSHBUTTON | WS_TABSTOP, 440, 173, 86, 25, DS_CHOOSE);
+    make(L"BUTTON", T(9047), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 208, 512, 22, DS_AUTO);
     make(L"STATIC", L"", 0, 14, 240, 512, 80, DS_STATUS);
-    make(L"BUTTON", T(417), BS_PUSHBUTTON | WS_TABSTOP, 14, 331, 120, 25, DS_NOW);
-    make(L"BUTTON", T(418), BS_PUSHBUTTON | WS_TABSTOP, 140, 331, 120, 25, DS_STOP);
+    make(L"BUTTON", T(9048), BS_PUSHBUTTON | WS_TABSTOP, 14, 331, 120, 25, DS_NOW);
+    make(L"BUTTON", T(9049), BS_PUSHBUTTON | WS_TABSTOP, 140, 331, 120, 25, DS_STOP);
     make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 440, 331, 86, 25, IDCANCEL);
     g_wnd = keep;
     g_ds_conf = dict_sync::load_config(g_dir);
@@ -3611,52 +3613,118 @@ void cut_recent_log() {
 
 void show_settings();
 
-// ---------------- バックアップと復元 (core/backup.h) ----------------
-enum { ID_BACKUP = 190, ID_RESTORE };   // メインの窓のボタン (enum Id の続き)
-void backup_save() {
+// ---------------- 設定・辞書・学習の書き出しと読み込み (core/backup.h、12/29 #105 の案) ----------------
+// 窓口は「書き出す…」「読み込む…」の 1 組。書き出すときに入れる分類をチェックで選ぶ (設定だけなら人に渡せる)
+enum { ID_EXPORT = 1900, ID_IMPORT, BK_PART0 = 1910, BK_SAVE = 1920 };
+HWND g_bk = nullptr;
+const unsigned BK_PARTS[] = {BACKUP_SETTINGS, BACKUP_DICT, BACKUP_LEARN, BACKUP_AI, BACKUP_APPS};
+const int BK_LABEL[] = {401, 402, 403, 404, 405};
+
+void bk_save() {
+    unsigned parts = 0;
+    for (int i = 0; i < 5; i++) if (IsDlgButtonChecked(g_bk, BK_PART0 + i) == BST_CHECKED) parts |= BK_PARTS[i];
+    if (!parts) return;
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t path[MAX_PATH];
-    swprintf_s(path, L"shunti-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
+    swprintf_s(path, parts == BACKUP_SETTINGS ? L"shunti-IME-settings-%04d%02d%02d" : L"shunti-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof(of);
-    of.hwndOwner = g_wnd;
-    of.lpstrFilter = L"shunti IME (*.shuntibackup)\0*.shuntibackup\0";
+    of.hwndOwner = g_bk;
+    of.lpstrFilter = L"JSON (*.json)\0*.json\0";
     of.lpstrFile = path;
     of.nMaxFile = MAX_PATH;
-    of.lpstrDefExt = L"shuntibackup";
+    of.lpstrDefExt = L"json";
     of.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetSaveFileNameW(&of)) return;
     HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
-    const std::string b = make_backup(g_dir);
+    const std::string b = make_backup(g_dir, parts);
     const bool ok = !b.empty() && write_file_atomic(path, b);
     SetCursor(old);
-    MessageBoxW(g_wnd, T(ok ? 400 : 401), T(406), ok ? MB_ICONINFORMATION : MB_ICONWARNING);
+    MessageBoxW(g_bk, T(ok ? 407 : 408), T(417), ok ? MB_ICONINFORMATION : MB_ICONWARNING);
+    if (ok) DestroyWindow(g_bk);
 }
 
-void backup_restore() {
+LRESULT CALLBACK bk_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_proc_message(h, m, w, l, dark)) return dark;
+    if (m == WM_COMMAND) {
+        const int id = LOWORD(w);
+        if (id == IDCANCEL) DestroyWindow(h);
+        else if (id == BK_SAVE) bk_save();
+        else if (id >= BK_PART0 && id < BK_PART0 + 5) {
+            bool any = false;
+            for (int i = 0; i < 5; i++) any |= IsDlgButtonChecked(h, BK_PART0 + i) == BST_CHECKED;
+            EnableWindow(GetDlgItem(h, BK_SAVE), any);
+        }
+        return 0;
+    }
+    if (m == WM_CLOSE) { DestroyWindow(h); return 0; }
+    if (m == WM_DESTROY) { EnableWindow(g_wnd, TRUE); SetForegroundWindow(g_wnd); g_bk = nullptr; return 0; }
+    return DefWindowProcW(h, m, w, l);
+}
+
+void open_export() {
+    if (g_bk) { SetForegroundWindow(g_bk); return; }
+    static bool reg = false;
+    if (!reg) {
+        WNDCLASSEXW wc = {sizeof wc};
+        wc.lpfnWndProc = bk_proc;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.hbrBackground = GetSysColorBrush(COLOR_BTNFACE);
+        wc.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
+        wc.lpszClassName = L"ShuntiImeExport";
+        RegisterClassExW(&wc);
+        reg = true;
+    }
+    RECT r = {0, 0, S(400), S(250)};
+    AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
+    g_bk = CreateWindowExW(0, L"ShuntiImeExport", T(417), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+                           CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, g_wnd, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (!g_bk) return;
+    HWND keep = g_wnd;
+    g_wnd = g_bk;
+    make(L"STATIC", T(400), 0, 10, 10, 380, 36, 0);
+    for (int i = 0; i < 5; i++) {
+        make(L"BUTTON", T(BK_LABEL[i]), BS_AUTOCHECKBOX | WS_TABSTOP, 20, 52 + i * 28, 370, 22, BK_PART0 + i);
+        if (BK_PARTS[i] != BACKUP_APPS) CheckDlgButton(g_bk, BK_PART0 + i, BST_CHECKED);
+    }
+    make(L"BUTTON", T(406), BS_DEFPUSHBUTTON | WS_TABSTOP, 270, 210, 120, 28, BK_SAVE);
+    g_wnd = keep;
+    apply_window_theme(g_bk);
+    EnableWindow(g_wnd, FALSE);
+    ShowWindow(g_bk, SW_SHOW);
+}
+
+void do_import() {
     wchar_t path[MAX_PATH] = L"";
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof(of);
     of.hwndOwner = g_wnd;
-    of.lpstrFilter = L"shunti IME (*.shuntibackup)\0*.shuntibackup\0";
+    of.lpstrFilter = L"JSON (*.json)\0*.json\0";
     of.lpstrFile = path;
     of.nMaxFile = MAX_PATH;
     of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
     if (!GetOpenFileNameW(&of)) return;
-    if (MessageBoxW(g_wnd, T(402), T(399), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
-    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
     std::string b;
-    const bool read = read_file(path, b);
-    const RestoreError e = read ? restore_backup(g_dir, b) : RestoreError::Broken;
+    if (!read_file(path, b)) { MessageBoxW(g_wnd, T(410), T(409), MB_ICONWARNING); return; }
+    // 何が置き換わるかを先に見せる (中身はまだ確かめていない。確かめるのは restore_backup)
+    std::wstring what;
+    for (int i = 0; i < 5; i++)
+        if (b.find(std::string("\"") + backup_part_name(BK_PARTS[i]) + "\"") != std::string::npos) what += std::wstring(L"・") + T(BK_LABEL[i]) + L"\n";
+    if (what.empty()) { MessageBoxW(g_wnd, T(410), T(409), MB_ICONWARNING); return; }
+    if (MessageBoxW(g_wnd, (std::wstring(T(411)) + L"\n\n" + what + L"\n" + T(412)).c_str(), T(409), MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2) != IDOK) return;
+    HCURSOR old = SetCursor(LoadCursor(nullptr, IDC_WAIT));
+    const RestoreError e = restore_backup(g_dir, b);
     SetCursor(old);
     load_settings(g_dir / L"settings.json", g_s);
     if (refresh_window_colors()) apply_window_theme(g_wnd);
     show_settings();
     if (e == RestoreError::None)
-        MessageBoxW(g_wnd, (std::wstring(T(403)) + L"\n" + (g_dir / BACKUP_BEFORE).wstring()).c_str(), T(399), MB_ICONINFORMATION);
+        MessageBoxW(g_wnd, (std::wstring(T(413)) + L"\n" + (g_dir / BACKUP_BEFORE).wstring()).c_str(), T(409), MB_ICONINFORMATION);
     else
-        MessageBoxW(g_wnd, T(e == RestoreError::WriteFailed ? 405 : 404), T(399), MB_ICONWARNING);
+        MessageBoxW(g_wnd, T(e == RestoreError::WriteFailed ? 414 : 410), T(409), MB_ICONWARNING);
 }
 
 void build() {
@@ -3688,13 +3756,14 @@ void build() {
     make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 280, 22, ID_REPHRASE);
     make(L"BUTTON", T(9023), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 352, 140, 25, ID_POLISH);   // AI 推敲 (Claude API)
     make(L"BUTTON", T(285), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 379, 430, 22, ID_PROOF);
-    make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 430, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
+    make(L"BUTTON", T(399), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 200, 22, ID_VOICEON);   // 音声入力を使う (12/28)
+    make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 230, y + 404, 224, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
     make(L"STATIC", T(361), 0, 24, y + 432, 170, 20, 0);
     combo(200, y + 428, 250, ID_VOICEHOLD, {T(362), T(363)});
     make(L"BUTTON", T(305), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 456, 280, 22, ID_VOICELEARN);   // 声の入力の学習 (β、12/09)
     make(L"BUTTON", T(306), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 454, 140, 25, ID_VOICERESET);
     make(L"BUTTON", T(308), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 483, 430, 22, ID_MODETIP);   // かな・英数の切り替えの表示 (12/10)
-    make(L"BUTTON", T(408), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 508, 430, 22, ID_MEANING);
+    make(L"BUTTON", T(9071), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 508, 430, 22, ID_MEANING);
     y += 545;
 
     // ユーザー辞書は「辞書の管理」の窓にまとめた (登録・ファイルから登録・パック。2026-11-18 ユーザー)
@@ -3715,8 +3784,9 @@ void build() {
     y += 148;
     make(L"BUTTON", T(124), BS_PUSHBUTTON | WS_TABSTOP, 10, y, 120, 25, ID_ADVANCED);
     make(L"BUTTON", T(125), BS_PUSHBUTTON | WS_TABSTOP, 138, y, 120, 25, ID_UPDATE);
-    make(L"BUTTON", T(406), BS_PUSHBUTTON | WS_TABSTOP, 266, y, 110, 25, ID_BACKUP);
-    make(L"BUTTON", T(399), BS_PUSHBUTTON | WS_TABSTOP, 384, y, 86, 25, ID_RESTORE);
+    y += 35;
+    make(L"BUTTON", T(415), BS_PUSHBUTTON | WS_TABSTOP, 10, y, 140, 25, ID_EXPORT);   // 設定を書き出す… (12/29)
+    make(L"BUTTON", T(416), BS_PUSHBUTTON | WS_TABSTOP, 158, y, 140, 25, ID_IMPORT);   // 設定を読み込む…
     y += 35;
 
     std::wstring about = std::wstring(L"shunti IME ") + VERSION;
@@ -3757,6 +3827,7 @@ void show_settings() {
     check(ID_TYPO, g_s.typo_fix);
     check(ID_PUNCTCOMMIT, g_s.punct_commit);
     check(ID_CLIPHIST, g_s.clip_history);
+    check(ID_VOICEON, g_s.voice_enabled);
     check(ID_VOICEAUTO, g_s.voice_auto_commit);
     select(ID_VOICEHOLD, g_s.voice_hold_mode == "toggle" ? 1 : 0);
     check(ID_MODETIP, g_s.mode_tip);
@@ -3815,7 +3886,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             int id = LOWORD(w), code = HIWORD(w);
             if ((id == ID_PUNCT || id == ID_MODEL || id == ID_DICT || id == ID_LIVEDISPLAY || id == ID_VOICEHOLD) && code == CBN_SELCHANGE) { save(); if (id == ID_MODEL) show_settings(); }
             else if (id == IDCANCEL) DestroyWindow(h);   // 「閉じる」と Esc
-            else if (((id >= ID_SPACE && id <= ID_LIVECOMMIT) || id == ID_CANDTREE || id == ID_SPACELIT || id == ID_LATIN || id == ID_CAPS || id == ID_TYPO || id == ID_PUNCTCOMMIT || id == ID_CLIPHIST || id == ID_VOICEAUTO || id == ID_MODETIP || id == ID_INFERREAD || id == ID_LEARNUNK || id == ID_VOICELEARN || id == ID_REPHRASE || id == ID_PROOF || id == ID_MEANING) && code == BN_CLICKED) {
+            else if (((id >= ID_SPACE && id <= ID_LIVECOMMIT) || id == ID_CANDTREE || id == ID_SPACELIT || id == ID_LATIN || id == ID_CAPS || id == ID_TYPO || id == ID_PUNCTCOMMIT || id == ID_CLIPHIST || id == ID_VOICEAUTO || id == ID_VOICEON || id == ID_MODETIP || id == ID_INFERREAD || id == ID_LEARNUNK || id == ID_VOICELEARN || id == ID_REPHRASE || id == ID_PROOF) && code == BN_CLICKED) {
                 save();
                 if (id == ID_LEARNUNK) EnableWindow(GetDlgItem(g_wnd, ID_INFERREAD), g_s.learn_unknown_words);
             }
@@ -3831,10 +3902,11 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             else if (id == ID_ADVANCED) open_advanced();
             else if (id == ID_POLISH) open_polish();
+            else if (id == ID_MEANING && code == BN_CLICKED) save();
             else if (id == ID_UPDATE) check_update(true);
+            else if (id == ID_EXPORT) open_export();
+            else if (id == ID_IMPORT) do_import();
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
-            else if (id == ID_BACKUP) backup_save();
-            else if (id == ID_RESTORE) backup_restore();
             else if (id == ID_LOG_CUT) cut_recent_log();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];
