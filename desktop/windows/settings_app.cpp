@@ -1273,7 +1273,7 @@ void ds_show() {
     auto put = [](int id, const std::wstring& t) { if (dlg_text(g_ds, id) != t) SetDlgItemTextW(g_ds, id, t.c_str()); };   // 3 秒ごとに呼ばれるので、変わったときだけ
     put(DS_FILE, on ? W8(g_ds_conf.file) : std::wstring(T(9106)));
     SendDlgItemMessageW(g_ds, DS_AUTO, BM_SETCHECK, g_ds_conf.auto_words ? BST_CHECKED : BST_UNCHECKED, 0);
-    for (int id : {DS_AUTO, DS_NOW, DS_STOP}) EnableWindow(GetDlgItem(g_ds, id), on);
+    for (int id : {DS_NOW, DS_STOP}) EnableWindow(GetDlgItem(g_ds, id), on);   // 未知語のチェックは無効にしない (ダークでは無効のチェックの字がにじむ)
     std::wstring t;
     const dict_sync::Status st = dict_sync::load_status(g_dir);
     if (on && st.any) {
@@ -1398,22 +1398,22 @@ void open_dict_sync(HWND owner) {
         RegisterClassExW(&wc);
         reg = true;
     }
-    RECT r = {0, 0, S(540), S(350)};
+    RECT r = {0, 0, S(540), S(368)};
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
     g_ds = CreateWindowExW(0, L"ShuntiImeDictSync", T(9102), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                            CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!g_ds) return;
     HWND keep = g_wnd;
     g_wnd = g_ds;
-    make(L"STATIC", T(9103), 0, 14, 12, 512, 136, 0);
-    make(L"STATIC", T(9104), 0, 14, 159, 90, 20, 0);
-    make(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 106, 156, 328, 23, DS_FILE);
-    make(L"BUTTON", T(9105), BS_PUSHBUTTON | WS_TABSTOP, 440, 155, 86, 25, DS_CHOOSE);
-    make(L"BUTTON", T(9108), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 190, 512, 22, DS_AUTO);
-    make(L"STATIC", L"", 0, 14, 222, 512, 80, DS_STATUS);
-    make(L"BUTTON", T(9109), BS_PUSHBUTTON | WS_TABSTOP, 14, 313, 120, 25, DS_NOW);
-    make(L"BUTTON", T(9110), BS_PUSHBUTTON | WS_TABSTOP, 140, 313, 120, 25, DS_STOP);
-    make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 440, 313, 86, 25, IDCANCEL);
+    make(L"STATIC", T(9103), 0, 14, 12, 512, 154, 0);
+    make(L"STATIC", T(9104), 0, 14, 177, 90, 20, 0);
+    make(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 106, 174, 328, 23, DS_FILE);
+    make(L"BUTTON", T(9105), BS_PUSHBUTTON | WS_TABSTOP, 440, 173, 86, 25, DS_CHOOSE);
+    make(L"BUTTON", T(9108), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 208, 512, 22, DS_AUTO);
+    make(L"STATIC", L"", 0, 14, 240, 512, 80, DS_STATUS);
+    make(L"BUTTON", T(9109), BS_PUSHBUTTON | WS_TABSTOP, 14, 331, 120, 25, DS_NOW);
+    make(L"BUTTON", T(9110), BS_PUSHBUTTON | WS_TABSTOP, 140, 331, 120, 25, DS_STOP);
+    make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 440, 331, 86, 25, IDCANCEL);
     g_wnd = keep;
     g_ds_conf = dict_sync::load_config(g_dir);
     ds_show();
