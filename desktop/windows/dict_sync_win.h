@@ -54,7 +54,7 @@ inline void loop(const std::filesystem::path& dir, const std::function<void(cons
         const auto t = fs::last_write_time(p, ec);
         return std::to_string(n) + ":" + std::to_string(ec ? 0 : t.time_since_epoch().count());
     };
-    std::string prev, done;
+    std::string prev, done, memo;
     ULONGLONG at = 0, broken = 0;
     bool failed = false;
     for (;; Sleep(DWORD(TICK))) {
@@ -69,6 +69,7 @@ inline void loop(const std::filesystem::path& dir, const std::function<void(cons
         const ULONGLONG now = GetTickCount64();
         const bool due = failed ? now - at >= RETRY : (sig != done && settled) || now - at >= FULL || done.empty();
         if (!due) continue;
+        op.memo = &memo;
         op.locked = [&](const std::function<void()>& write) {   // 待たせている間は、優先度を下げたままにしない
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL);
             locked(write);
