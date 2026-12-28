@@ -791,14 +791,17 @@ bool ends_with(const u16& s, const u16& t) { return s.size() >= t.size() && s.co
 }  // namespace
 
 namespace {
-void parse_entries(const std::string& s, std::vector<UserDict::Entry>& out) {
-    json::Value v;
-    if (!json::Parser(s).parse(v) || v.type != json::Value::Array) return;
-    for (auto& o : v.arr) {
-        if (o.type != json::Value::Object) continue;
+// 読めた語を out に足す。JSON の配列でなければ何も足さずに false
+bool parse_entries(const std::string& s, std::vector<UserDict::Entry>& out) {
+    const size_t before = out.size();
+    json::Parser p(s);
+    const bool ok = p.each_item([&](const json::Value& o) {
+        if (o.type != json::Value::Object) return;
         UserDict::Entry e{from_utf8(o.get_str("r")), from_utf8(o.get_str("w")), o.get_str("p", "noun"), o.get_str("g"), o.get_str("k")};
         if (!e.reading.empty() && !e.word.empty()) out.push_back(std::move(e));
-    }
+    }) && p.at_end();
+    if (!ok) out.resize(before);
+    return ok;
 }
 }  // namespace
 
@@ -850,9 +853,7 @@ bool UserDict::refresh() {
     entries_.clear();
     version_++;
     if (!exists && s.empty()) return true;
-    json::Value v;
-    if (!json::Parser(s).parse(v) || v.type != json::Value::Array) { keep_broken(file_); return true; }
-    parse_entries(s, entries_);
+    if (!parse_entries(s, entries_)) keep_broken(file_);
     return true;
 }
 
@@ -1359,10 +1360,10 @@ bool UserDict::save() {
     return true;
 }
 
-UserDict::Replace UserDict::replace_all(const std::vector<Entry>& next, uint32_t expected) {
+UserDict::Replace UserDict::edit_all(const std::function<void(std::vector<Entry>&)>& edit, uint32_t expected) {
     refresh();
     if (version_ != expected) return Replace::Changed;
-    entries_ = next;
+    edit(entries_);
     return save() ? Replace::Ok : Replace::Failed;
 }
 

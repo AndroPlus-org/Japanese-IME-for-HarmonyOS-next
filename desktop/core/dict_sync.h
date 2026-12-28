@@ -17,6 +17,9 @@
 //   ],"sum":"16 進 16 桁"}
 //   sum = 全部の語を並び順に「r TAB w TAB p TAB g TAB k TAB n TAB x LF」とつないだ UTF-8 の FNV-1a 64 ビット (x は 0 か 1)
 //
+// メモリ: どのファイルも丸ごと JSON の木にせず、1 語ずつ読む。持つのは控えの表だけで、同期ファイルは控えと違う語だけを持つ。
+// 辞書は、書き換えるときだけ読み込む。前に見たときから何も変わっていなければ、ファイルの中身のハッシュだけを見て終わる (Options::memo)。
+//
 // ヘッダーだけにしてあるのは、ビルドのファイルの一覧を変えずに済むように。
 #pragma once
 #include <algorithm>
@@ -25,8 +28,10 @@
 #include <cstdio>
 #include <ctime>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <system_error>
@@ -54,14 +59,40 @@ constexpr size_t KEEP_BACKUPS = 7;
 
 using Key = std::pair<std::string, std::string>;   // 読み, 単語 (UTF-8)
 
+// 品詞・活用・パックの名前。同じ字の物は 1 つだけ持つ (種類は少ないのに、語ごとに持つと表の半分を占める)
+class Name {
+public:
+    Name() : p_(intern(std::string())) {}
+    Name(const std::string& s) : p_(intern(s)) {}
+    Name(const char* s) : p_(intern(s)) {}
+    operator const std::string&() const { return *p_; }
+    bool empty() const { return p_->empty(); }
+    bool operator==(const Name& o) const { return p_ == o.p_; }
+    bool operator<(const Name& o) const { return *p_ < *o.p_; }
+
+private:
+    static const std::string* intern(const std::string& s) {
+        static std::mutex m;
+        static std::set<std::string> all;
+        std::lock_guard<std::mutex> g(m);
+        return &*all.insert(s).first;
+    }
+    const std::string* p_;
+};
+
 struct Rec {
     int n = 0;
     bool alive = false;
-    std::string pos, group, pack;
+    Name pos, group, pack;
     bool here = false;   // 控えだけが持つ: 前回の同期の後、この端末の辞書にあった
+    // ここから下は同期の間だけ使う
+    bool synced = false;   // 同期ファイルにも同じ物がある
+    bool held = false;     // 削除を伝えるのを待っている
+    bool add = false;      // この端末の辞書に足す
+    uint8_t mark = 0;      // 辞書を何回目に読んだときに見たか (0 = 辞書に無い。同じ語が 2 行あるとき、先の行を見分ける)
     bool same(const Rec& o) const { return n == o.n && alive == o.alive && pos == o.pos && group == o.group && pack == o.pack; }
     bool newer_than(const Rec& o) const {
-        return std::tie(n, alive, pos, group, pack) > std::tie(o.n, o.alive, o.pos, o.group, o.pack);
+        return std::tie(o.n, o.alive, o.pos, o.group, o.pack) < std::tie(n, alive, pos, group, pack);
     }
 };
 using Table = std::map<Key, Rec>;
@@ -101,24 +132,37 @@ struct Options {
     bool create = false;       // 同期ファイルが無ければ作る
     bool repair = false;       // 壊れていたら、この端末の控えから作り直す
     enum class Deletes { Hold, Send, Restore } deletes = Deletes::Hold;   // 大量の削除: 待つ・伝える・消さずに戻す
+    std::string* memo = nullptr;   // 何も変えることが無かったときの、ファイルの中身の控え。同じなら次は何も読み込まずに終わる (呼ぶ側が持つ)
     std::function<void(const std::function<void()>&)> locked;   // 辞書を書き換える間だけ、ほかの処理を待たせる (無ければそのまま)
 };
 
 // ---------------------------------------------------------------- 同期ファイルと控えの読み書き
 
-inline std::string checksum(const Table& t) {
+struct Hash {   // FNV-1a 64 ビット
     uint64_t h = 14695981039346656037ull;
-    auto put = [&](const std::string& s, char end) {
-        for (unsigned char c : s) { h ^= c; h *= 1099511628211ull; }
-        h ^= uint8_t(end); h *= 1099511628211ull;
-    };
-    for (auto& [k, r] : t) {
+    void bytes(const char* s, size_t n) { for (size_t i = 0; i < n; i++) { h ^= uint8_t(s[i]); h *= 1099511628211ull; } }
+    void put(const std::string& s, char end) { bytes(s.data(), s.size()); bytes(&end, 1); }
+    void put(const Key& k, const Rec& r) {
         put(k.first, '\t'); put(k.second, '\t'); put(r.pos, '\t'); put(r.group, '\t'); put(r.pack, '\t');
         put(std::to_string(r.n), '\t'); put(r.alive ? "0" : "1", '\n');
     }
-    char b[20];
-    snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(h));
-    return b;
+    std::string hex() const {
+        char b[20];
+        snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(h));
+        return b;
+    }
+};
+
+inline std::string checksum(const Table& t) {
+    Hash h;
+    for (auto& [k, r] : t) h.put(k, r);
+    return h.hex();
+}
+// 控えのファイルに書く中身が変わったかを見る
+inline std::string state_digest(const Table& t) {
+    Hash h;
+    for (auto& [k, r] : t) { h.put(k, r); h.put(r.here ? "h" : "", '\n'); }
+    return h.hex() + ":" + std::to_string(t.size());
 }
 
 // 控えのファイルだけが持つもの
@@ -152,35 +196,109 @@ inline std::string to_json(const Table& t, const Local* local = nullptr) {
     return o + "\n],\"sum\":\"" + checksum(t) + "\"}\n";
 }
 
-inline Code from_json(const std::string& s0, Table& out, Local* local = nullptr) {
-    out.clear();
-    const std::string s = s0.compare(0, 3, "\xEF\xBB\xBF") == 0 ? s0.substr(3) : s0;
+// 1 語ずつ f(Key&&, Rec&&) に渡す。sum が合うかは呼ぶ側が確かめる (Ok でなければ、渡した語は捨てること)
+template <class F> Code scan(const std::string& s, std::string& sum, Local* local, F f) {
+    sum = checksum(Table());
     // 0 バイトは、作られたばかりのファイル (スマホのファイル選択で作ったときなど)
     if (s.find_first_not_of(" \t\r\n") == std::string::npos) return Code::Ok;
     if (s.find_first_not_of('\0') == std::string::npos) return Code::FileBroken;   // 書いている途中で電源が落ちた
+    if (s.compare(0, 3, "\xEF\xBB\xBF") == 0) return scan(s.substr(3), sum, local, f);
     if (s.substr(0, 256).find("\"shunti_dict_sync\"") == std::string::npos) return Code::NotSyncFile;
-    json::Value v;
-    if (!json::Parser(s).parse(v) || v.type != json::Value::Object) return Code::FileBroken;
-    const json::Value* ver = v.get("shunti_dict_sync");
-    if (!ver || ver->type != json::Value::Number) return Code::NotSyncFile;
-    if (ver->num > FORMAT) return Code::NewerFormat;
-    const json::Value* ws = v.get("words");
-    if (!ws || ws->type != json::Value::Array) return Code::FileBroken;
-    for (auto& o : ws->arr) {
-        const json::Value* n = o.type == json::Value::Object ? o.get("n") : nullptr;
-        if (!n || n->type != json::Value::Number || !(n->num >= 1 && n->num <= MAX_N)) { out.clear(); return Code::FileBroken; }
-        Key k{o.get_str("r"), o.get_str("w")};
-        if (k.first.empty() || k.second.empty()) { out.clear(); return Code::FileBroken; }
-        Rec r;
-        r.n = int(n->num);
-        r.alive = o.get("x") == nullptr;
-        if (r.alive) { r.pos = o.get_str("p", "noun"); r.group = o.get_str("g"); r.pack = o.get_str("k"); }
-        r.here = o.get("h") != nullptr;
-        out[std::move(k)] = std::move(r);
-    }
-    if (v.get_str("sum") != checksum(out)) { out.clear(); return Code::FileBroken; }
-    if (local) { local->held = v.get("held") != nullptr; local->restored = v.get_str("restored"); }
-    return Code::Ok;
+    double ver = -1;
+    bool words = false, bad = false;
+    sum.clear();
+    json::Parser p(s);
+    const bool ok = p.each_member([&](const std::string& name) {
+        if (name == "words" && !words && p.array_here()) {
+            words = true;
+            return p.each_item([&](const json::Value& o) {
+                const json::Value* n = o.type == json::Value::Object ? o.get("n") : nullptr;
+                Key k = n ? Key{o.get_str("r"), o.get_str("w")} : Key();
+                if (!n || n->type != json::Value::Number || !(n->num >= 1 && n->num <= MAX_N) || k.first.empty() || k.second.empty()) { bad = true; return; }
+                Rec r;
+                r.n = int(n->num);
+                r.alive = o.get("x") == nullptr;
+                if (r.alive) { r.pos = o.get_str("p", "noun"); r.group = o.get_str("g"); r.pack = o.get_str("k"); }
+                r.here = o.get("h") != nullptr;
+                f(std::move(k), std::move(r));
+            });
+        }
+        json::Value v;
+        if (!p.value_here(v)) return false;
+        if (name == "shunti_dict_sync" && v.type == json::Value::Number) ver = v.num;
+        else if (name == "sum" && v.type == json::Value::String) sum = v.str;
+        else if (local && name == "held") local->held = true;
+        else if (local && name == "restored") local->restored = v.str;
+        return true;
+    }) && p.at_end();
+    if (!ok) return Code::FileBroken;
+    if (ver < 0) return Code::NotSyncFile;
+    if (ver > FORMAT) return Code::NewerFormat;
+    return words && !bad ? Code::Ok : Code::FileBroken;
+}
+
+inline Code from_json(const std::string& s, Table& out, Local* local = nullptr) {
+    out.clear();
+    std::string sum;
+    Code c = scan(s, sum, local, [&](Key&& k, Rec&& r) { out.insert_or_assign(out.end(), std::move(k), std::move(r)); });
+    if (c == Code::Ok && sum != checksum(out)) c = Code::FileBroken;
+    if (c != Code::Ok) out.clear();
+    return c;
+}
+
+// 同期ファイルの中身を、表を作らずに確かめる。語が並び順でなければ (このアプリは必ず並べて書く)、並べ直した形に s を替える
+inline Code check_shared(std::string& s) {
+    Hash h;
+    Key last;
+    std::string sum;
+    bool sorted = true;
+    const Code c = scan(s, sum, nullptr, [&](Key&& k, Rec&& r) {
+        sorted = sorted && last < k;
+        h.put(k, r);
+        last = std::move(k);
+    });
+    if (c != Code::Ok) return c;
+    if (sorted) return sum == h.hex() ? Code::Ok : Code::FileBroken;
+    Table t;
+    const Code c2 = from_json(s, t);
+    if (c2 == Code::Ok) s = to_json(t);
+    return c2;
+}
+
+// 辞書 (userdict.json) を 1 語ずつ f(Key&&, 品詞, 活用, パック) に渡す。読み方は UserDict と同じ。JSON の配列でなければ false
+template <class F> bool each_word(const std::string& s, F f) {
+    json::Parser p(s);
+    return p.each_item([&](const json::Value& o) {
+        if (o.type != json::Value::Object) return;
+        Key k{to_utf8(from_utf8(o.get_str("r"))), to_utf8(from_utf8(o.get_str("w")))};
+        if (!k.first.empty() && !k.second.empty()) f(std::move(k), Name(o.get_str("p", "noun")), Name(o.get_str("g")), Name(o.get_str("k")));
+    }) && p.at_end();
+}
+
+inline bool read_whole(const fs::path& p, std::string& out) {   // read_file と違い、読む間に写しを作らない
+    out.clear();
+    std::ifstream f(p, std::ios::binary | std::ios::ate);
+    if (!f) return false;
+    const std::streamoff n = f.tellg();
+    if (n < 0) return false;
+    out.resize(size_t(n));
+    f.seekg(0);
+    f.read(&out[0], std::streamsize(n));
+    const bool ok = std::streamoff(f.gcount()) == n && !f.bad();
+    return ok && f.peek() == std::char_traits<char>::eof() && !f.bad();   // 読んでいる間に大きさが変わったら、読めなかったことにする
+}
+inline std::string hash_of(const std::string& s) { Hash h; h.bytes(s.data(), s.size()); return h.hex() + ":" + std::to_string(s.size()); }
+// ファイルの中身のハッシュ (少しずつ読む)。読めなければ空、無ければ "-"
+inline std::string hash_file(const fs::path& p) {
+    std::error_code ec;
+    if (fs::status(p, ec).type() == fs::file_type::not_found) return "-";
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return std::string();
+    Hash h;
+    size_t n = 0;
+    std::vector<char> b(1 << 16);
+    while (f.read(b.data(), std::streamsize(b.size())) || f.gcount() > 0) { h.bytes(b.data(), size_t(f.gcount())); n += size_t(f.gcount()); }
+    return f.bad() ? std::string() : h.hex() + ":" + std::to_string(n);
 }
 
 inline Code read_shared(const fs::path& p, std::string& bytes) {
@@ -192,7 +310,7 @@ inline Code read_shared(const fs::path& p, std::string& bytes) {
     const auto n = fs::file_size(p, ec);
     if (ec) return Code::FileUnreadable;
     if (n > MAX_BYTES) return Code::NotSyncFile;
-    return read_file(p, bytes) ? Code::Ok : Code::FileUnreadable;
+    return read_whole(p, bytes) ? Code::Ok : Code::FileUnreadable;
 }
 
 // 同期ファイルは、別名に書いて置き換えるのではなく、そのまま上書きする。置き換えると、リンクが普通のファイルに変わったり、
@@ -264,145 +382,227 @@ inline Result sync(const Options& op) {
     auto fail = [&](Code c) { res.code = c; return res; };
     if (op.file.empty()) return fail(Code::NotSetUp);
     std::error_code ec;
+    // 前に「変えることが無い」と分かったときと、どのファイルの中身も同じなら、読み込まずに終わる
+    auto memo_of = [&](const std::string& dict, const std::string& state, const std::string& file) {
+        if (dict.empty() || state.empty() || file.empty()) return std::string();
+        std::error_code e;
+        const auto mark = op.restored.empty() ? fs::file_time_type::min() : fs::last_write_time(op.restored, e);
+        return dict + " " + state + " " + file + " " + (e ? "-" : std::to_string(mark.time_since_epoch().count())) + (op.auto_words ? " auto" : "");
+    };
+    const bool plain = !op.repair && op.deletes == Options::Deletes::Hold;
+    if (op.memo && plain && !op.memo->empty() && *op.memo == memo_of(hash_file(op.dict), hash_file(op.state), hash_file(op.file))) return res;
+    if (op.memo) op.memo->clear();
     for (int attempt = 0; attempt < 5; attempt++) {
+        const std::string mark0 = memo_of("d", "s", "f");   // 読み始める前の、戻した印の時刻
         // 1. 同期ファイル
         std::string bytes;
-        Table remote;
         bool missing = false;
         Code c = read_shared(op.file, bytes);
         if (c == Code::FileMissing && op.create) { missing = true; c = Code::Ok; }
-        if (c == Code::Ok) c = from_json(bytes, remote);
-        if (c == Code::FileBroken && op.repair) c = Code::Ok;
+        const std::string file_hash = missing ? "-" : hash_of(bytes);
+        const bool blank = bytes.empty();
+        if (c == Code::Ok) c = check_shared(bytes);
+        if (c == Code::FileBroken && op.repair) { bytes.clear(); c = Code::Ok; }
         if (c != Code::Ok) return fail(c);
 
         // 2. この端末の辞書と、前回の控え
         // ファイルが無い・壊れていた (退避した) なら、語が減ったのは利用者が消したからではない
-        const bool existed = fs::exists(op.dict, ec);
-        UserDict d(op.dict);
-        d.refresh();
-        if (!d.loaded()) return fail(Code::DictUnreadable);
-        const bool dict_exists = existed && fs::exists(op.dict, ec);
-        if (dict_exists && d.entries().empty() && fs::file_size(op.dict, ec) > 8) return fail(Code::DictUnreadable);   // 空の辞書は [ ] だけ
-        const uint32_t ver = d.version();
+        std::string text;
+        bool dict_exists = fs::exists(op.dict, ec);
+        if ((dict_exists || ec) && !read_whole(op.dict, text)) return fail(Code::DictUnreadable);
+        const std::string dict_hash = dict_exists ? hash_of(text) : "-";
+        if (dict_exists) {
+            size_t n = 0;
+            if (!each_word(text, [&](Key&&, Name, Name, Name) { n++; })) {
+                keep_broken(op.dict);
+                if (fs::exists(op.dict, ec)) return fail(Code::DictUnreadable);
+                dict_exists = false;
+            } else if (!n && text.size() > 8) return fail(Code::DictUnreadable);   // 空の辞書は [ ] だけ
+        }
+        if (!dict_exists) text = "[]";
         Table state;
         Local was;
+        std::string state_hash = "-";
         {
             std::string s;
             const Code sc = read_shared(op.state, s);
             if (sc == Code::FileUnreadable) return fail(Code::Busy);   // 控えなしで進めると、消した語が戻る
-            if (sc == Code::Ok && from_json(s, state, &was) != Code::Ok) { state.clear(); was = Local(); keep_broken(op.state); }
+            if (sc == Code::Ok) state_hash = hash_of(s);
+            if (sc == Code::Ok && from_json(s, state, &was) != Code::Ok) { was = Local(); keep_broken(op.state); state_hash.clear(); }
         }
-        const Table before = state;
+        const std::string before = state_digest(state);
         const Restore back = restored_since(op, was.restored);
         if (back.writing) return fail(Code::Busy);
         // バックアップから戻した辞書: 初めて同期する端末と同じに扱う。戻した語も、同期ファイルにある語も残す
         if (back.now) for (auto& [k, r] : state) r.here = false;
 
+        // 同期ファイルの語のうち、控えと同じ物は控えに印を付けるだけにし、違う物だけを remote に持つ
+        Table remote;
+        {
+            std::string sum;
+            scan(bytes, sum, nullptr, [&](Key&& k, Rec&& r) {
+                r.here = false;
+                const auto it = state.find(k);
+                if (it != state.end() && it->second.same(r)) it->second.synced = true;
+                else remote.insert_or_assign(std::move(k), std::move(r));
+            });
+            std::string().swap(bytes);
+        }
+        // 控えの語を書き換える。同期ファイルにあった形は remote に残し、辞書で見た印は引き継ぐ
+        auto change = [&](Table::iterator it, Rec r) {
+            Rec& now = it->second;
+            if (now.synced) { Rec old = now; old.here = false; remote[it->first] = old; }
+            r.synced = false; r.held = now.held; r.mark = now.mark;
+            now = r;
+        };
+
         // 3. 前回から変わった所を控えに入れる
-        std::map<Key, const UserDict::Entry*> local;
-        for (auto& e : d.entries()) local.emplace(Key{to_utf8(e.reading), to_utf8(e.word)}, &e);
-        std::set<Key> keep_local;   // 同期しない語 (自動で覚えた語)
-        for (auto& [k, e] : local) {
-            auto it = state.find(k);
-            const bool skip = !op.auto_words && e->pack == AUTO_PACK;
-            auto set = [&](int n) {
+        struct Outside { bool keep; uint8_t mark; };
+        std::map<Key, Outside> outside;   // 控えに無いか、控えと別に扱う語。keep = 同期しない (自動で覚えた語)
+        bool differs = false;             // 辞書の側を同期の側に合わせる語があるか
+        each_word(text, [&](Key&& k, Name pos, Name group, Name pack) {
+            const auto it = state.find(k);
+            if ((it != state.end() && it->second.mark) || outside.count(k)) return;   // 同じ語が 2 行あれば、先の行だけを見る
+            const bool skip = !op.auto_words && pack == Name(AUTO_PACK);
+            auto rec = [&](int n) {
                 Rec r;
-                r.n = std::min(n, MAX_N); r.alive = true; r.pos = e->pos; r.group = e->group; r.pack = e->pack;
-                state[k] = std::move(r);
+                r.n = std::min(n, MAX_N); r.alive = true; r.pos = pos; r.group = group; r.pack = pack;
+                return r;
             };
             if (it == state.end()) {
                 const auto rm = remote.find(k);
-                if (rm != remote.end() && rm->second.alive) continue;   // もう同期されている語: 同期の側の品詞などに合わせる
-                if (skip) { keep_local.insert(k); continue; }
+                if (rm != remote.end() && rm->second.alive) { differs = true; outside[std::move(k)] = {false, 1}; return; }   // もう同期されている語: 同期の側の品詞などに合わせる
+                if (skip) { outside[std::move(k)] = {true, 1}; return; }
                 // ほかの端末で消された語でも、この端末がその知らせを受けていなければ残す (初めて同期する端末の語を黙って消さない)
-                set(rm == remote.end() ? 1 : rm->second.n + 1);
-            } else if (!it->second.alive) {
-                if (skip) { keep_local.insert(k); continue; }
-                set(it->second.n + 1);   // 消した後に登録し直した
-            } else {
-                const Rec& r = it->second;
-                if (back.now) continue;   // 同期の側の品詞などに合わせる
-                if (r.pos == e->pos && r.group == e->group && r.pack == e->pack) continue;
-                if (!r.here && skip) continue;
-                set(r.n + 1);
+                Rec r = rec(rm == remote.end() ? 1 : rm->second.n + 1);
+                r.mark = 1;
+                state.emplace(std::move(k), r);
+                return;
             }
-        }
-        std::vector<Key> gone;
-        size_t here = 0;
-        for (auto& [k, r] : state) {
-            if (!r.alive || !r.here) continue;
-            here++;
-            if (!local.count(k)) gone.push_back(k);
-        }
-        std::set<Key> held;
-        const bool many = was.held || (gone.size() >= HOLD_MIN && gone.size() * 2 > here);
-        if (!dict_exists || op.deletes == Options::Deletes::Restore) {
-            for (auto& k : gone) state[k].here = false;   // 下で辞書に戻る
-        } else if (many && op.deletes == Options::Deletes::Hold) {
-            held.insert(gone.begin(), gone.end());
-        } else {
-            for (auto& k : gone) { Rec r; r.n = std::min(state[k].n + 1, MAX_N); state[k] = r; }
+            Rec& r = it->second;
+            r.mark = 1;
+            if (!r.alive) {
+                if (skip) { outside[std::move(k)] = {true, 1}; return; }
+                change(it, rec(r.n + 1));   // 消した後に登録し直した
+                return;
+            }
+            if (r.pos == pos && r.group == group && r.pack == pack) return;
+            if (back.now || (!r.here && skip)) { differs = true; return; }   // 同期の側の品詞などに合わせる
+            change(it, rec(r.n + 1));
+        });
+        size_t here = 0, gone = 0;
+        auto is_gone = [](const Rec& r) { return r.alive && r.here && !r.mark; };
+        for (auto& [k, r] : state) { here += r.alive && r.here; gone += is_gone(r); }
+        const bool many = was.held || (gone >= HOLD_MIN && gone * 2 > here);
+        for (auto it = state.begin(); gone && it != state.end(); ++it) {
+            Rec& r = it->second;
+            if (!is_gone(r)) continue;
+            if (!dict_exists || op.deletes == Options::Deletes::Restore) r.here = false;   // 下で辞書に戻る
+            else if (many && op.deletes == Options::Deletes::Hold) r.held = true;
+            else { Rec x; x.n = std::min(r.n + 1, MAX_N); change(it, x); }
         }
 
         // 4. マージ
         for (auto& [k, r] : remote) {
-            auto it = state.find(k);
-            if (it == state.end()) state.emplace(k, r).first->second.here = false;
-            else if (r.newer_than(it->second)) { const bool h = it->second.here; it->second = r; it->second.here = h; }
-        }
-
-        // 5. 辞書に入れる (今の並びのまま。新しい語は後ろへ)
-        Result now;
-        std::vector<UserDict::Entry> next;
-        next.reserve(state.size());
-        std::set<Key> seen;
-        for (auto& e : d.entries()) {
-            const Key k{to_utf8(e.reading), to_utf8(e.word)};
             const auto it = state.find(k);
-            const bool first = seen.insert(k).second;
-            if (it == state.end() || keep_local.count(k)) { next.push_back(e); continue; }
-            const Rec& r = it->second;
-            if (!r.alive) { if (first) now.removed++; continue; }
-            next.push_back(e);
-            if (first && (e.pos != r.pos || e.group != r.group || e.pack != r.pack)) {   // 同じ語が 2 行あれば、先の行だけを見る
-                next.back().pos = r.pos; next.back().group = r.group; next.back().pack = r.pack;
-                now.changed++;
+            if (it == state.end()) {
+                const auto o = outside.find(k);
+                state.emplace(k, r).first->second.mark = o == outside.end() ? 0 : o->second.mark;
+            } else if (r.newer_than(it->second)) {
+                Rec x = r;
+                x.here = it->second.here; x.held = it->second.held; x.mark = it->second.mark;
+                it->second = x;
+                differs = true;
             }
         }
+
+        // 5. 辞書に入れる変更を数える
+        // 辞書の 1 行をどうするか。pass = 何回目に読んでいるか (2 から)
+        enum class Row { Keep, Drop, Update };
+        bool first = false;   // 同じ語が 2 行あれば、先の行だけを数えて直す
+        auto row = [&](const Key& k, const Name& pos, const Name& group, const Name& pack, uint8_t pass, const Rec*& r) {
+            const auto it = state.find(k);
+            const auto o = outside.find(k);
+            r = nullptr;
+            if (it == state.end() || (o != outside.end() && o->second.keep)) return Row::Keep;
+            first = it->second.mark != pass;
+            it->second.mark = pass;
+            r = &it->second;
+            if (!r->alive) return Row::Drop;
+            return first && !(pos == r->pos && group == r->group && pack == r->pack) ? Row::Update : Row::Keep;
+        };
+        Result now;
+        if (differs)
+            each_word(text, [&](Key&& k, Name pos, Name group, Name pack) {
+                const Rec* r;
+                const Row x = row(k, pos, group, pack, 2, r);
+                now.removed += x == Row::Drop && first;
+                now.changed += x == Row::Update;
+            });
+        std::string().swap(text);
         for (auto& [k, r] : state) {
-            const bool in = seen.count(k) > 0;
             if (!r.alive) { r.here = false; continue; }
-            if (held.count(k)) { r.here = true; continue; }
-            if (!in) {
-                if (!op.auto_words && r.pack == AUTO_PACK) { r.here = false; continue; }   // ほかの端末が自動で覚えた語は受け取らない
-                next.push_back({from_utf8(k.first), from_utf8(k.second), r.pos, r.group, r.pack});
+            if (r.held) { r.here = true; now.held++; continue; }
+            if (!r.mark) {
+                if (!op.auto_words && r.pack == Name(AUTO_PACK)) { r.here = false; continue; }   // ほかの端末が自動で覚えた語は受け取らない
+                r.add = true;
                 now.added++;
             }
             r.here = true;
         }
-        now.held = int(held.size());
 
         // 6. 書く順は 辞書 → 控え → 同期ファイル。途中で止まっても、入れていない語を「消した」と取り違えない
+        bool quiet = attempt == 0;   // どのファイルも書かなかった
         if (now.added || now.changed || now.removed) {
+            quiet = false;
             backup_dict(op.dict, op.backup);
+            UserDict d(op.dict);
+            d.refresh();
+            const uint32_t ver = d.version();
+            if (!d.loaded() || hash_file(op.dict) != dict_hash) {   // 読んだ後に登録・削除があった: 読み直してやり直す
+                if (attempt == 4 && !d.loaded()) return fail(Code::DictUnreadable);
+                continue;
+            }
+            // 今の並びのまま。新しい語は後ろへ
+            auto edit = [&](std::vector<UserDict::Entry>& es) {
+                size_t n = 0;
+                for (size_t i = 0; i < es.size(); i++) {
+                    UserDict::Entry& e = es[i];
+                    const Rec* r;
+                    const Row x = row(Key{to_utf8(e.reading), to_utf8(e.word)}, e.pos, e.group, e.pack, 3, r);
+                    if (x == Row::Drop) continue;
+                    if (x == Row::Update) { e.pos = r->pos; e.group = r->group; e.pack = r->pack; }
+                    if (n != i) es[n] = std::move(e);
+                    n++;
+                }
+                es.resize(n);
+                es.reserve(n + size_t(now.added));
+                for (auto& [k, r] : state) if (r.add) es.push_back({from_utf8(k.first), from_utf8(k.second), r.pos, r.group, r.pack});
+            };
             UserDict::Replace rep = UserDict::Replace::Failed;
-            auto write = [&] { rep = d.replace_all(next, ver); };
+            auto write = [&] { rep = d.edit_all(edit, ver); };
             if (op.locked) op.locked(write); else write();
             if (rep == UserDict::Replace::Changed) continue;   // その間に登録・削除があった: 読み直してやり直す
             if (rep != UserDict::Replace::Ok) return fail(Code::DictWriteFailed);
             res.added += now.added; res.changed += now.changed; res.removed += now.removed;
         }
         res.held = now.held;
-        const bool here_same = std::equal(before.begin(), before.end(), state.begin(), state.end(), [](auto& a, auto& b) { return a.second.here == b.second.here; });
-        const Local is{!held.empty(), back.stamp};
-        if (!same_table(before, state) || !here_same || was.held != is.held || was.restored != is.restored)
+        const Local is{now.held > 0, back.stamp};
+        if (state_digest(state) != before || was.held != is.held || was.restored != is.restored) {
+            quiet = false;
             if (!write_file_atomic(op.state, to_json(state, &is))) return fail(Code::DictWriteFailed);
-        if (same_table(remote, state) && !missing && !bytes.empty() && c == Code::Ok && !op.repair) return res;
-        std::string again;
-        const Code rc = read_shared(op.file, again);
-        if (missing ? rc != Code::FileMissing : (rc != Code::Ok || again != bytes)) continue;   // その間に Drive などが書き換えた
-        int sent = 0;
-        for (auto& [k, r] : state) { const auto it = remote.find(k); if (it == remote.end() || !it->second.same(r)) sent++; }
+        }
+        int sent = 0;   // 同期ファイルに無いか、違っている語。控えは同期ファイルの語を全部含むので、0 なら同じ
+        for (auto& [k, r] : state) {
+            if (r.synced) continue;
+            const auto it = remote.find(k);
+            if (it == remote.end() || !it->second.same(r)) sent++;
+        }
+        if (!sent && !missing && !blank && !op.repair) {
+            if (op.memo && plain && quiet && !res.held && mark0 == memo_of("d", "s", "f")) *op.memo = memo_of(dict_hash, state_hash, file_hash);
+            return res;
+        }
+        if (hash_file(op.file) != file_hash) continue;   // その間に Drive などが書き換えた
         if (missing) fs::create_directories(op.file.parent_path(), ec);
         if (!write_shared(op.file, to_json(state))) return fail(Code::FileWriteFailed);
         res.sent = sent;

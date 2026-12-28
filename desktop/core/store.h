@@ -198,9 +198,9 @@ public:
     int remove_pack(const std::string& name, bool with_words);
     // 辞書の同期 (dict_sync.h) 用: ファイルを読めたか (無いときも true)
     bool loaded() const { return loaded_; }
-    // 全部の語を入れ替えて保存する。expected (呼ぶ側が見た version()) の後に、ほかで書き換わっていれば何もせず Changed
+    // 語の並びをその場で書き換えて保存する (写しを作らない)。expected (呼ぶ側が見た version()) の後に、ほかで書き換わっていれば何もせず Changed
     enum class Replace { Ok, Changed, Failed };
-    Replace replace_all(const std::vector<Entry>& next, uint32_t expected);
+    Replace edit_all(const std::function<void(std::vector<Entry>&)>& edit, uint32_t expected);
     std::vector<Form> engine_forms() const;
     // 英字の語 (表記が英字・数字・間の空白だけ): (小文字・空白なしの綴り, 表記)
     // 版ごとに作り直して持っておく (打つたびに全部の語を見ないように。2026-11-18 10 万語の辞書)

@@ -287,6 +287,45 @@ int main(int argc, char** argv) {
         check(r.code == Code::Ok && fs::exists(f) && st.any && st.code == Code::FileMissing && st.ok_at > 0, "Japanese path, status keeps the last success");
         check(load_config(p).file.empty() && dict_sync::sync(options_for(p, load_config(p))).code == Code::NotSetUp, "not set up");
     }
+    {   // 何も変わっていなければ読み込まずに終わる (memo)。変わったら見落とさない
+        const fs::path p = fresh(), f = p / "drive" / "sync.json";
+        Dev a(p / "a", f), b(p / "b", f);
+        std::string memo;
+        a.op.memo = &memo;
+        a.op.restored = a.dir / BACKUP_BEFORE;
+        a.add(u"ねこ", u"猫");
+        a.sync();
+        check(memo.empty(), "memo: not after writing");
+        a.sync();
+        const std::string m = memo;
+        check(!m.empty() && a.sync().code == Code::Ok && memo == m, "memo: kept while nothing changes");
+        const auto t = fs::last_write_time(a.op.dict);
+        a.del(u"ねこ", u"猫"); a.add(u"ねこ", u"狗");
+        fs::last_write_time(a.op.dict, t);
+        check(a.sync().sent == 2, "memo: a change of the same size and time is seen");
+        b.add(u"いぬ", u"犬"); b.sync();
+        check(a.sync().added == 1, "memo: a change of the sync file is seen");
+        a.sync();
+        a.op.deletes = Options::Deletes::Send;
+        a.op.auto_words = true;
+        a.add(u"みち", u"未知", "noun", AUTO_PACK);
+        check(a.sync().sent == 1, "memo: auto words");
+        a.op.deletes = Options::Deletes::Hold;
+        a.sync();
+        check(!memo.empty(), "memo: set again");
+        fs::remove(f);
+        a.op.create = false;
+        check(a.sync().code == Code::FileMissing, "memo: a missing file is seen");
+    }
+    {   // 語が並び順でない同期ファイル
+        const fs::path p = fresh(), f = p / "drive" / "sync.json";
+        Dev a(p / "a", f), b(p / "b", f);
+        a.add(u"いぬ", u"犬"); a.add(u"ねこ", u"猫"); a.sync();
+        const std::string good = slurp(f);
+        const size_t x = good.find("{\"r\":\"いぬ"), y = good.find(",\n", x), z = good.find("\n]", y);
+        write_shared(f, good.substr(0, x) + good.substr(y + 2, z - y - 2) + ",\n" + good.substr(x, y - x) + good.substr(z));
+        check(slurp(f) != good && b.sync().added == 2, "words in another order are merged");
+    }
     {   // でたらめな操作を、古い写しを読む・上書きし合う条件で: 落ち着いたら全部の端末がそろい、消していない語は残る
         const auto t0 = std::chrono::steady_clock::now();
         const char* poss[] = {"noun", "person", "place"};
