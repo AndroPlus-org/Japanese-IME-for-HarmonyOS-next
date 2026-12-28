@@ -27,6 +27,8 @@ cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS 
 "%OUT%\userdict_extra_test.exe" "%OUT%\udwork" >nul || (echo FAIL userdict_extra_test & exit /b 1)
 rem 推敲 (右 Ctrl の長押し)
 call "%~dp0build_polish_test.bat" || (echo FAIL polish & exit /b 1)
+rem 同じ読みの語を選び直す表
+call "%~dp0build_context_words_test.bat" || (echo FAIL context words & exit /b 1)
 "%OUT%\core_test.exe" "%ROOT%\entry\src\main\resources\rawfile\kkc_lex.bin" "%ROOT%\entry\src\main\resources\rawfile\kkc_model.bin" "%OUT%\work"
 exit /b %ERRORLEVEL%
 
