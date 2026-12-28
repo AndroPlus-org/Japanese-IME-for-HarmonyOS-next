@@ -114,6 +114,22 @@
       "base": "feature/windows",
       "branch": "backup-restore",
       "sha": "603d05a328e75fd144896e2285d4c755c4956502"
+    },
+    {
+      "number": 108,
+      "title": "Windows: 縦書きの入力欄で、候補ウィンドウが入力中の文を隠さないようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/108",
+      "base": "feature/windows",
+      "branch": "vertical-cand-window",
+      "sha": "c2bebd623de645c67d1f480b0bde360ea4c83efb"
+    },
+    {
+      "number": 109,
+      "title": "変換: 「校正」「原稿」「現行」の取り違えを、前後の語を見て直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/109",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "fix-kousei-genkou",
+      "sha": "6896c4f50d77aa2ab585f6539dd1dea72e6818e5"
     }
   ],
   "conflicts": [],
