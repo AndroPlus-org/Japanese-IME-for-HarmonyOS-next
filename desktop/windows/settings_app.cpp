@@ -30,11 +30,11 @@
 #include "../core/store.h"
 #include "../core/text.h"
 #include "../core/unknown_words.h"
-#include "dict_sync_win.h"
 #include "polish_api.h"
 #include "shortcut_key.h"
 #include "strings.h"
 #include "theme_ui.h"
+#include "dict_sync_win.h"
 
 using namespace shunti;
 using namespace shunti::win;
@@ -42,7 +42,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.1.7";
+constexpr wchar_t VERSION[] = L"1.0.1.8";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -1340,7 +1340,7 @@ void open_dict_manager() {
     make(L"BUTTON", T(266), BS_PUSHBUTTON | WS_TABSTOP, 530, 447, 98, 25, DM_EXPORT);
     combo(634, 448, 156, DM_FORMAT, {T(268), T(269), T(270)});
     SendDlgItemMessageW(g_dm, DM_FORMAT, CB_SETCURSEL, 0, 0);
-    make(L"BUTTON", T(9101), BS_PUSHBUTTON | WS_TABSTOP, 222, 480, 200, 25, DM_SYNC);   // ほかの端末との同期
+    make(L"BUTTON", T(409), BS_PUSHBUTTON | WS_TABSTOP, 222, 480, 200, 25, DM_SYNC);   // ほかの端末との同期
     make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 706, 480, 84, 25, IDCANCEL);
     g_wnd = keep;
     g_dm_sel = 0;
@@ -1416,15 +1416,15 @@ dict_sync::Config g_ds_conf;
 std::wstring ds_error(dict_sync::Code c) {
     using dict_sync::Code;
     switch (c) {
-        case Code::FileMissing: return T(9114);
-        case Code::FileUnreadable: return T(9115);
-        case Code::FileBroken: return T(9116);
-        case Code::NotSyncFile: return T(9117);
-        case Code::NewerFormat: return T(9118);
-        case Code::DictUnreadable: return T(9119);
-        case Code::DictWriteFailed: return T(9120);
-        case Code::FileWriteFailed: return T(9121);
-        default: return T(9122);
+        case Code::FileMissing: return T(421);
+        case Code::FileUnreadable: return T(422);
+        case Code::FileBroken: return T(423);
+        case Code::NotSyncFile: return T(424);
+        case Code::NewerFormat: return T(425);
+        case Code::DictUnreadable: return T(426);
+        case Code::DictWriteFailed: return T(427);
+        case Code::FileWriteFailed: return T(428);
+        default: return T(429);
     }
 }
 
@@ -1444,15 +1444,15 @@ void ds_show() {
     if (!g_ds) return;
     const bool on = !g_ds_conf.file.empty();
     auto put = [](int id, const std::wstring& t) { if (dlg_text(g_ds, id) != t) SetDlgItemTextW(g_ds, id, t.c_str()); };   // 3 秒ごとに呼ばれるので、変わったときだけ
-    put(DS_FILE, on ? W8(g_ds_conf.file) : std::wstring(T(9106)));
+    put(DS_FILE, on ? W8(g_ds_conf.file) : std::wstring(T(414)));
     SendDlgItemMessageW(g_ds, DS_AUTO, BM_SETCHECK, g_ds_conf.auto_words ? BST_CHECKED : BST_UNCHECKED, 0);
     for (int id : {DS_NOW, DS_STOP}) EnableWindow(GetDlgItem(g_ds, id), on);   // 未知語のチェックは無効にしない (ダークでは無効のチェックの字がにじむ)
     std::wstring t;
     const dict_sync::Status st = dict_sync::load_status(g_dir);
     if (on && st.any) {
-        if (st.ok_at > 0) t = T(9112) + ds_time(st.ok_at);
+        if (st.ok_at > 0) t = T(419) + ds_time(st.ok_at);
         if (st.code != dict_sync::Code::Ok) t += (t.empty() ? L"" : L"\n") + ds_error(st.code);
-        else if (st.held > 0) t += L"\n" + std::to_wstring(st.held) + T(9113);
+        else if (st.held > 0) t += L"\n" + std::to_wstring(st.held) + T(420);
     }
     put(DS_STATUS, t);
 }
@@ -1469,37 +1469,37 @@ void ds_sync(const dict_sync::Config& c, bool choosing) {
         SetCursor(old);
         return r;
     };
-    auto ask = [&](const std::wstring& t, UINT kind) { return MessageBoxW(g_ds, t.c_str(), T(9102), kind | MB_ICONQUESTION | MB_DEFBUTTON2); };
+    auto ask = [&](const std::wstring& t, UINT kind) { return MessageBoxW(g_ds, t.c_str(), T(410), kind | MB_ICONQUESTION | MB_DEFBUTTON2); };
     dict_sync::Result r = go();
     if ((r.code == Code::FileMissing && !choosing) || r.code == Code::FileBroken) {
         const bool missing = r.code == Code::FileMissing;
-        if (ask(ds_error(r.code) + L"\n\n" + T(missing ? 9123 : 9124), MB_YESNO) != IDYES) return;
+        if (ask(ds_error(r.code) + L"\n\n" + T(missing ? 430 : 431), MB_YESNO) != IDYES) return;
         (missing ? op.create : op.repair) = true;
         r = go();
     }
-    if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(9102), MB_ICONWARNING);
+    if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(410), MB_ICONWARNING);
     if (r.code == Code::Ok && r.held > 0) {
-        const int a = ask(std::to_wstring(r.held) + T(9125), MB_YESNOCANCEL);
+        const int a = ask(std::to_wstring(r.held) + T(432), MB_YESNOCANCEL);
         if (a == IDYES || a == IDNO) {
             op.deletes = a == IDYES ? dict_sync::Options::Deletes::Send : dict_sync::Options::Deletes::Restore;
             const dict_sync::Result r2 = go();
             r.code = r2.code; r.held = r2.held; r.sent += r2.sent;
             r.added += r2.added; r.changed += r2.changed; r.removed += r2.removed;
-            if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(9102), MB_ICONWARNING);
+            if (r.code != Code::Ok) MessageBoxW(g_ds, ds_error(r.code).c_str(), T(410), MB_ICONWARNING);
         }
     }
     if (choosing && r.code == Code::Ok) {   // 使えるファイルだと分かったので、これからはこのファイルで同期する
-        if (!dict_sync::save_config(g_dir, c)) { MessageBoxW(g_ds, T(12), T(9102), MB_ICONWARNING); return; }
+        if (!dict_sync::save_config(g_dir, c)) { MessageBoxW(g_ds, T(12), T(410), MB_ICONWARNING); return; }
         g_ds_conf = c;
         dict_sync::save_status(g_dir, r);
         ds_show();
     }
     dm_refresh();
     if (r.code == Code::Ok && r.held == 0) {
-        std::wstring m = T(9126);
-        m += L"\n\n" + std::wstring(T(9127)) + std::to_wstring(r.added) + T(9128) + std::to_wstring(r.changed) + T(9129) + std::to_wstring(r.removed) +
-             L"\n" + T(9130) + std::to_wstring(r.sent);
-        MessageBoxW(g_ds, m.c_str(), T(9102), MB_ICONINFORMATION);
+        std::wstring m = T(433);
+        m += L"\n\n" + std::wstring(T(434)) + std::to_wstring(r.added) + T(435) + std::to_wstring(r.changed) + T(436) + std::to_wstring(r.removed) +
+             L"\n" + T(437) + std::to_wstring(r.sent);
+        MessageBoxW(g_ds, m.c_str(), T(410), MB_ICONINFORMATION);
     }
 }
 
@@ -1514,7 +1514,7 @@ void ds_choose() {
     of.lpstrFile = path;
     of.nMaxFile = 1024;
     of.lpstrDefExt = L"json";
-    of.lpstrTitle = T(9107);
+    of.lpstrTitle = T(415);
     // 「保存」の窓で、今あるファイルを選ぶことも、新しい名前を入れることもできる。中身はマージするだけなので、上書きの確かめは出さない
     of.Flags = OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
     if (!GetSaveFileNameW(&of)) return;
@@ -1533,14 +1533,14 @@ LRESULT CALLBACK ds_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         else if (id == DS_CHOOSE) ds_choose();
         else if (id == DS_AUTO) {
             g_ds_conf.auto_words = SendDlgItemMessageW(h, DS_AUTO, BM_GETCHECK, 0, 0) == BST_CHECKED;
-            if (!dict_sync::save_config(g_dir, g_ds_conf)) MessageBoxW(h, T(12), T(9102), MB_ICONWARNING);
+            if (!dict_sync::save_config(g_dir, g_ds_conf)) MessageBoxW(h, T(12), T(410), MB_ICONWARNING);
         }
         else if (id == DS_NOW) { ds_sync(g_ds_conf, false); ds_show(); }
-        else if (id == DS_STOP && MessageBoxW(h, T(9131), T(9102), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
+        else if (id == DS_STOP && MessageBoxW(h, T(438), T(410), MB_OKCANCEL | MB_ICONQUESTION) == IDOK) {
             dict_sync::Config c = g_ds_conf;
             c.file.clear();
             if (dict_sync::save_config(g_dir, c)) g_ds_conf = c;
-            else MessageBoxW(h, T(12), T(9102), MB_ICONWARNING);
+            else MessageBoxW(h, T(12), T(410), MB_ICONWARNING);
             ds_show();
         }
         return 0;
@@ -1573,19 +1573,19 @@ void open_dict_sync(HWND owner) {
     }
     RECT r = {0, 0, S(540), S(368)};
     AdjustWindowRectExForDpi(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE, 0, g_dpi);
-    g_ds = CreateWindowExW(0, L"ShuntiImeDictSync", T(9102), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+    g_ds = CreateWindowExW(0, L"ShuntiImeDictSync", T(410), WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
                            CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr, GetModuleHandleW(nullptr), nullptr);
     if (!g_ds) return;
     HWND keep = g_wnd;
     g_wnd = g_ds;
-    make(L"STATIC", T(9103), 0, 14, 12, 512, 154, 0);
-    make(L"STATIC", T(9104), 0, 14, 177, 90, 20, 0);
+    make(L"STATIC", T(411), 0, 14, 12, 512, 154, 0);
+    make(L"STATIC", T(412), 0, 14, 177, 90, 20, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 106, 174, 328, 23, DS_FILE);
-    make(L"BUTTON", T(9105), BS_PUSHBUTTON | WS_TABSTOP, 440, 173, 86, 25, DS_CHOOSE);
-    make(L"BUTTON", T(9108), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 208, 512, 22, DS_AUTO);
+    make(L"BUTTON", T(413), BS_PUSHBUTTON | WS_TABSTOP, 440, 173, 86, 25, DS_CHOOSE);
+    make(L"BUTTON", T(416), BS_AUTOCHECKBOX | WS_TABSTOP, 14, 208, 512, 22, DS_AUTO);
     make(L"STATIC", L"", 0, 14, 240, 512, 80, DS_STATUS);
-    make(L"BUTTON", T(9109), BS_PUSHBUTTON | WS_TABSTOP, 14, 331, 120, 25, DS_NOW);
-    make(L"BUTTON", T(9110), BS_PUSHBUTTON | WS_TABSTOP, 140, 331, 120, 25, DS_STOP);
+    make(L"BUTTON", T(417), BS_PUSHBUTTON | WS_TABSTOP, 14, 331, 120, 25, DS_NOW);
+    make(L"BUTTON", T(418), BS_PUSHBUTTON | WS_TABSTOP, 140, 331, 120, 25, DS_STOP);
     make(L"BUTTON", T(71), BS_PUSHBUTTON | WS_TABSTOP, 440, 331, 86, 25, IDCANCEL);
     g_wnd = keep;
     g_ds_conf = dict_sync::load_config(g_dir);
@@ -3948,8 +3948,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     while (GetMessageW(&msg, nullptr, 0, 0)) {
         if (g_te && IsDialogMessageW(g_te, &msg)) continue;   // 見た目の編集の窓の Tab・Enter
         if (g_pl && IsDialogMessageW(g_pl, &msg)) continue;   // AI 推敲の窓の Tab・Enter
-        if (g_ds && IsDialogMessageW(g_ds, &msg)) continue;   // 辞書の同期の窓の Tab・Enter
         if (g_dm && IsDialogMessageW(g_dm, &msg)) continue;   // 辞書の管理の窓の Tab・Enter
+        if (g_ds && IsDialogMessageW(g_ds, &msg)) continue;   // 辞書の同期の窓の Tab・Enter
         if (!IsDialogMessageW(g_wnd, &msg)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);

@@ -8,6 +8,7 @@
 // マージの決まり: 同じ語 (読みと単語) は、番号の大きい方を採る。同じ番号なら、消した記録より残す方、次に品詞などの字の順。
 // どの端末も全部の語の控えを持つので、古い写しを読んだり、ほかの端末の分を上書きしたりしても、次の同期で元に戻る。
 // 時計は使わない (端末の時計がずれていても同じ結果になる)。
+// バックアップから辞書を戻したときは、無くなった語を「消した」と見なさない (戻した後に登録した語が、全部の端末から消えるため)。
 //
 // 同期ファイルの形 (UTF-8 の JSON、1 語 1 行)。sum は中身の確かめ (書きかけや壊れたファイルをマージしない):
 //   {"shunti_dict_sync":1, "note":"…", "words":[
@@ -16,9 +17,10 @@
 //   ],"sum":"16 進 16 桁"}
 //   sum = 全部の語を並び順に「r TAB w TAB p TAB g TAB k TAB n TAB x LF」とつないだ UTF-8 の FNV-1a 64 ビット (x は 0 か 1)
 //
-// ヘッダーだけにしてあるのは、ビルドのファイルの一覧を変えずに済むように (polish.h と同じ)。
+// ヘッダーだけにしてあるのは、ビルドのファイルの一覧を変えずに済むように。
 #pragma once
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
@@ -93,6 +95,7 @@ struct Options {
     fs::path state;   // dict_sync_state.json
     fs::path file;    // 同期ファイル
     fs::path backup;  // 辞書を書き換える前の控えを置くフォルダ (空なら残さない)
+    fs::path restored;   // バックアップから戻す直前に書かれるファイル。これが新しくなっていたら、辞書は戻された物 (無くてもよい)
     bool auto_words = false;   // 自動で覚えた語 (未知語パック) も同期する
     bool create = false;       // 同期ファイルが無ければ作る
     bool repair = false;       // 壊れていたら、この端末の控えから作り直す
@@ -117,10 +120,16 @@ inline std::string checksum(const Table& t) {
     return b;
 }
 
-// with_here: 控えのファイル (この端末の辞書にあるかの印も書く)
-inline std::string to_json(const Table& t, bool with_here = false, bool held = false) {
+// 控えのファイルだけが持つもの
+struct Local {
+    bool held = false;      // 確かめを待っている削除がある
+    std::string restored;   // 前回の同期までに見た、バックアップから戻した印の時刻
+};
+
+// local があれば控えのファイル (この端末の辞書にあるかの印も書く)
+inline std::string to_json(const Table& t, const Local* local = nullptr) {
     std::string o = "{\"shunti_dict_sync\":" + std::to_string(FORMAT) + ",\n";
-    if (with_here) o += held ? "\"held\":true,\n" : "";
+    if (local) o += (local->held ? "\"held\":true,\n" : "") + (local->restored.empty() ? "" : "\"restored\":" + json::quote(local->restored) + ",\n");
     else o += "\"note\":" + json::quote("shunti IME の辞書の同期ファイルです。手で書き換えないでください") + ",\n";
     o += "\"words\":[";
     o.reserve(o.size() + t.size() * 110 + 64);
@@ -136,13 +145,13 @@ inline std::string to_json(const Table& t, bool with_here = false, bool held = f
         }
         o += ",\"n\":" + std::to_string(r.n);
         if (!r.alive) o += ",\"x\":1";
-        if (with_here && r.here) o += ",\"h\":1";
+        if (local && r.here) o += ",\"h\":1";
         o += "}";
     }
     return o + "\n],\"sum\":\"" + checksum(t) + "\"}\n";
 }
 
-inline Code from_json(const std::string& s0, Table& out, bool* held = nullptr) {
+inline Code from_json(const std::string& s0, Table& out, Local* local = nullptr) {
     out.clear();
     const std::string s = s0.compare(0, 3, "\xEF\xBB\xBF") == 0 ? s0.substr(3) : s0;
     // 0 バイトは、作られたばかりのファイル (スマホのファイル選択で作ったときなど)
@@ -169,7 +178,7 @@ inline Code from_json(const std::string& s0, Table& out, bool* held = nullptr) {
         out[std::move(k)] = std::move(r);
     }
     if (v.get_str("sum") != checksum(out)) { out.clear(); return Code::FileBroken; }
-    if (held) *held = v.get("held") != nullptr;
+    if (local) { local->held = v.get("held") != nullptr; local->restored = v.get_str("restored"); }
     return Code::Ok;
 }
 
@@ -227,6 +236,28 @@ inline void backup_dict(const fs::path& dict, const fs::path& dir) {
 
 // ---------------------------------------------------------------- 同期
 
+struct Restore { std::string stamp; bool now = false, writing = false; };   // 印の時刻・前回の同期の後に戻した・戻している途中
+
+inline Restore restored_since(const Options& op, const std::string& seen) {
+    Restore r;
+    std::error_code ec;
+    if (op.restored.empty()) return r;
+    const auto mark = fs::last_write_time(op.restored, ec);
+    if (ec) { r.stamp = seen; return r; }
+    r.stamp = std::to_string(mark.time_since_epoch().count());
+    if (r.stamp == seen) return r;
+    // 印の時刻を控えていない: 同期を始めたときか、この仕組みの無い版の控え。控えより新しい印だけを見る
+    if (seen.empty()) {
+        const auto st = fs::last_write_time(op.state, ec);
+        if (ec || mark <= st) return r;
+    }
+    // 印を書いてから辞書を書くまでの間は待つ。1 分たっても辞書が古いままなら、途中で止まったと見て進める
+    const auto dict = fs::last_write_time(op.dict, ec);
+    if ((ec || dict < mark) && fs::file_time_type::clock::now() - mark < std::chrono::minutes(1)) r.writing = true;
+    r.now = true;
+    return r;
+}
+
 inline Result sync(const Options& op) {
     Result res;
     auto fail = [&](Code c) { res.code = c; return res; };
@@ -253,14 +284,18 @@ inline Result sync(const Options& op) {
         if (dict_exists && d.entries().empty() && fs::file_size(op.dict, ec) > 8) return fail(Code::DictUnreadable);   // 空の辞書は [ ] だけ
         const uint32_t ver = d.version();
         Table state;
-        bool was_held = false;
+        Local was;
         {
             std::string s;
             const Code sc = read_shared(op.state, s);
             if (sc == Code::FileUnreadable) return fail(Code::Busy);   // 控えなしで進めると、消した語が戻る
-            if (sc == Code::Ok && from_json(s, state, &was_held) != Code::Ok) { state.clear(); keep_broken(op.state); }
+            if (sc == Code::Ok && from_json(s, state, &was) != Code::Ok) { state.clear(); was = Local(); keep_broken(op.state); }
         }
         const Table before = state;
+        const Restore back = restored_since(op, was.restored);
+        if (back.writing) return fail(Code::Busy);
+        // バックアップから戻した辞書: 初めて同期する端末と同じに扱う。戻した語も、同期ファイルにある語も残す
+        if (back.now) for (auto& [k, r] : state) r.here = false;
 
         // 3. 前回から変わった所を控えに入れる
         std::map<Key, const UserDict::Entry*> local;
@@ -285,6 +320,7 @@ inline Result sync(const Options& op) {
                 set(it->second.n + 1);   // 消した後に登録し直した
             } else {
                 const Rec& r = it->second;
+                if (back.now) continue;   // 同期の側の品詞などに合わせる
                 if (r.pos == e->pos && r.group == e->group && r.pack == e->pack) continue;
                 if (!r.here && skip) continue;
                 set(r.n + 1);
@@ -298,7 +334,7 @@ inline Result sync(const Options& op) {
             if (!local.count(k)) gone.push_back(k);
         }
         std::set<Key> held;
-        const bool many = was_held || (gone.size() >= HOLD_MIN && gone.size() * 2 > here);
+        const bool many = was.held || (gone.size() >= HOLD_MIN && gone.size() * 2 > here);
         if (!dict_exists || op.deletes == Options::Deletes::Restore) {
             for (auto& k : gone) state[k].here = false;   // 下で辞書に戻る
         } else if (many && op.deletes == Options::Deletes::Hold) {
@@ -357,8 +393,9 @@ inline Result sync(const Options& op) {
         }
         res.held = now.held;
         const bool here_same = std::equal(before.begin(), before.end(), state.begin(), state.end(), [](auto& a, auto& b) { return a.second.here == b.second.here; });
-        if (!same_table(before, state) || !here_same || was_held != !held.empty())
-            if (!write_file_atomic(op.state, to_json(state, true, !held.empty()))) return fail(Code::DictWriteFailed);
+        const Local is{!held.empty(), back.stamp};
+        if (!same_table(before, state) || !here_same || was.held != is.held || was.restored != is.restored)
+            if (!write_file_atomic(op.state, to_json(state, &is))) return fail(Code::DictWriteFailed);
         if (same_table(remote, state) && !missing && !bytes.empty() && c == Code::Ok && !op.repair) return res;
         std::string again;
         const Code rc = read_shared(op.file, again);
@@ -398,6 +435,7 @@ inline Options options_for(const fs::path& dir, const Config& c) {
     o.dict = dir / "userdict.json";
     o.state = dir / "dict_sync_state.json";
     o.backup = dir / "userdict_backup";
+    o.restored = dir / "before_restore.shuntibackup";
     if (!c.file.empty()) o.file = fs::path(from_utf8(c.file));
     o.auto_words = c.auto_words;
     return o;

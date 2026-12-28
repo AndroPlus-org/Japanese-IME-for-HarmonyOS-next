@@ -171,6 +171,45 @@ int main(int argc, char** argv) {
         write_shared(c.op.dict, "[\n]\n");
         check(c.sync().held == 0, "a small dictionary can be cleared without asking");
     }
+    {   // バックアップから古い辞書に戻した: 戻した後に登録した語を、ほかの端末から消さない
+        const fs::path p = fresh(), f = p / "drive" / "sync.json";
+        Dev a(p / "a", f), b(p / "b", f);
+        a.op.restored = a.dir / "before_restore.shuntibackup";
+        auto mark = [&](std::chrono::seconds ago) { write_shared(a.op.restored, "x"); fs::last_write_time(a.op.restored, fs::file_time_type::clock::now() - ago); };
+        a.add(u"いち", u"一番"); a.add(u"に", u"二番");
+        a.sync();
+        const std::string old = slurp(a.op.dict);
+        a.add(u"さん", u"三番"); a.del(u"に", u"二番");
+        { UserDict d(a.op.dict); d.move_to_pack({{u"いち", u"一番"}}, "数"); }
+        a.sync(); b.sync();
+        auto age = [](const fs::path& x, int s) { fs::last_write_time(x, fs::file_time_type::clock::now() - std::chrono::seconds(s)); };
+        age(a.op.state, 300); age(a.op.dict, 300);
+        mark(std::chrono::seconds(10));   // 印だけ書かれて、辞書はまだ
+        check(a.sync().code == Code::Busy && a.size() == 2, "waits while a backup is being restored");
+        write_shared(a.op.dict, old);
+        Result r = a.sync();
+        check(r.code == Code::Ok && a.has(u"さん", u"三番") && a.has(u"に", u"二番") && a.find(u"いち", u"一番")->pack == "数", "restoring a backup keeps newer words and brings back old ones");
+        b.sync();
+        check(words(a) == words(b) && b.size() == 3, "nothing is lost on the others");
+        a.del(u"さん", u"三番");
+        a.sync(); b.sync();
+        check(!b.has(u"さん", u"三番"), "deletes travel again after that");
+        write_shared(a.op.dict, "[\n]\n");
+        mark(std::chrono::seconds(5));
+        age(a.op.dict, 0);
+        r = a.sync();
+        check(r.added == 2 && r.held == 0, "restoring a second time is noticed too");
+        age(a.op.dict, 300);
+        mark(std::chrono::seconds(120));
+        check(a.sync().code == Code::Ok, "a restore that never finished does not block");
+        // 同期を始める前からある印は、削除の邪魔をしない
+        Dev c(p / "c", p / "drive" / "c.json");
+        c.op.restored = c.dir / "before_restore.shuntibackup";
+        write_shared(c.op.restored, "x");
+        fs::last_write_time(c.op.restored, fs::file_time_type::clock::now() - std::chrono::hours(1));
+        c.add(u"いち", u"一番"); c.sync(); c.del(u"いち", u"一番"); c.sync();
+        check(c.size() == 0, "an old restore does not undo deletes");
+    }
     {   // 自動で覚えた語
         const fs::path p = fresh(), f = p / "drive" / "sync.json";
         Dev a(p / "a", f), b(p / "b", f), c(p / "c", f);
