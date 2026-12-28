@@ -130,8 +130,16 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "fix-kousei-genkou",
       "sha": "6896c4f50d77aa2ab585f6539dd1dea72e6818e5"
+    },
+    {
+      "number": 110,
+      "title": "Windows: Google ドライブなどに置いたファイルで、ユーザー辞書をほかのパソコンと同期する",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/110",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "claude/sleepy-lovelace-l1g9pj-upstream",
+      "sha": "8bb9d00fdcb823157e72f293599523f6e92ae5b0"
     }
   ],
   "conflicts": [],
-  "content_key": "f9548664b34266dacee4f5451a0690820bab036278343c51d7b382de94b3fc06"
+  "content_key": "e68e5ecd8f8cc52b4a51e14ce3f0c91020d97980ac0eee116a4c06390c5f47e1"
 }
