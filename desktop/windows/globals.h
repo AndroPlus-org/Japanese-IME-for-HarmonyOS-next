@@ -7,6 +7,8 @@
 
 #include "../core/converter.h"
 #include "../core/flow.h"
+#include "../core/homophones.h"
+#include "../core/meanings.h"
 #include "../core/rephrase.h"
 #include "../core/settings.h"
 #include "../core/store.h"
@@ -51,7 +53,9 @@ struct Core {
     SentenceFlow flow;       // 文の流れの予測 (flow.tsv)
     StyleLog style;          // M5: 書き方の記録 (style.json)
     Synonyms synonyms;       // 言い換えの表 (kkc_synonyms.tsv)
+    Meanings meanings;       // 候補の意味の表 (kkc_meanings.tsv)
     Proofreader proof;       // 校正の表 (kkc_proof.tsv)
+    Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     Core();
     // 変換モデルを設定の値 (light・standard・high) のものにする。今と同じなら何もしない。
     // ファイルが無ければ standard (kkc_model.bin) を使う。前のモデルはメモリから外す

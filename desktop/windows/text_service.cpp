@@ -17,9 +17,11 @@
 #include "langbar.h"
 #include "shortcut_key.h"
 #include "strings.h"
+#include "vertical_pos.h"
 #include "voice_target.h"
 
-// 試験用: 設定のフォルダに layout_trace.on があるときだけ、配列が受け取ったキーと時刻を layout_trace.txt に書く
+#ifdef SHUNTI_INPUT_LOG
+// 試験用 (デバッグ版だけ): 設定のフォルダに layout_trace.on があるときだけ、配列が受け取ったキーと時刻を layout_trace.txt に書く
 static void layout_trace(const char* op, const std::string& k, uint64_t t) {
     static int on = -1;
     if (on < 0) { std::error_code ec; on = std::filesystem::exists(shunti::win::user_dir() / L"layout_trace.on", ec) ? 1 : 0; }
@@ -29,6 +31,9 @@ static void layout_trace(const char* op, const std::string& k, uint64_t t) {
     fprintf(f, "%llu %s %s\n", (unsigned long long)t, op, k.c_str());
     fclose(f);
 }
+#else
+static void layout_trace(const char*, const std::string&, uint64_t) {}
+#endif
 
 // 配列の同時押しの判定に使う時刻 (ms)。GetTickCount64 は約 16ms 刻みで重なりを測るには粗いので、性能カウンタで
 static uint64_t layout_now_ms() {
@@ -213,6 +218,20 @@ const Preserved PRESERVED[] = {
     {{0x5a9f1b09, 0x7c3e, 0x4e0b, {0x9e, 0x8d, 0x2b, 0x6a, 0x1f, 0x4c, 0x7d, 0x11}}, VK_OEM_3, TF_MOD_ALT},
 };
 
+// 起動する exe に渡す引数を "" で囲む (CommandLineToArgvW が元の字に戻す形)
+std::wstring quote_arg(const std::wstring& s) {
+    std::wstring o = L"\"";
+    size_t bs = 0;
+    for (wchar_t c : s) {
+        if (c == L'\\') { bs++; continue; }
+        o.append(c == L'"' ? bs * 2 + 1 : bs, L'\\');
+        bs = 0;
+        o += c;
+    }
+    o.append(bs * 2, L'\\');
+    return o + L"\"";
+}
+
 // ショートカットキーの「入力中だけ効く」機能 -> 押したときと同じ KeyEvent (composer に渡す)。知らない id は false
 bool shortcut_compose_event(const std::string& id, KeyEvent& ev) {
     ev = KeyEvent();
@@ -228,6 +247,7 @@ bool shortcut_compose_event(const std::string& id, KeyEvent& ev) {
         {"han_alpha", Key::F10, false, false},
         {"seg_shrink", Key::Left, true, false},
         {"seg_grow", Key::Right, true, false},
+        {"seg_commit", Key::CommitSeg, false, false},
         {"seg_prev", Key::Left, false, false},
         {"seg_next", Key::Right, false, false},
         {"cand_delete", Key::Delete, false, true},
@@ -335,7 +355,8 @@ STDMETHODIMP TextService::ActivateEx(ITfThreadMgr* tm, TfClientId cid, DWORD) {
     // クリップボードの履歴の記録と書き換え (常駐していなければ 1 回だけ起動)。書き換えは clip_rules.json の enabled (無ければオン)
     std::string cr;
     const bool rewrite = !read_file(user_dir() / L"clip_rules.json", cr) || cr.find("\"enabled\": false") == std::string::npos;
-    if (st.clip_history || rewrite) start_clip_listener();
+    clip_wanted_ = st.clip_history || rewrite;
+    if (clip_wanted_) start_clip_listener();
     return S_OK;
 }
 
@@ -671,6 +692,7 @@ void TextService::apply_settings() {
         composer_->options.cand_tree = s.cand_tree;
         composer_->options.rephrase = s.rephrase;
         composer_->options.proofread = s.proofread;
+        composer_->options.show_meaning = s.show_meaning;
         composer_->options.space_literal = s.space_literal;
         composer_->options.punct_commit = s.punct_commit;
         composer_->options.learn_log = s.learn_log;
@@ -929,8 +951,8 @@ bool TextService::resolve_shortcut(const std::string& func, bool open, bool comp
     KeyEvent cev;
     if (shortcut_compose_event(func, cev)) {   // 入力中だけ効く機能: KeyEvent にして composer に渡す
         if (!composing || !composer_->will_handle(cev)) return false;
-        // 文節の伸び縮みは変換中だけ (入力中の Ctrl+K/L は元のキーのまま。今までと同じ)
-        if ((func == "seg_shrink" || func == "seg_grow") && !composer_->converting()) return false;
+        // 文節の伸び縮みと部分確定は変換中だけ (入力中の Ctrl+K/L は元のキーのまま。今までと同じ)
+        if ((func == "seg_shrink" || func == "seg_grow" || func == "seg_commit") && !composer_->converting()) return false;
         ev = cev;
         out = Action::Compose;
         return true;
@@ -963,6 +985,11 @@ bool TextService::resolve_shortcut(const std::string& func, bool open, bool comp
         return true;
     }
     if (func == "open_dict") { out = Action::OpenDict; return true; }
+    if (func == "register_word") {   // 打っていないとき。日本語入力がオフなら元のキーのまま (Ctrl+F7 を使うソフトがある)
+        if (composing || !open || !ctx) return false;
+        out = Action::RegisterWord;
+        return true;
+    }
     if (func == "model_toggle") { out = Action::ModelToggle; return true; }
     if (func == "clip_history") { out = Action::ClipHistory; return true; }
     if (func == "voice_input") { if (!voice_available()) return false; out = Action::VoiceInput; return true; }
@@ -1004,7 +1031,11 @@ TextService::Action TextService::classify(WPARAM vk, LPARAM lp, KeyEvent& ev, IT
         if (shunti::is_modifier_vk(shunti::normalize_shortcut_vk(k.vk))) continue;   // 修飾キー単独は食べない
         if (k.press != shunti::PressKind::Single) continue;
         Action out = Action::None;
-        if (resolve_shortcut(sc.second, open, composing, ctx, ev, out)) return out;
+        if (resolve_shortcut(sc.second, open, composing, ctx, ev, out)) {
+            // ↓ だけに部分確定を割り当てた: 候補を選び始めた後は次の候補へ (Composer が決める)
+            if (ev.key == Key::CommitSeg && vk == VK_DOWN && !ctrl && !shift && !alt) ev.shift = true;
+            return out;
+        }
     }
     if (managed_active && !shunti::is_modifier_vk(shunti::normalize_shortcut_vk(UINT(vk)))) return Action::PressManaged;
     if (!composing && (!ctx || keyboard_disabled(ctx))) return Action::None;
@@ -1403,6 +1434,19 @@ void TextService::execute_action(Action a, ITfContext* ctx, KeyEvent ev, WPARAM 
             // ショートカットキー「ユーザー辞書を開く」: 設定を --dict で起動し、辞書の欄を開く
             const std::wstring exe = (module_dir() / L"shunti_settings.exe").wstring();
             ShellExecuteW(nullptr, L"open", exe.c_str(), L"--dict", nullptr, SW_SHOWNORMAL);
+            break;
+        }
+        case Action::RegisterWord: {
+            // ショートカットキー「単語を登録」: 選んでいる文字を表記に、推し量った読みを読みに入れて、登録の窓だけを開く
+            u16 word;
+            bool secure = true;   // パスワードの欄の文字は渡さない
+            if (ctx) edit(ctx, TF_ES_SYNC | TF_ES_READ, [this, ctx, &secure](TfEditCookie ec) { secure = is_secure_field(ec, ctx); });
+            const u16 reading = secure ? u16() : reconvert_reading(ctx, false, &word);
+            for (char16_t c : word) if (c < 0x20) { word.clear(); break; }   // 何行も選んでいるときは、空の欄で開く
+            if (word.size() > 64) word.clear();
+            const std::wstring args = L"--register " + quote_arg(W(word.empty() ? u16() : reading)) + L" " + quote_arg(W(word));
+            const std::wstring exe = (module_dir() / L"shunti_settings.exe").wstring();
+            ShellExecuteW(nullptr, L"open", exe.c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
             break;
         }
         case Action::ModelToggle: {
@@ -2071,6 +2115,53 @@ PosRects resolve_position(HRESULT hr_range, const RECT& range, HRESULT hr_sel, c
     return p;
 }
 
+// 縦書きの行の幅 (字の送りの向きの長さを測るときの、字の大きさの代わり)
+LONG pos_column_width(const RECT& sel, const RECT& range, const RECT* cache) {
+    for (const RECT* r : {&sel, &range, cache})
+        if (r && r->right - r->left > 1) return r->right - r->left;
+    return 1;
+}
+
+// 縦書きのときの resolve_position。字は上から下へ進むので、選択位置から戻す・頭から進めるのは縦の向き (up_shift・cache_shift)
+PosRects resolve_vertical(HRESULT hr_range, const RECT& range, HRESULT hr_sel, const RECT& sel, HWND hwnd, LONG up_shift,
+                          const RECT* cache, HWND cache_root, LONG cache_shift) {
+    PosRects p;
+    p.hr_range = hr_range;
+    p.range = range;
+    p.hr_sel = hr_sel;
+    p.sel = sel;
+    p.used = range;
+    if (hr_range == S_OK && pos_rect_nonempty(range) && pos_in_monitor(range, hwnd)) {
+        p.ok = true;
+    } else if (hr_sel == S_OK && pos_rect_nonempty(sel)) {
+        p.used = sel;
+        p.used.top -= up_shift;
+        p.ok = p.from_sel = true;
+    } else if (cache && pos_cache_usable(hwnd, *cache, cache_root)) {
+        p.used = *cache;
+        p.used.top += cache_shift;
+        p.used.bottom += cache_shift;
+        p.ok = p.from_cache = true;
+    }
+    return p;
+}
+
+// 縦書きで、候補の窓などが避ける四角。head から下はこれから字が続く所なので画面の下の端まで、
+// 入力中の字が次の列へ折り返しているときはその列まで広げる。from = 入力中の字の頭から何字目を head にしたか
+RECT vertical_line(TfEditCookie ec, ITfContextView* view, ITfRange* range, LONG from, const PosRects& p, RECT head) {
+    ComPtr<ITfRange> rest;
+    if (view && range && p.ok && !p.from_sel && !p.from_cache && SUCCEEDED(range->Clone(&rest))) {
+        LONG moved = 0;
+        BOOL clipped = FALSE;
+        RECT rc = {};
+        rest->ShiftStart(ec, from, &moved, nullptr);
+        if (view->GetTextExt(ec, rest.Get(), &rc, &clipped) == S_OK) head = widen_to_columns(head, rc);
+    }
+    MONITORINFO mi = {sizeof mi};
+    if (GetMonitorInfoW(MonitorFromRect(&head, MONITOR_DEFAULTTONEAREST), &mi)) head.bottom = std::max(head.bottom, mi.rcWork.bottom);
+    return head;
+}
+
 // デバッグ用のビルド (SHUNTI_INPUT_LOG) だけ、位置取りの値を %APPDATA%\shunti IME\debug_input_log.jsonl に書く
 void log_position(const std::wstring& app, const char* op, const PosRects& p, const RECT& final_rc, HWND hwnd, bool hidden = false) {
     if constexpr (INPUT_LOG_ENABLED) {
@@ -2155,12 +2246,15 @@ void TextService::update_strip(TfEditCookie ec, ITfContext* ctx, const View& v) 
     }
     if (!hwnd) hwnd = GetFocus();
     const bool cache_ok = pos_cache_usable(hwnd, caret_rc_, caret_root_);
-    const LONG lh = pos_line_height(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr);
+    const LONG lh = strip_.vertical ? pos_column_width(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr)
+        : pos_line_height(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr);
     const LONG near_x = measure_text_width(v.text.c_str(), v.text.size(), lh);
-    const PosRects p = resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x,
-                                        &caret_rc_, caret_root_, 0);
+    const PosRects p = strip_.vertical
+        ? resolve_vertical(hr_range, range_rc, hr_sel, sel_rc, hwnd, near_x, &caret_rc_, caret_root_, 0)
+        : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x, &caret_rc_, caret_root_, 0);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
+    if (strip_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), 0, p, rc);
     log_position(app_name(), "strip", p, rc, hwnd);
     strip_.show(v.typed, v.typed_fixed, v.typed_mark, rc, hwnd, v.typed_heat);
 }
@@ -2169,6 +2263,8 @@ void TextService::update_candidates(TfEditCookie ec, ITfContext* ctx, const View
     if (!v.notice.empty()) notice_ctx_ = ctx;
     else notice_ctx_.Reset();
     const std::wstring notice = format_notice(v);
+    cand_.vertical = strip_.vertical = is_vertical_writing(ec, ctx, GetFocus());
+    if (cand_.vertical) cand_.avoid = {};   // 帯を出さないときに、前に出した帯の四角を避けない
     // 確定した後の文の流れの続き (お疲れ様です -> 。 -> 本日の進捗報告です。): カーソルの所に小さく。Tab かクリックで入れる
     if (!comp_) strip_.hide();
     if (!comp_ && !v.post.empty()) {
@@ -2262,23 +2358,27 @@ void TextService::update_candidates(TfEditCookie ec, ITfContext* ctx, const View
     }
     if (!hwnd) hwnd = GetFocus();
     const bool cache_ok = pos_cache_usable(hwnd, caret_rc_, caret_root_);
-    const LONG lh = pos_line_height(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr);
+    const LONG lh = cand_.vertical ? pos_column_width(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr)
+        : pos_line_height(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr);
     const size_t from = size_t(std::max(0, std::min<int>(at, int(v.text.size()))));
     const LONG left_shift = measure_text_width(v.text.c_str() + from, v.text.size() - from, lh);
     const LONG cache_shift = measure_text_width(v.text.c_str(), from, lh);
     const LONG near_x = left_shift + lh;
-    const PosRects p = resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, left_shift, near_x,
-                                        &caret_rc_, caret_root_, cache_shift);
+    const PosRects p = cand_.vertical
+        ? resolve_vertical(hr_range, range_rc, hr_sel, sel_rc, hwnd, left_shift, &caret_rc_, caret_root_, cache_shift)
+        : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, left_shift, near_x, &caret_rc_, caret_root_, cache_shift);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
+    if (cand_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), at, p, rc);
     log_position(app_name(), "cand", p, rc, hwnd);
     cand_.set_tree(v.tree, v.tree_rs, v.tree_re, v.cand_short, v.cand_scores, v.cand_fork);
     cand_.avoid = strip_.shown_rect();
+    cand_.set_meaning(v.meaning_word, v.meaning);
     cand_.show(v.cand_open ? v.cands : std::vector<u16>{}, v.cand_sel, rc, hwnd, v.sugg, v.sugg_sel, v.cand_notes, v.cand_inferred, notice);
     // 候補の窓が打ったかなの帯を隠すなら、帯を窓の外 (窓が上なら窓のさらに上、下なら窓の下) へ動かす (12/10)
     const RECT cw = cand_.shown_rect(), sw = strip_.shown_rect();
     RECT both;
-    if (cw.right > cw.left && sw.right > sw.left && IntersectRect(&both, &cw, &sw)) {
+    if (!cand_.vertical && cw.right > cw.left && sw.right > sw.left && IntersectRect(&both, &cw, &sw)) {
         const int h = sw.bottom - sw.top;
         strip_.move_y(cw.top < rc.top ? cw.top - h - 2 : cw.bottom + 2);
     }
@@ -2487,9 +2587,13 @@ void TextService::voice_update_candidates(TfEditCookie ec, ITfContext* ctx) {
     const bool cache_ok = pos_cache_usable(hwnd, caret_rc_, caret_root_);
     const LONG lh = pos_line_height(sel_rc, range_rc, cache_ok ? &caret_rc_ : nullptr);
     const LONG near_x = measure_text_width(sg.text.c_str(), sg.text.size(), lh);
-    const PosRects p = resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x, &caret_rc_, caret_root_, 0);
+    cand_.vertical = is_vertical_writing(ec, ctx, GetFocus());
+    const PosRects p = cand_.vertical
+        ? resolve_vertical(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, &caret_rc_, caret_root_, 0)
+        : resolve_position(hr_range, range_rc, hr_sel, sel_rc, hwnd, 0, near_x, &caret_rc_, caret_root_, 0);
     RECT rc = p.used;
     place_fallback(p.ok, rc, hwnd);
+    if (cand_.vertical) rc = vertical_line(ec, view.Get(), r.Get(), off, p, rc);
     log_position(app_name(), "voice", p, rc, hwnd);
     cand_.label.clear();
     cand_.set_tree({}, -1, -1);
@@ -2881,6 +2985,7 @@ bool TextService::is_secure_field(TfEditCookie ec, ITfContext* ctx) {
 }
 
 STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
+    if (clip_wanted_) start_clip_listener();   // 入れ直しなどで常駐が止まっていたら起こす (1 分に 1 回まで見る)
     PerfScope perf("set_focus");
     if (INPUT_LOG_ENABLED && composer_) composer_->log_simple("field", "");
     ComPtr<ITfContext> newctx;

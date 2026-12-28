@@ -24,6 +24,8 @@
 #include "converter.h"
 #include "unknown_words.h"
 #include "flow.h"
+#include "homophones.h"
+#include "meanings.h"
 #include "rephrase.h"
 #include "romaji.h"
 #include "store.h"
@@ -34,6 +36,7 @@ namespace shunti {
 enum class Key {
     Char, Space, Enter, Backspace, Delete, Escape, Left, Right, Up, Down, Home, End, Tab, PageUp, PageDown,
     F6, F7, F8, F9, F10, Henkan, Muhenkan, Eisu,
+    CommitSeg,   // 部分確定 (キーではなく機能。ショートカットキーから来る)
 };
 
 struct KeyEvent {
@@ -62,6 +65,7 @@ struct View {
     std::vector<u16> cand_notes;  // 候補ごとに右に薄く添える種類 (もしかして・絵文字・日付 …。空なら無し)
     std::vector<bool> cand_inferred;   // 候補ごとに、推し量った読みで覚えた表記か (小さな点で示す)
     int cand_sel = -1;            // 選んでいる候補 (-1 = まだ選んでいない。打っている間の候補)
+    u16 meaning_word, meaning;    // 選んでいる候補の意味 (見出しと意味。引けなければ空)
     u16 notice;                   // 新語追加の確認の本文 (候補の窓の下か、カーソルの近くに出す)
     uint32_t notice_id = 0;       // 知らせが新しくなったときだけ出すための番号
     u16 notice_reading;           // 確認中の新語の読み (編集の初期値)
@@ -119,6 +123,7 @@ struct ComposerOptions {
     bool secure_field = false;     // パスワードの欄 (確定した文を残さない)
     size_t ctx_max = 40;           // 左の文脈 (確定した文) をモデルに見せる字数 (詳細設定「文脈を読む字数」の左)
     bool rephrase = true;          // 言い換え: 変換中の文節の候補の最後に、自立語を類義語に替えたものを足す (2026-11-28)
+    bool show_meaning = false;     // 変換中に選んでいる候補の意味を引く (View::meaning)
     bool proofread = true;         // 校正: 打っている間の候補に、二重敬語・慣用句の誤り・重言を直した文を足す (2026-11-28)
     size_t rctx_max = 80;          // 後ろの文脈 (固定した前の方を直すときの、後で打った文) の字数
     bool infer_readings = true;    // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)
@@ -154,6 +159,8 @@ public:
     void set_style_log(StyleLog* s) { style_ = s; }
     // 言い換えと校正の表 (rephrase.h)。無ければ使わない
     void set_rephrase(const Synonyms* syn, const Proofreader* proof) { syn_ = syn; proof_ = proof; }
+    void set_homophones(const Homophones* h) { homo_ = h; }   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
+    void set_meanings(const Meanings* m) { meanings_ = m; }
     void set_app(const std::string& app) { app_ = app; }
     void set_context_provider(std::function<u16()> f) { context_ = std::move(f); }
     // 入力欄が変わったとき: これまでに確定した文 (文脈の代わり) を忘れる
@@ -164,16 +171,18 @@ public:
     bool undo_commit();
     // 選んだ英字 (日本語をローマ字で打ったもの) の読み。ローマ字として読めなければ空
     u16 romaji_reading(const u16& text) const;
-    // 再変換: 確定した文を読みに戻せるか (読みが分からなければ空)。かなだけの文はそのまま、漢字まじりはこれまで確定した記録から
+    // 再変換: 文を読みに戻せるか (読みが分からなければ空)。かなだけの文はそのまま、漢字まじりはこれまで確定した記録、
+    // 無ければユーザー辞書と変換の辞書から推し量る
     u16 reading_of(const u16& text) const;
-    // 再変換を始める (読みを入れて変換した状態にする)。始めたら true。original = 置き換えた元の文 (Esc で戻す)
-    bool start_reconvert(const u16& reading, const u16& original = u16());
+    // 再変換を始める (読みを入れて変換した状態にする)。始めたら true。original = 置き換えた元の文 (Esc で戻す)。
+    // keep_original = 漢字のある元の文なら、元の表記のまま見せて候補の先頭にする
+    bool start_reconvert(const u16& reading, const u16& original = u16(), bool keep_original = true);
     // ローマ字の表に足す (詳細設定の「ローマ字の表」)
     void add_romaji(const u16& key, const u16& kana) { romaji_.add_pair(key, kana); }
     void reset_romaji() { romaji_ = Romaji(); }   // 足した綴りを外して元の表に
     void set_romaji_extended(bool on) { romaji_.set_extended(on); }
     void clear_romaji_table() { romaji_.clear_table(); }   // 元の表を空に (gACT10。Romaji::clear_table)   // 拡張ローマ字 (AZIK など。Romaji::set_extended)
-    void clear_recent() { recent_.clear(); }      // 再変換のために覚えた (表記, 読み) を消す (プライベートにしたとき)
+    void clear_recent() { recent_.clear(); reading_memo_ = {}; }      // 再変換のために覚えた (表記, 読み) を消す (プライベートにしたとき)
     // 文の流れの予測 (無ければ使わない)。確定した文字を覚え、確定の後に続きを view().post に出す
     SentenceFlow* flow = nullptr;
     // 何も打っていないときに、こちらで扱わずアプリへ渡したキー (Backspace・Enter・矢印など)。文の流れに知らせる
@@ -266,11 +275,15 @@ private:
     std::vector<Word> split_compounds(const std::vector<Word>& words) const;
     std::vector<Seg> convert_phrases(const u16& ctx, const u16& reading, std::vector<u16>* whole);
     u16 left_context(size_t seg) const;
+    void drop_hidden(const u16& reading, Conversion& c);
+    void fix_homophones(const u16& ctx, Conversion& c);
+    void replace_hidden(size_t from);   // 消した候補が 1 位の文節を次の候補に替える
     void load_cands(size_t i);
     void load_more(size_t i);   // 最後のページに来た: 候補の続き (変換の上位をもっと + その読みの辞書の語を全部) を足す
     void resize_focus(int delta);
     bool fork_merge(size_t i);     // 候補の木の二股: 文節 i から区間の終わりまでを 1 つにまとめる
     void fork_unmerge(size_t i);   // まとめたのを元の文節に戻す
+    static void drop_cand(Seg& s, size_t at);   // 候補を 1 つ外す (候補の木の数・強さ・二股の位置も合わせる)
     bool has_latin_word(const u16& raw) const;
     void simulate_raw(u16& sim, std::vector<int32_t>& span) const;
     u16 live_key_now() const;
@@ -280,11 +293,13 @@ private:
     void transform(Key f);
     u16 alpha_source(const u16& reading) const;
     void back_to_input();
+    void show_original(const u16& reading, const u16& original);   // 再変換の始まりを元の表記にする
     bool cancel_reconvert();
-    void after_pick(Seg& s, int old);
+    void after_pick(int old);
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
     bool is_completion(const u16& reading, const u16& surface) const;
     void commit_all();
+    void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
     void commit_text(const u16& t);
     void to_idle();
     void log(LogEvent e);
@@ -337,6 +352,7 @@ private:
     // 入力ログで 23 件中 22 件が 10 秒以内)。同じ表記を打ち直したときは何もしない
     struct Retype { u16 reading, surface, left; int chars = 0; bool erased = false; std::chrono::steady_clock::time_point at; } retype_;
     std::vector<std::pair<u16, u16>> recent_;   // 最近確定した (表記, 読み)。再変換で読みに戻すため (200 件まで)
+    mutable std::pair<u16, u16> reading_memo_;  // 直前に推し量った (表記, 読み)
     u16 commit_;
     View view_;
 
@@ -367,7 +383,9 @@ private:
     std::vector<u16> sugg_typo_;          // そのうち打ち間違いの直し (“ ” で囲んで見せる)
     u16 sugg_note(const u16& x) const;   // 候補の右に添える種類 (もしかして・絵文字 …)
     const Synonyms* syn_ = nullptr;
+    const Meanings* meanings_ = nullptr;
     const Proofreader* proof_ = nullptr;
+    const Homophones* homo_ = nullptr;
     std::vector<std::pair<u16, u16>> proof_notes_;   // 校正の候補と理由 (打っている間の候補)
     std::vector<u16> sugg_set_;           // 候補に混ぜた提案 (✦ を付けて見せる・学習しない)
     std::vector<u16> date_cands_;         // 日付・時刻の候補 (学習しない。sugg_note で日付と添える)

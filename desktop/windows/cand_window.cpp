@@ -13,6 +13,7 @@
 #include "input_log.h"
 #include "strings.h"
 #include "theme_ui.h"
+#include "vertical_pos.h"
 
 namespace shunti {
 namespace win {
@@ -42,6 +43,7 @@ bool register_class() {
 CandWindow::~CandWindow() { destroy(); }
 
 void CandWindow::destroy() {
+    meaning_.destroy();
     if (hwnd_) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     if (thwnd_) DestroyWindow(thwnd_);
@@ -59,6 +61,7 @@ void CandWindow::hide() {
         ShowWindow(hwnd_, SW_HIDE);
     }
     if (thwnd_) ShowWindow(thwnd_, SW_HIDE);
+    meaning_.hide();
 }
 
 LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -77,7 +80,7 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 } else {
                     RECT rc = {};
                     GetWindowRect(h, &rc);
-                    SetWindowPos(h, HWND_TOPMOST, rc.left, rc.top, self->width_, self->height_, SWP_NOACTIVATE | SWP_NOZORDER);
+                    SetWindowPos(h, HWND_TOPMOST, rc.left, rc.top, self->phys_w(), self->phys_h(), SWP_NOACTIVATE | SWP_NOZORDER);
                     apply_theme_window(h, resolved_theme_style(self->theme, self->custom_theme, apps_dark(), self->dpi_ ? int(self->dpi_) : 96), true);
                     InvalidateRect(h, nullptr, FALSE);
                     UpdateWindow(h);
@@ -97,6 +100,10 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_ERASEBKGND:
             return 1;
         case WM_LBUTTONUP:
+            if (self && self->vertical) {   // 縦書きの窓は横書きの絵を右に 90 度回したもの: 窓の (X, Y) は絵の (Y, 高さ - 1 - X)
+                const int X = short(LOWORD(l)), Y = short(HIWORD(l));
+                l = MAKELPARAM(WORD(short(Y)), WORD(short(self->height_ - 1 - X)));
+            }
             if (self && !self->notice_.empty()) {
                 const POINT pt = {short(LOWORD(l)), short(HIWORD(l))};
                 if (PtInRect(&self->notice_cancel_rc_, pt)) {
@@ -140,8 +147,21 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
                       int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
+    const u16 word = std::move(meaning_word_), text = std::move(meaning_text_);
+    meaning_word_.clear();
+    meaning_text_.clear();
+    show_cands(cands, sel, anchor, owner, sugg, sugg_sel, notes, inferred, notice);
+    RECT r = {};
+    const HWND shown = thwnd_ && IsWindowVisible(thwnd_) ? thwnd_ : hwnd_ && IsWindowVisible(hwnd_) ? hwnd_ : nullptr;
+    if (shown) GetWindowRect(shown, &r);
+    meaning_.show(word, text, r, anchor, owner, theme, custom_theme);
+}
+
+void CandWindow::show_cands(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
+                            int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
     notes_ = notes;
     inferred_ = inferred;
+    if (vertical) tree_.clear();   // 縦書きの欄では候補の木を出さない (一覧を縦書きで出す)
     const ULONGLONG now = GetTickCount64();
     if (notice != notice_) {
         notice_ = notice;
@@ -169,14 +189,17 @@ void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor
     if (!dpi) dpi = GetDpiForSystem();
     const ThemeStyle st = resolved_theme_style(theme, custom_theme, apps_dark(), int(dpi));
     apply_theme_window(hwnd_, st, true);
-    if (dpi != dpi_ || st.face != face_ || st.set.font_scale != font_scale_) {
+    if (dpi != dpi_ || st.face != face_ || st.set.font_scale != font_scale_ || vertical != vfont_) {
         if (font_) DeleteObject(font_);
         if (small_) DeleteObject(small_);
         dpi_ = dpi;
         face_ = st.face;
         font_scale_ = st.set.font_scale;
-        font_ = theme_font(st, 16, FW_NORMAL);
-        small_ = theme_font(st, 12, FW_NORMAL);
+        vfont_ = vertical;
+        ThemeStyle vs = st;   // 縦書き: 縦書き用の字形 (@ の付いたフォント) で横に描き、絵を回す
+        if (vertical && !vs.face.empty() && vs.face[0] != L'@') vs.face = L"@" + vs.face;
+        font_ = theme_font(vs, 16, FW_NORMAL);
+        small_ = theme_font(vs, 12, FW_NORMAL);
         for (HFONT* f : {&tfont_, &tsmall_, &talt_}) if (*f) DeleteObject(*f);
         tfont_ = theme_font(st, 14, FW_SEMIBOLD);
         tsmall_ = theme_font(st, 9, FW_NORMAL);
@@ -204,6 +227,11 @@ void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor
         if (y < anchor.top && avoid.top - height_ - gap >= wa.top) y = avoid.top - height_ - gap;
         else y = avoid.bottom + gap;
     }
+    if (vertical) {
+        const POINT p = place_beside(anchor, phys_w(), phys_h(), wa, avoid, MulDiv(4, int(dpi_), 96));
+        x = p.x;
+        y = p.y;
+    }
     if (!tree_.empty()) {   // 候補の木は背景の無い窓で
         ShowWindow(hwnd_, SW_HIDE);
         present_tree(x, y);
@@ -214,7 +242,7 @@ void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor
         const ULONGLONG now = GetTickCount64();
         if (now < notice_until_) SetTimer(hwnd_, TIMER_NOTICE, UINT(notice_until_ - now), nullptr);
     }
-    SetWindowPos(hwnd_, HWND_TOPMOST, x, y, width_, height_, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    SetWindowPos(hwnd_, HWND_TOPMOST, x, y, phys_w(), phys_h(), SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(hwnd_, nullptr, FALSE);
     // その場で描く。WM_PAINT を待つと、自分の窓のメッセージしか取り出さないゲーム (AION2 など) では
     // 描かれないまま枠と影だけが出る (issue #91。UpdateLayeredWindow で出す候補の木は出ていた)
@@ -899,6 +927,13 @@ void CandWindow::paint_notice(HDC dc) {
     shunti::win::paint_notice(dc, np, stl, font_, small_);
 }
 
+// 裏で描いた絵 (横書き) を窓に写す。縦書きの欄では右に 90 度回す: 縦書き用の字形の字が立ち、行が右から左の列になる
+void CandWindow::present(HDC wdc, HDC dc) const {
+    if (!vertical) { BitBlt(wdc, 0, 0, width_, height_, dc, 0, 0, SRCCOPY); return; }
+    const POINT pts[3] = {{height_, 0}, {height_, width_}, {0, 0}};   // 絵の左上・右上・左下の行き先
+    PlgBlt(wdc, pts, dc, 0, 0, width_, height_, nullptr, 0, 0);
+}
+
 void CandWindow::paint(HDC wdc) {
     const ThemeStyle stl = resolved_theme_style(theme, custom_theme, apps_dark(), dpi_ ? int(dpi_) : 96);
     RECT rc = {0, 0, width_, height_};
@@ -911,7 +946,7 @@ void CandWindow::paint(HDC wdc) {
 
     if (cands_.empty() && sugg_.empty()) {   // 候補が無いときは新語追加の確認だけの窓
         paint_notice(dc);
-        BitBlt(wdc, 0, 0, width_, height_, dc, 0, 0, SRCCOPY);
+        present(wdc, dc);
         SelectObject(dc, oldb);
         DeleteObject(bmp);
         DeleteDC(dc);
@@ -993,7 +1028,7 @@ void CandWindow::paint(HDC wdc) {
     height_ = full_h;
     paint_notice(dc);
 
-    BitBlt(wdc, 0, 0, width_, height_, dc, 0, 0, SRCCOPY);
+    present(wdc, dc);
     SelectObject(dc, oldb);
     DeleteObject(bmp);
     DeleteDC(dc);
@@ -1081,7 +1116,13 @@ void KeyStrip::show(const u16& typed, bool fixed, const std::vector<bool>& mark,
     const int px = MulDiv(5, int(dpi_), 96), py = MulDiv(1, int(dpi_), 96);
     w_ = sz.cx + px * 2;
     h_ = tm.tmHeight + py * 2;
-    const int x = anchor.left - px, y = anchor.top - h_ - MulDiv(1, int(dpi_), 96);
+    int x = anchor.left - px, y = anchor.top - h_ - MulDiv(1, int(dpi_), 96);
+    MONITORINFO mi = {sizeof mi};
+    if (vertical && GetMonitorInfoW(MonitorFromRect(&anchor, MONITOR_DEFAULTTONEAREST), &mi)) {
+        const POINT p = place_beside(anchor, w_, h_, mi.rcWork, RECT{}, MulDiv(4, int(dpi_), 96));
+        x = p.x;
+        y = p.y;
+    }
     apply_theme_window(hwnd_, stl, false);
     SetWindowPos(hwnd_, HWND_TOPMOST, x, y, w_, h_, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(hwnd_, nullptr, FALSE);    UpdateWindow(hwnd_);   // その場で描く (issue #91)

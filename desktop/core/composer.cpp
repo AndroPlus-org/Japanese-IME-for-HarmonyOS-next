@@ -873,10 +873,11 @@ bool Composer::fork_merge(size_t i) {
     return false;
 }
 
-// 候補を選び直した後: 別の区切りの候補に入った・出たら区間の文節をまとめる・戻す (s は前の文節なので、後ろを消したり足したりしても有効)。
+// 候補を選び直した後: 別の区切りの候補に入った・出たら区間の文節をまとめる・戻す。
 // まとめられなければ選び直さない。表記は後ろの文節の分まで含むので、そのままだと二重になる
-void Composer::after_pick(Seg& s, int old) {
-    if (s.fork_idx >= 0 && old == s.fork_idx && s.sel != s.fork_idx) fork_unmerge(focus_);
+void Composer::after_pick(int old) {
+    if (segs_[focus_].fork_idx >= 0 && old == segs_[focus_].fork_idx && segs_[focus_].sel != old) fork_unmerge(focus_);
+    Seg& s = segs_[focus_];   // 戻すと segs_ の場所が移ることがあるので、その後で取る
     if (s.fork_idx >= 0 && s.sel == s.fork_idx && old != s.fork_idx && !fork_merge(focus_)) {
         s.sel = old;
         s.surface = s.cands[size_t(old)];
@@ -922,6 +923,7 @@ void Composer::follow_after(size_t i) {
         Seg& t = segs_[k++];
         // 選び直した文節と同じ読みの文節は触らない (化学と|かがく: 前をなぞって 化学と化学 にしがち。対比の文で壊れる)
         if (a.surface == t.surface || head_reading(t) == head_reading(segs_[i])) continue;
+        if (learning_ && learning_->hidden(t.reading, a.surface)) continue;   // 消した候補には替えない
         t.surface = a.surface;
         t.tail_r = a.tail_r;
         t.tail_s = a.tail_s;
@@ -946,9 +948,18 @@ void Composer::fork_unmerge(size_t i) {
     segs_.insert(segs_.begin() + long(i + 1), rest.begin(), rest.end());
 }
 
+void Composer::drop_cand(Seg& s, size_t at) {
+    if (at < s.scores.size()) s.scores.erase(s.scores.begin() + long(at));
+    if (int(at) < s.tree_k) s.tree_k--;
+    if (int(at) == s.fork_idx) s.fork_idx = -1;
+    else if (int(at) < s.fork_idx) s.fork_idx--;
+    s.cands.erase(s.cands.begin() + long(at));
+}
+
 bool Composer::press_convert(const KeyEvent& ev) {
     Seg& s = segs_[focus_];
     auto set_sel = [&](int i) {
+        Seg& s = segs_[focus_];   // まとめた文節を戻すと segs_ の場所が移るので、そのつど取り直す
         if (!s.loaded) load_cands(focus_);
         if (s.cands.empty()) return;
         // 最後のページに入るなら、先に続きを読む (候補が途中で切れないように)
@@ -961,7 +972,7 @@ bool Composer::press_convert(const KeyEvent& ev) {
         s.surface = s.cands[size_t(s.sel)];
         s.changed = true;
         cand_open_ = true;
-        after_pick(s, old);
+        after_pick(old);
     };
     switch (ev.key) {
         case Key::Char: {
@@ -1023,6 +1034,15 @@ bool Composer::press_convert(const KeyEvent& ev) {
         case Key::Enter:
             commit_all();
             return true;
+        case Key::CommitSeg:   // 部分確定 (ATOK・MS-IME の Ctrl+↓・Ctrl+N): 選んでいる文節までを確定する
+            // shift つき = 修飾なしの ↓ に割り当てた: 候補を選び始めた後は、普通の ↓ と同じく次の候補へ
+            if (ev.shift && s.changed) {
+                pred_tab_.clear();
+                set_sel(s.sel + 1);
+                return true;
+            }
+            commit_front(focus_ + 1);
+            return true;
         case Key::Escape:
             if (cand_open_ && !options.always_cands) cand_open_ = false;
             else if (!cancel_reconvert()) back_to_input();
@@ -1046,13 +1066,13 @@ bool Composer::press_convert(const KeyEvent& ev) {
                 }
                 log({"hide", s.reading, x, left_context(focus_), s.cands, s.sel});
                 const size_t at = size_t(std::find(s.cands.begin(), s.cands.end(), x) - s.cands.begin());
-                if (at < s.scores.size()) s.scores.erase(s.scores.begin() + long(at));
-                if (int(at) < s.tree_k) s.tree_k--;
-                if (int(at) == s.fork_idx) s.fork_idx = -1;
-                else if (int(at) < s.fork_idx) s.fork_idx--;
-                s.cands.erase(std::remove(s.cands.begin(), s.cands.end(), x), s.cands.end());
+                if (int(at) == s.fork_idx) fork_unmerge(focus_);   // 別の区切りを消す: まとめた文節を先に戻す (ここから s は使えない)
+                Seg& t = segs_[focus_];
+                drop_cand(t, at);
                 cand_open_ = true;
-                set_sel(std::min(s.sel, int(s.cands.size()) - 1));
+                set_sel(std::min(t.sel, int(t.cands.size()) - 1));
+                // 詰めて別の区切りの候補に来た: 番号が変わらず after_pick がまとめないので、ここでまとめる (できなければ次の候補へ)
+                if (t.sel == t.fork_idx && !fork_merge(focus_)) set_sel(t.sel + 1);
             }
             return true;
         case Key::Left:
@@ -1343,8 +1363,9 @@ void Composer::select_candidate(int index) {
     s.sel = index;
     s.surface = s.cands[size_t(index)];
     s.changed = true;
-    after_pick(s, old);
-    log({"bseg", s.reading, s.surface, left_context(focus_), s.cands, index, {}, "mouse"});
+    after_pick(old);
+    const Seg& t = segs_[focus_];   // まとめた文節を戻すと segs_ の場所が移るので取り直す
+    log({"bseg", t.reading, t.surface, left_context(focus_), t.cands, index, {}, "mouse"});
     if (!options.always_cands) cand_open_ = false;
     rebuild_view();
 }
@@ -1484,6 +1505,8 @@ void Composer::update_live() {
     perf_mark("live_convert");
     live_paths_ = c.paths;
     apply_learned_words(c, conv_ctx());
+    fix_homophones(conv_ctx(), c);
+    drop_hidden(kana_, c);
     perf_mark("live_learned");
     live_words_ = c.words;
     heat_update(c);
@@ -1561,6 +1584,21 @@ void Composer::update_live() {
         std::vector<u16> comp;
         if (learning_) for (auto& x : learning_->completions(kana_, 2)) push_unique(comp, x);
         for (auto& x : conv_->complete(kana_, 4)) push_unique(comp, x);
+        // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
+        // 表記まで続く語だけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
+        const std::vector<Phrase> ph = group_phrases(live_words_);
+        if (ph.size() >= 2) {
+            const Phrase& p = ph.back();
+            const size_t n = p.surface.size();
+            if (p.reading.size() >= 3 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
+                std::vector<u16> tail_comp;
+                if (learning_) tail_comp = learning_->completions(p.reading, 2);
+                for (auto& x : conv_->complete(p.reading, 8)) push_unique(tail_comp, x);
+                for (auto& x : tail_comp)
+                    if (x.size() > n && x.compare(0, n, p.surface) == 0 && !(learning_ && learning_->hidden(p.reading, x)))
+                        push_unique(comp, live_top_.substr(0, live_top_.size() - n) + x);
+            }
+        }
         size_t at = std::min<size_t>(1, cands.size());
         int inserted = 0;
         for (auto& x : comp) {
@@ -1584,6 +1622,7 @@ void Composer::update_live() {
         for (auto it = user.rbegin(); it != user.rend(); ++it) {
             cands.erase(std::remove(cands.begin(), cands.end(), *it), cands.end());
             cands.insert(cands.begin(), *it);
+            if (*it == live_phrase_) live_phrase_.clear();   // 自分で登録した語なら予測として除かない
         }
     }
     if (cands.empty()) cands.push_back(kana_);
@@ -2122,13 +2161,57 @@ std::vector<Word> Composer::split_compounds(const std::vector<Word>& words) cons
     return out;
 }
 
+// 取り違えやすい同じ読みの語を表で選び直す (12/29、#109 の案)。直した文を 1 位に、元の文を 2 位に。語の区切りは字数が同じなので保つ
+void Composer::fix_homophones(const u16& ctx, Conversion& c) {
+    if (!homo_ || homo_->empty() || c.cands.empty()) return;
+    const u16 fixed = homo_->apply(ctx, c.cands[0]);
+    if (fixed == c.cands[0] || fixed.size() != c.cands[0].size()) return;
+    size_t at = 0;
+    for (auto& w : c.words) {
+        if (at + w.surface.size() > fixed.size()) break;
+        w.surface = fixed.substr(at, w.surface.size());
+        at += w.surface.size();
+    }
+    c.cands.erase(std::remove(c.cands.begin() + 1, c.cands.end(), fixed), c.cands.end());
+    c.cands.insert(c.cands.begin(), fixed);
+}
+
+// 隠した語を含む文の候補を外す。1 位の語の並びに隠した語があれば 1 位も外し、語の並びは捨てる (固めない)
+void Composer::drop_hidden(const u16& reading, Conversion& c) {
+    if (!learning_ || c.cands.empty()) return;
+    const auto list = learning_->hidden_list();
+    if (list.empty()) return;
+    // 文の候補は語の区切りが分からないので、読みに隠した読みが、表記に隠した表記が両方含まれていれば外す
+    auto in_sentence = [&](const u16& s) {
+        if (learning_->hidden(reading, s)) return true;
+        for (auto& h : list)
+            if (!h.second.empty() && s.find(h.second) != u16::npos && (h.first.empty() || reading.find(h.first) != u16::npos)) return true;
+        return false;
+    };
+    bool top_hidden = in_sentence(c.cands[0]);
+    for (auto& w : c.words) if (learning_->hidden(w.reading, w.surface)) { top_hidden = true; break; }
+    std::vector<u16> keep;
+    for (size_t i = 0; i < c.cands.size(); i++) {
+        if (i == 0 ? top_hidden : in_sentence(c.cands[i])) continue;
+        keep.push_back(c.cands[i]);
+    }
+    if (!top_hidden && keep.size() == c.cands.size()) return;
+    if (keep.empty()) keep.push_back(reading);
+    if (top_hidden) { c.words.clear(); c.paths.clear(); }
+    c.cands.swap(keep);
+}
+
 std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& reading, std::vector<u16>* whole) {
     std::vector<Seg> out;
     if (conv_) prime_keys(reading);
     Conversion c = conv_ ? conv_->convert(ctx, reading, kCandidates) : Conversion();
     last_tree_ = std::move(c.tree);
+    fix_homophones(ctx, c);
     if (whole) {
-        *whole = c.cands;
+        Conversion w;
+        w.cands = c.cands;
+        drop_hidden(reading, w);
+        *whole = std::move(w.cands);
         prefer_greetings(reading, *whole);
     }
     std::vector<Word> words = split_compounds(c.words);
@@ -2171,7 +2254,7 @@ void Composer::convert_all() {
     if (!live_cands_.empty() && live_key_ == live_key_now()) {
         std::vector<u16> live;
         for (auto& x : live_cands_)
-            if (!contains(live_pred_, x)) live.push_back(x);
+            if (!contains(live_pred_, x) && (live_phrase_.empty() || x != live_phrase_)) live.push_back(x);
         u16 joined;
         for (auto& s : rest) joined += s.surface;
         if (!live.empty() && !whole_.empty() && live[0] != whole_[0] && live[0] != joined) {
@@ -2180,6 +2263,18 @@ void Composer::convert_all() {
             tree_.clear();   // 木は AI の 1 位の形なので合わない
         }
         if (!live.empty()) whole_ = std::move(live);
+        // 文節が 1 つなら予測も候補に (スマート → スマートフォン)。1 位と近い候補の邪魔をしないよう 4 番目から (ユーザー 2026-12-24)
+        if (segs_.empty() && rest.size() == 1)
+            whole_.insert(whole_.begin() + long(std::min<size_t>(3, whole_.size())), live_pred_.begin(), live_pred_.end());
+    }
+    // まるにじゅういち は 丸|二十一 に分かれて、文全体の候補の ㉑ が出せなくなる。丸数字があるときは 1 つの文節で出す (2026-12-24)
+    if (rest.size() > 1 && std::any_of(whole_.begin(), whole_.end(), [](const u16& x) {
+            return x.size() == 1 && ((x[0] >= 0x2460 && x[0] <= 0x2473) || (x[0] >= 0x3251 && x[0] <= 0x325F) || (x[0] >= 0x32B1 && x[0] <= 0x32BF));
+        })) {
+        u16 joined;
+        for (auto& s : rest) joined += s.surface;
+        rest.assign(1, Seg{kana_, joined});
+        tree_.clear();
     }
     // 固定した前の方を、後で打った文を後ろの文脈にして変換し直す (S8 から。後ろの文脈を学んだモデルだけ)。
     // 打っている間は後ろがまだ無かったので、後ろを見れば直る語 (きしゃ → 記者/汽車) がある。選び直した文節があれば触らない
@@ -2201,16 +2296,7 @@ void Composer::convert_all() {
     size_t first_new = segs_.size();
     segs_.insert(segs_.end(), rest.begin(), rest.end());
     frozen_.clear();
-    if (learning_)
-        for (size_t i = first_new; i < segs_.size(); i++)
-            if (learning_->hidden(segs_[i].reading, segs_[i].surface)) {
-                segs_[i].surface.clear();   // load_cands が今の表記を先頭に入れないように
-                load_cands(i);
-                if (!segs_[i].cands.empty() && segs_[i].cands[0].empty()) segs_[i].cands.erase(segs_[i].cands.begin());
-                segs_[i].surface = segs_[i].cands.empty() ? segs_[i].reading : segs_[i].cands[0];
-                segs_[i].sel = 0;
-                segs_[i].loaded = false;
-            }
+    replace_hidden(first_new);
     first_cands_ = whole_;
     if (!segs_.empty() && segs_.size() > rest.size()) {   // 記録用の文全体の候補にも固定した表記をつなぐ
         u16 fs;
@@ -2224,6 +2310,27 @@ void Composer::convert_all() {
     focus_ = 0;
     cand_open_ = false;
     state_ = State::Convert;
+}
+
+// 文節 from から後ろで、1 位が消した候補になっている文節を、次の候補に替える
+void Composer::replace_hidden(size_t from) {
+    if (!learning_) return;
+    for (size_t i = from; i < segs_.size(); i++) {
+        if (!learning_->hidden(segs_[i].reading, segs_[i].surface)) continue;
+        Seg& s = segs_[i];
+        s.surface.clear();   // load_cands が今の表記を先頭に入れないように
+        load_cands(i);
+        if (!s.cands.empty() && s.cands[0].empty()) drop_cand(s, 0);
+        if (s.fork_idx == 0) {   // 別の区切りは 1 位にしない (後ろの文節をまとめていないので二重になる)
+            std::swap(s.cands[0], s.cands[1]);
+            std::swap(s.scores[0], s.scores[1]);
+            s.fork_idx = 1;
+            s.tree_k = std::max(s.tree_k, 2);   // 木の候補が別の区切りだけでも、窓に両方出す
+        }
+        s.surface = s.cands.empty() ? s.reading : s.cands[0];
+        s.sel = 0;
+        s.loaded = false;   // 表記が決まったので、開くときに提案・日付も入れて読み直す
+    }
 }
 
 void Composer::enter_single(const u16& surface, std::vector<u16> cands, int sel) {
@@ -2258,6 +2365,8 @@ u16 Composer::left_context(size_t seg) const {
 
 void Composer::load_cands(size_t i) {
     Seg& s = segs_[i];
+    // 消した候補は、学習の並べ替え (apply_order) の後で足すものからも外す
+    auto gone = [&](const u16& reading, const u16& x) { return learning_ && learning_->hidden(reading, x); };
     std::vector<u16> list;
     if (dict_) for (auto& w : dict_->lookup(s.reading)) push_unique(list, w);
     if (unknown_.enabled() && s.tail_r.empty())
@@ -2311,6 +2420,8 @@ void Composer::load_cands(size_t i) {
             }
             order_kana_extras16(s.reading, list, conv_, &fixed_extras);
         }
+        if (learning_)
+            list.erase(std::remove_if(list.begin() + 1, list.end(), [&](const u16& x) { return gone(s.reading, x); }), list.end());
         stow_sugg(s);
     }
     // 言い換え (2026-11-28): 自立語を類義語に替え、付属語はそのまま (宛先に → 送り先に)。2 ページ目の頭に (1 ページ目の候補には混ぜない。
@@ -2324,7 +2435,7 @@ void Composer::load_cands(size_t i) {
         if (!hs.empty() && !(hs.size() == 1 && is_reading_char(hs[0])))
             for (auto& w : syn_->lookup(hs, 8)) {
                 u16 x = w + s.tail_s;
-                if (contains(list, x)) continue;
+                if (contains(list, x) || gone(s.reading, x)) continue;
                 s.rephr.push_back(x);
             }
         if (!s.rephr.empty()) list.insert(list.begin() + long(std::min(list.size(), size_t(PAGE))), s.rephr.begin(), s.rephr.end());
@@ -2348,15 +2459,18 @@ void Composer::load_cands(size_t i) {
                 };
                 std::vector<std::pair<u16, float>> top{{list[0], score_of(list[0])}};
                 auto has = [&](const u16& x) { for (auto& t : top) if (t.first == x) return true; return false; };
-                if (!has(w.surface)) top.push_back({w.surface, w.s});
+                if (!has(w.surface) && !gone(s.reading, w.surface)) top.push_back({w.surface, w.s});
                 for (auto& a : w.alts)
-                    if (a.second >= 0.03f && top.size() < 5 && !has(a.first)) top.push_back(a);
+                    if (a.second >= 0.03f && top.size() < 5 && !has(a.first) && !gone(s.reading, a.first)) top.push_back(a);
                 // 二股の頭: 別の区切りの文を強さの順の位置に (強さ = 別の区切りの語のうち弱い方)
                 if (&w == &n.main.front() && !n.fork.empty()) {
                     u16 fs;
                     float sc = 1;
                     for (auto& fw : n.fork) { fs += fw.surface; sc = std::min(sc, fw.s); }
-                    if (!has(fs)) {
+                    u16 fr;   // 別の区切りの文の読み (区間の頭の文節から)
+                    for (size_t k = i; k < segs_.size(); k++) fr += segs_[k].reading;
+                    fr.resize(std::min(fr.size(), size_t(n.main.back().re - r)));
+                    if (!has(fs) && !gone(fr, fs)) {
                         size_t at = 1;
                         while (at < top.size() && top[at].second >= sc) at++;
                         top.insert(top.begin() + long(at), {fs, sc});
@@ -2372,6 +2486,28 @@ void Composer::load_cands(size_t i) {
             }
     }
     scores.resize(list.size(), -1.f);
+    if (learning_) {   // 隠した語は、文節の表記に含まれていても候補に出さない (12/27 ブログの報告: 「愛は」で 愛 が出た)
+        size_t k = 0;
+        int tree_k = s.tree_k, fork = s.fork_idx;
+        for (size_t j = 0; j < list.size(); j++) {
+            if (!list[j].empty() && learning_->hidden(s.reading, list[j])) {
+                if (int(j) < s.tree_k) tree_k--;
+                if (int(j) < s.fork_idx) fork--;
+                else if (int(j) == s.fork_idx) fork = -1;
+                continue;
+            }
+            if (k != j) {   // 自分自身への move は中身を消す (libstdc++。Linux で括弧の候補が空になった)
+                list[k] = std::move(list[j]);
+                scores[k] = scores[j];
+            }
+            k++;
+        }
+        list.resize(k);
+        scores.resize(k);
+        s.tree_k = std::max(0, tree_k);
+        s.fork_idx = fork;
+        if (list.empty()) { list.push_back(s.reading); scores.push_back(-1.f); }
+    }
     s.scores = std::move(scores);
     s.cands = std::move(list);
     s.sel = 0;
@@ -2391,7 +2527,8 @@ void Composer::load_more(size_t i) {
     }
     // その読みの辞書の語を全部 (読みがちょうどその語。打ち切らない)
     for (auto& w : conv_->complete(head, s.limit, 0)) more.push_back(w + s.tail_s);
-    for (auto& c : more) push_unique(s.cands, c);
+    for (auto& c : more)
+        if (!learning_ || !learning_->hidden(s.reading, c)) push_unique(s.cands, c);
 }
 
 void Composer::resize_focus(int delta) {
@@ -2419,6 +2556,7 @@ void Composer::resize_focus(int delta) {
         segs_.insert(segs_.end(), after.begin(), after.end());
     }
     whole_.clear();
+    replace_hidden(focus_);
 }
 
 u16 Composer::alpha_source(const u16& reading) const {
@@ -2590,6 +2728,43 @@ void Composer::commit_all() {
     to_idle();
 }
 
+void Composer::commit_front(size_t n) {
+    if (n >= segs_.size()) { commit_all(); return; }
+    const std::vector<Seg> rest(segs_.begin() + long(n), segs_.end());
+    u16 carry = ctx_, done;   // 残りの文節の左の文脈は、いま確定した文まで
+    for (size_t i = 0; i < n; i++) { carry += segs_[i].surface; done += segs_[i].reading; }
+    segs_.resize(n);
+    first_cands_.clear();     // 文全体の候補なので、一部だけの確定の記録には使えない
+    const std::string via = first_via_;
+    commit_all();
+    post_.clear();            // 入力の途中なので、文の流れの続きは出さない
+    segs_ = rest;
+    for (auto& s : segs_) kana_ += s.reading;
+    caret_ = kana_.size();
+    ctx_ = tail(carry, options.ctx_max);
+    raw_.clear();             // 打ったキーの並びは文全体の物
+    raw_valid_ = false;
+    base_.clear();
+    for (auto& s : segs_) base_.push_back({s.reading, s.surface});
+    // 候補の木は残りの分だけにする (位置は tree_off_ でずらす)。確定した所と残りにまたがる枝があれば使わない
+    const int cut = int(done.size()) - tree_off_;
+    std::vector<TreeNode> tree;
+    bool straddle = false;
+    for (auto& t : tree_) {
+        int rs = INT32_MAX, re = INT32_MIN;
+        for (auto* v : {&t.main, &t.fork})
+            for (auto& w : *v) { rs = std::min(rs, w.rs); re = std::max(re, w.re); }
+        if (re <= cut) continue;
+        straddle |= rs < cut;
+        tree.push_back(t);
+    }
+    tree_ = straddle ? std::vector<TreeNode>() : std::move(tree);
+    tree_off_ = -cut;
+    first_via_ = via;
+    focus_ = 0;
+    state_ = State::Convert;
+}
+
 void Composer::log(LogEvent e) {
     if (on_log) on_log(e);
 }
@@ -2667,19 +2842,85 @@ u16 Composer::reading_of(const u16& text) const {
     if (kana_only) return to_hiragana(text);
     for (auto it = recent_.rbegin(); it != recent_.rend(); ++it)
         if (it->first == text) return it->second;
-    return u16();
+    // 覚えが無い文 (ほかの人の文・前に入れた文・確定した文の一部): ユーザー辞書、無ければ変換の辞書から読みを推し量る。
+    // 1 回のキーで何度か聞かれる (押す前の確かめと実行) ので、同じ文の答えは取っておく
+    if (reading_memo_.first == text) return reading_memo_.second;
+    u16 r;
+    bool kanji = false;   // 英数字・記号だけの文は読みに戻さない (キーはアプリに渡す)
+    for (char16_t c : text) {
+        if (c < 0x20) return u16();   // 改行・タブを含む選択は 1 つの文として扱えない
+        kanji = kanji || is_hira(c) || (c >= 0x30A1 && c <= 0x30FE) || c == u'々' || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xD800 && c <= 0xFAFF);
+    }
+    if (kanji && dict_) {
+        dict_->refresh();
+        for (auto& e : dict_->entries())
+            if (e.word == text && e.pos != "abbrev" && e.pos != "kaomoji") { r = e.reading; break; }
+    }
+    if (kanji && r.empty() && conv_) {
+        // 辞書の道の候補 (先頭がいちばん安い道)。いちばん安い道の読みを変換して元の表記が候補に出るならそれを採る。
+        // 出ないときだけ、ほかの読みを変換して、元の表記がいちばん上に出る読みを採る (市場 → しじょう・いちば をモデルで選ぶ。12/29)。
+        // 両方の読みで元の表記が出るときは、辞書の道を信じる (入れた を はいれた と読まない)
+        const std::vector<u16> rs = conv_->readings_of(text);
+        int best = INT32_MAX;
+        for (size_t k = 0; k < rs.size(); k++) {
+            const Conversion c = conv_->convert(u16(), rs[k], 30);
+            const auto it = std::find(c.cands.begin(), c.cands.end(), text);
+            const int rank = it == c.cands.end() ? 1000 : int(it - c.cands.begin());
+            if (rank < best) { best = rank; r = rs[k]; }
+            if (k == 0 && rank < 1000) break;
+            if (rank == 0) break;
+        }
+        if (r.empty() && !rs.empty()) r = rs[0];
+    }
+    reading_memo_ = {text, r};
+    return r;
 }
 
-bool Composer::start_reconvert(const u16& reading, const u16& original) {
+bool Composer::start_reconvert(const u16& reading, const u16& original, bool keep_original) {
     if (reading.empty() || state_ != State::Idle) return false;
     unknown_abandon_run();
     start_input();
     insert(reading);
     raw_valid_ = false;   // 打ったキーの並びが無い
     convert_all();
+    if (keep_original) show_original(reading, original);
     restore_ = original;
     rebuild_view();
     return true;
+}
+
+// 再変換の始まりは、選んだ元の表記のまま見せる (ATOK・MS-IME と同じ。違う語に変わると、何を直そうとしたか分からなくなる)。
+// 次の候補から選び直す。漢字の無い文 (かな・ローマ字) は変換するために選んだものなので、変換した形を見せる
+void Composer::show_original(const u16& reading, const u16& original) {
+    if (state_ != State::Convert || segs_.empty()) return;
+    if (std::none_of(original.begin(), original.end(), [](char16_t c) { return c == u'々' || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xD800 && c <= 0xFAFF); })) return;
+    u16 shown;
+    for (auto& s : segs_) shown += s.surface;
+    if (shown != original) {
+        // 元の表記になる語の並びを文節に分ける。無ければ (辞書に無い書き方) 全体を 1 つの文節にする
+        std::vector<Seg> segs;
+        const std::vector<Word> words = conv_ ? conv_->path_pos(reading, original) : std::vector<Word>();
+        for (auto& p : group_phrases(words)) {
+            Seg s{p.reading, p.surface};
+            if (p.head_r < p.reading.size() && p.head_s < p.surface.size()) {
+                s.tail_r = p.reading.substr(p.head_r);
+                s.tail_s = p.surface.substr(p.head_s);
+            }
+            segs.push_back(std::move(s));
+        }
+        if (segs.empty()) segs.push_back(Seg{reading, original});
+        segs_ = std::move(segs);
+        if (segs_.size() != 1) whole_.clear();
+        tree_.clear();   // 木は変換の 1 位の形なので合わない
+        first_cands_.insert(first_cands_.begin(), original);
+        base_.clear();
+        for (auto& s : segs_) base_.push_back({s.reading, s.surface});
+        focus_ = 0;
+    }
+    if (options.always_cands) {   // 見た目が変わらないので、候補の窓を最初から出して変換中だと分かるようにする
+        load_cands(focus_);
+        cand_open_ = true;
+    }
 }
 
 // 再変換をやめた: 読みに置き換えた元の文に戻す (元の文は入力欄から消えているので、変換中の文字をそれで確定する)
@@ -2715,7 +2956,7 @@ bool Composer::undo_commit() {
     last_style_.clear();
     if (!recent_.empty() && recent_.back().first == surface) recent_.pop_back();
     if (flow) for (size_t i = 0; i < surface.size(); i++) flow->backspace();
-    return start_reconvert(reading, surface);
+    return start_reconvert(reading, surface, false);   // 確定の取り消しは、今までどおり変換し直す
 }
 
 u16 Composer::romaji_reading(const u16& text) const {
@@ -2986,6 +3227,13 @@ void Composer::rebuild_view() {
             for (auto& x : v.cands) v.cand_notes.push_back(contains(fs.rephr, x) ? u16(u"言い換え") : sugg_note(x));
             v.cand_inferred = unknown_.enabled() ? unknown_.inferred_flags(fs.reading, v.cands) : std::vector<bool>(v.cands.size(), false);
             v.cand_sel = segs_[focus_].sel;
+            if (options.show_meaning && meanings_ && v.cand_sel >= 0 && size_t(v.cand_sel) < v.cands.size()) {
+                const u16& x = v.cands[size_t(v.cand_sel)];
+                // 言い換えは打った読みと違う語なので、読みを見ずに引く
+                Meaning m = meanings_->find(x, contains(fs.rephr, x) ? u16() : fs.reading, fs.tail_s, fs.tail_r);
+                v.meaning_word = std::move(m.word);
+                v.meaning = std::move(m.text);
+            }
             v.cand_short = segs_[focus_].tree_k;
             v.cand_scores = segs_[focus_].scores;
             v.cand_scores.resize(v.cands.size(), -1.f);
@@ -3036,8 +3284,9 @@ void Composer::rebuild_view() {
                 // 別の区切りを選んでまとめた文節: 木はそのまま (候補の列の別の区切りの行にケーブルがつながる)
                 if (!segs_[i].own_reading.empty()) continue;
                 for (auto& n : v.tree)
-                    for (auto& w : n.main)
-                        if (w.rs == rs && w.re == re && w.surface != segs_[i].surface) {
+                    for (auto& w : n.main) {
+                        if (w.rs != rs || w.re != re) continue;
+                        if (w.surface != segs_[i].surface) {
                             // 別の表記にしたら、その表記と元の 1 位を入れ替える (強さも)
                             auto it = std::find_if(w.alts.begin(), w.alts.end(), [&](auto& a) { return a.first == segs_[i].surface; });
                             float s = it != w.alts.end() ? it->second : 0.f;
@@ -3046,6 +3295,9 @@ void Composer::rebuild_view() {
                             w.surface = segs_[i].surface;
                             w.s = s;
                         }
+                        if (learning_)   // 消した候補は木の帯にも出さない
+                            w.alts.erase(std::remove_if(w.alts.begin(), w.alts.end(), [&](auto& a) { return learning_->hidden(segs_[i].reading, a.first); }), w.alts.end());
+                    }
             }
         }
     }

@@ -9,6 +9,7 @@
 
 #include "input_log.h"
 #include "../core/datetime.h"
+#include "engine.h"
 
 namespace shunti {
 namespace win {
@@ -116,9 +117,15 @@ Core::Core()
         std::string t;
         if (read_file(dir_ / L"kkc_synonyms.tsv", t)) synonyms.load(t);
         if (read_file(dir_ / L"kkc_proof.tsv", t)) proof.load(t);
+        if (read_file(dir_ / L"kkc_homophones.tsv", t)) homophones.load(t);
+        size_t n = 0;   // 意味の表は大きいので読み込まず、置いた場所のまま引く
+        if (const void* p = map_file(dir_ / L"kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(p), n);
     }
     settings.refresh();
     use_model(settings.get().model, settings.get().dict);
+    // 同じ読みの語を前後の文字列から選び直す表 (辞書と同じフォルダ。無ければ選び直さない)。閉じない
+    size_t cs = 0;
+    if (const void* cw = map_file(dir_ / L"kkc_context.bin", cs); cw && !kkc_set_context_words(cw, cs)) UnmapViewOfFile(cw);
     // エンジンの作業用のスレッドを持つので、プロセスが終わるまで DLL を外さない
     HMODULE self;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -230,8 +237,13 @@ void open_clip_history() {
 }
 
 void start_clip_listener() {
-    static LONG tried = 0;   // プロセスに 1 回だけ
-    if (InterlockedExchange(&tried, 1)) return;
+    // 前はプロセスに 1 回だけで、入れ直しで止まった常駐が、開いているアプリからは起き直さなかった (12/29 「効かない時がある」)。
+    // 今は 1 分に 1 回まで見て、止まっていれば起こす
+    static volatile LONGLONG last = 0;
+    const LONGLONG now = LONGLONG(GetTickCount64());
+    const LONGLONG prev = last;
+    if (prev && now - prev < 60000) return;
+    if (InterlockedCompareExchange64(&last, now, prev) != prev) return;
     if (HANDLE m = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\shunti_clip")) { CloseHandle(m); return; }   // もう常駐している
     if (in_package()) return;   // ストア形式のアプリの中から起動すると、起動したプロセスの書き込みもアプリ専用の写しにリダイレクトされる
     // 管理者として動くアプリ・サンドボックス (AppContainer) の中からは起動しない (記録するのは普通の権限の 1 つだけ)

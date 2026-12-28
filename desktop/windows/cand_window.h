@@ -11,6 +11,7 @@
 #include "../core/converter.h"
 #include "../core/settings.h"
 #include "../core/text.h"
+#include "meaning_window.h"
 
 namespace shunti {
 namespace win {
@@ -20,6 +21,7 @@ public:
     ~CandWindow();
     // 重ねない四角 (打ったキーの帯。画面の座標、空なら無し)。窓が画面の下に入らず上に出す時に、帯とかぶっていた (12/10)
     RECT avoid = {};
+    bool vertical = false;   // 縦書きの欄: 字の下ではなく行の横に出す (vertical_pos.h)
     // anchor = 選んでいる文節の字の画面上の四角。owner = 入力欄の窓
     // sugg = 提案 (候補の上の 1 行。空なら出さない)
     // sugg = 提案 (いちばん下の行の左に札で並べる)。sugg_sel = 選んでいる提案 (-1 = 提案の列に入っていない)
@@ -31,6 +33,8 @@ public:
     void set_tree(const std::vector<TreeNode>& tree, int rs, int re, int short_n = 0, const std::vector<float>& scores = {}, int fork = -1) {
         tree_ = tree; tree_rs_ = rs; tree_re_ = re; short_ = short_n; scores_ = scores; fork_ = fork;
     }
+    // 選んでいる候補の意味 (候補の窓の横の小さな窓)。次の show で一度だけ使う (呼ばずに show すると出さない)
+    void set_meaning(const u16& word, const u16& text) { meaning_word_ = word; meaning_text_ = text; }
     void hide();
     void destroy();
     RECT shown_rect() const { RECT r = {}; if (hwnd_ && IsWindowVisible(hwnd_)) GetWindowRect(hwnd_, &r); return r; }
@@ -53,6 +57,8 @@ private:
     void layout_tree(HDC dc);
     void paint_tree(Gdiplus::Graphics& g, HDC dc);
     void present_tree(int x, int y);
+    void show_cands(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg, int sugg_sel,
+                    const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice);
     RECT pill_rect(HDC dc, const u16& text, float s, int cx, int top) const;   // 候補の木を背景の無い窓 (透明度つき) で出す
     int hit(int x, int y) const;
     int hit_sugg(int x, int y) const;
@@ -62,6 +68,8 @@ private:
     HWND hwnd_ = nullptr;
     HWND thwnd_ = nullptr;   // 候補の木の窓 (背景無し)
     HWND owner_ = nullptr;
+    MeaningWindow meaning_;
+    u16 meaning_word_, meaning_text_;
     HFONT font_ = nullptr, small_ = nullptr;
     UINT dpi_ = 0;
     std::vector<u16> cands_;
@@ -97,6 +105,10 @@ private:
     std::vector<TLine> tlines_;
     std::vector<TPath> tpaths_;
     std::vector<std::pair<float, float>> tdots_;   // 二股の印の位置
+    bool vfont_ = false;   // 今のフォントが縦書き用か
+    int phys_w() const { return vertical ? height_ : width_; }   // 窓の大きさ (縦書きは絵を回すので幅と高さが入れ替わる)
+    int phys_h() const { return vertical ? width_ : height_; }
+    void present(HDC wdc, HDC dc) const;
     int tree_w_ = 0, tree_h_ = 0, list_x_ = 0, lw_ = 0, lh_ = 0;   // lw_・lh_ = 候補の一覧の幅と高さ      // 帯の幅と高さ、候補の一覧の左 (選んでいる文節の下)
     HFONT tfont_ = nullptr, tsmall_ = nullptr, talt_ = nullptr;
     int row_h_ = 0, pad_ = 0, num_w_ = 0, width_ = 0, height_ = 0, footer_h_ = 0, notice_h_ = 0;
@@ -113,6 +125,7 @@ public:
     void show(const u16& typed, bool fixed, const std::vector<bool>& mark, const RECT& anchor, HWND owner,
               const std::vector<float>& heat = {});
     RECT shown_rect() const;   // 出ている四角 (出ていなければ空)
+    bool vertical = false;     // 縦書きの欄: 字の上ではなく行の横に出す
     void move_y(int y);        // 縦の位置だけ動かす (候補の窓とかぶらないように)
     void hide();
     void destroy();

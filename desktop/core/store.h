@@ -170,12 +170,15 @@ public:
     // 登録。うまく登録できなければ理由 (UTF-8)。できたら空
     // trim_surface = false なら、表記の前後の空白を残す (読みは前後を除く)
     std::string add(const u16& reading, const u16& word, const std::string& pos, const std::string& group, const std::string& pack = "", bool trim_surface = true);
+    // 登録した語 (old_reading, old_word) を、並びの場所はそのままで書き換える。できなければ理由 (UTF-8) を返し、元の語を残す
+    std::string update(const u16& old_reading, const u16& old_word, const u16& reading, const u16& word, const std::string& pos, const std::string& group, const std::string& pack,
+                       bool trim_surface = true);
     void remove(const u16& reading, const u16& word);
     // まとめて消す (読み, 表記)。消した数。保存は 1 回だけ
     int remove_many(const std::vector<std::pair<u16, u16>>& items);
-    // まとめて登録 (MS-IME の一覧の出力の形 / CSV / Mozc の TSV)。pack に入れる (空なら未収録)。(登録できた数, できなかった行の説明)
+    // まとめて登録 (MS-IME の一覧の出力の形 / CSV / Mozc の TSV / ATOK の単語ファイル)。pack に入れる (空なら未収録)。(登録できた数, できなかった行の説明)
     std::pair<int, std::vector<std::string>> import_text(const u16& text, const std::string& pack = "", bool trim_surface = true);
-    // MS-IME の品詞名から内部の品詞
+    // MS-IME・Mozc・ATOK の品詞名から内部の品詞
     static std::pair<std::string, std::string> pos_from_label(const u16& label);
     // 書き出し (MS-IME の「一覧の出力」と同じ形: 読み<TAB>語句<TAB>品詞)
     u16 export_text() const;
@@ -193,6 +196,11 @@ public:
     void rename_pack(const std::string& from, const std::string& to);
     // パックを無くす。with_words なら中の語も消し、そうでなければ未収録に戻す。対象の語の数
     int remove_pack(const std::string& name, bool with_words);
+    // 辞書の同期 (dict_sync.h) 用: ファイルを読めたか (無いときも true)
+    bool loaded() const { return loaded_; }
+    // 全部の語を入れ替えて保存する。expected (呼ぶ側が見た version()) の後に、ほかで書き換わっていれば何もせず Changed
+    enum class Replace { Ok, Changed, Failed };
+    Replace replace_all(const std::vector<Entry>& next, uint32_t expected);
     std::vector<Form> engine_forms() const;
     // 英字の語 (表記が英字・数字・間の空白だけ): (小文字・空白なしの綴り, 表記)
     // 版ごとに作り直して持っておく (打つたびに全部の語を見ないように。2026-11-18 10 万語の辞書)
@@ -203,7 +211,7 @@ public:
     uint32_t version() const { return version_; }
 
 private:
-    void save();
+    bool save();
     // 読み・表記をそろえて形を確かめる。よければ空を返して out に入れる (重なりは見ない)
     std::string make_entry(const u16& reading, const u16& word, const std::string& pos, const std::string& group, const std::string& pack, Entry& out,
                            bool trim_surface = true) const;

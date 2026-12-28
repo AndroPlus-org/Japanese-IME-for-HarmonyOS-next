@@ -17,6 +17,14 @@ inline const char* keymap_ctrl_chars(const std::string& keymap) {
     return "UIOPT";
 }
 
+// 版 5 で増えた既定 (古い設定にも 1 回だけ足す): 部分確定 (ATOK・MS-IME と同じ Ctrl+↓・Ctrl+N)・単語登録 (ATOK・MS-IME と同じ Ctrl+F7)
+inline std::vector<std::pair<std::string, std::string>> shortcuts_added_v5(const std::string& keymap) {
+    std::vector<std::pair<std::string, std::string>> out = {{"Ctrl+Down", "seg_commit"}};
+    if (keymap != "kotoeri") out.push_back({"Ctrl+N", "seg_commit"});
+    out.push_back({"Ctrl+F7", "register_word"});
+    return out;
+}
+
 // 既定のショートカットキーの一覧。ctrl は型ごとの 5 字、ctrl_space・muhenkan_off・reconvert が false の機能は
 // 入れない (古い settings.json を読み替えるときに、オフにしていた機能をそのままにするため)。
 inline std::vector<std::pair<std::string, std::string>> build_default_shortcuts(
@@ -51,6 +59,7 @@ inline std::vector<std::pair<std::string, std::string>> build_default_shortcuts(
         else if (keymap == "kotoeri") out.push_back({"Ctrl+Shift+R", "reconvert"});
         else out.push_back({"Henkan", "reconvert"});
     }
+    for (auto& p : shortcuts_added_v5(keymap)) out.push_back(p);
     return out;
 }
 
@@ -149,6 +158,7 @@ struct Settings {
     bool punct_commit = false;       // 句読点 (、。！？) を打ったら確定する (ComposerOptions::punct_commit)
     bool voice_learn = false;        // 声の入力の学習 (β、12/09。候補の選び直しから語と聞き間違いの癖を覚える)。既定はオフ
     bool mode_tip = true;            // かな・英数を切り替えた時にカーソルの下へ「あ」「A」を出す (12/10)
+    bool voice_enabled = false;      // 音声入力を使う (12/28 既定はオフ。オフならショートカットも長押しの見張りも止める。Ctrl 長押しがゲームのダッシュとぶつかった)
     bool voice_auto_commit = true;   // 音声入力終了の自動検知: 話した後 1 秒ほど黙ると録音を止めて変換する (12/09。12/26 既定をオンに)
     bool polish = false;             // 推敲: 右 Ctrl の長押しで、入力欄の文を Claude API で直して置き換える (通信する機能なので既定はオフ)
     std::string polish_model = "claude-opus-5-6";   // 推敲に使うモデル (core/polish.h の models)
@@ -158,6 +168,7 @@ struct Settings {
     bool ai_learn = false;           // AI学習: 確定した文から変換の点に上乗せする小さいモデルを育てる (Converter::set_ai_learn)。既定はオフ
     bool rephrase = true;            // 言い換え: 変換中の文節の候補に類義語を足す (2026-11-28)
     bool proofread = true;           // 校正: 二重敬語・慣用句の誤り・重言を直した文を候補に足す (2026-11-28)
+    bool show_meaning = true;        // 意味: 変換中に選んでいる候補の意味を、候補の窓の横に出す
     bool cand_tree = false;          // ツリー状の候補バー (文節の札・強さの色・別の区切り)。12/10 から既定はオン、12/26 オフに戻す (好まない人が多い)
     bool learn_unknown_words = true; // 未知語を覚える (組み立てた未知語・推し量った読み・新語追加・準候補)
     bool infer_readings = true;      // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)

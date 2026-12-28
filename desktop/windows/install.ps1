@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $Dest = Join-Path $env:ProgramFiles 'shunti IME'
 $Files = @('shunti_ime_x64.dll', 'shunti_ime_x86.dll', 'shunti_settings.exe', 'kkc_lex.bin', 'kkc_model.bin', 'LICENSE.txt')
 # 軽量・高精度の変換モデル (設定で選ぶ)。無ければ標準 (kkc_model.bin) だけで動く
-$Optional = @('install.ps1', 'uninstall.bat', 'shunti_hand.exe', 'shunti_clip.exe', 'shunti_host.exe', 'shunti_kana_fix.exe', 'shunti_voice.exe', 'voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin', 'voice_e3.bin', 'voice_xs3l0.bin', 'voice_hear_ops.tsv', 'voice_variants.tsv', 'kkc_model_light.bin', 'kkc_model_s2.bin', 'kkc_model_m5.bin','kkc_model_pure.bin','kkc_lex_clean.bin','kkc_variants_clean.tsv','kkc_variants.tsv', 'kkc_register.bin', 'kkc_synonyms.tsv', 'kkc_proof.tsv')   # kkc_variants.tsv = 表記ゆれの表・kkc_register.bin = 文の種類の判定器
+$Optional = @('install.ps1', 'uninstall.bat', 'shunti_hand.exe', 'shunti_clip.exe', 'shunti_host.exe', 'shunti_kana_fix.exe', 'shunti_voice.exe', 'voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin', 'voice_e3.bin', 'voice_xs3l0.bin', 'voice_hear_ops.tsv', 'voice_variants.tsv', 'kkc_model_light.bin', 'kkc_model_s2.bin', 'kkc_model_m5.bin','kkc_model_pure.bin','kkc_lex_clean.bin','kkc_variants_clean.tsv','kkc_variants.tsv', 'kkc_register.bin', 'kkc_synonyms.tsv', 'kkc_proof.tsv', 'kkc_homophones.tsv')   # kkc_variants.tsv = 表記ゆれの表・kkc_register.bin = 文の種類の判定器
 $Is64 = [Environment]::Is64BitOperatingSystem
 $IsArm64 = $false
 try { $IsArm64 = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -eq 'Arm64' } catch {}
@@ -24,12 +24,16 @@ $Reg32 = if ($Is64) { Join-Path $env:windir 'SysWOW64\regsvr32.exe' } else { $Re
 $Arm64Map = @{}
 if ($IsArm64) {
     $Files = @('shunti_ime_arm64.dll', 'shunti_ime_x86.dll', 'shunti_settings.exe', 'kkc_lex.bin', 'kkc_model.bin', 'LICENSE.txt')
-    $Optional = @('install.ps1', 'uninstall.bat', 'shunti_hand.exe', 'shunti_clip.exe', 'shunti_host_arm64.exe', 'shunti_kana_fix.exe', 'shunti_voice_arm64.exe', 'voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin', 'voice_e3.bin', 'voice_xs3l0.bin', 'voice_hear_ops.tsv', 'voice_variants.tsv', 'kkc_model_light.bin', 'kkc_model_s2.bin', 'kkc_model_m5.bin','kkc_model_pure.bin','kkc_lex_clean.bin','kkc_variants_clean.tsv','kkc_variants.tsv', 'kkc_register.bin', 'kkc_synonyms.tsv', 'kkc_proof.tsv')   # kkc_variants.tsv = 表記ゆれの表・kkc_register.bin = 文の種類の判定器
+    $Optional = @('install.ps1', 'uninstall.bat', 'shunti_hand.exe', 'shunti_clip.exe', 'shunti_host_arm64.exe', 'shunti_kana_fix.exe', 'shunti_voice_arm64.exe', 'voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin', 'voice_e3.bin', 'voice_xs3l0.bin', 'voice_hear_ops.tsv', 'voice_variants.tsv', 'kkc_model_light.bin', 'kkc_model_s2.bin', 'kkc_model_m5.bin','kkc_model_pure.bin','kkc_lex_clean.bin','kkc_variants_clean.tsv','kkc_variants.tsv', 'kkc_register.bin', 'kkc_synonyms.tsv', 'kkc_proof.tsv', 'kkc_homophones.tsv')   # kkc_variants.tsv = 表記ゆれの表・kkc_register.bin = 文の種類の判定器
     $Arm64Map = @{
         'shunti_host_arm64.exe' = 'shunti_host.exe'
         'shunti_voice_arm64.exe' = 'shunti_voice.exe'
     }
 }
+# 同じ読みの語を選び直す表。無ければ選び直さないだけで動く
+$Optional += 'kkc_context.bin'
+# 候補の意味の表。無ければ意味を出さないだけで動く
+$Optional += 'kkc_meanings.tsv'
 # スタートメニューの「shunti IME の設定」(全員分)
 $Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
 # 入力の方法の印 (言語 0411 = 日本語、テキストサービスの CLSID、プロファイルの GUID)
@@ -126,22 +130,33 @@ function Invoke-AdminPart {
         foreach ($f in $Copy) { Remove-Item -LiteralPath (Join-Path $Dest ((Get-DestName $f) + '.new')) -Force -ErrorAction SilentlyContinue }
         throw
     }
-    Unregister-All
-    foreach ($f in $Copy) {
-        $name = Get-DestName $f
-        $to = Join-Path $Dest $name
-        Remove-OrRetire $to
-        Rename-Item -LiteralPath "$to.new" -NewName $name -Force
-        Unblock-File -LiteralPath $to -ErrorAction SilentlyContinue
-    }
-    # 前の版の音声入力の部品 (0.8.4 で使わなくなった。音素の辞書は初回に作る)。配布物に無ければ消す
-    foreach ($f in @('voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin')) {
-        $to = Join-Path $Dest $f
-        if (($Copy -notcontains $f) -and (Test-Path -LiteralPath $to)) { Remove-OrRetire $to }
-    }
-    foreach ($pair in (Get-Pairs)) {
-        $p = Invoke-Regsvr $pair
-        if ($p.ExitCode -ne 0) { throw "登録に失敗しました ($($pair.Dll): $($p.ExitCode))" }
+    try {
+        Unregister-All
+        foreach ($f in $Copy) {
+            $name = Get-DestName $f
+            $to = Join-Path $Dest $name
+            # 使用中のアプリの IME が写しの間に shunti_host を起動し直し、辞書をつかむので、差し替える直前に止める
+            Get-Process -Name 'shunti_host' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue; [void]$_.WaitForExit(3000) }
+            Remove-OrRetire $to
+            Rename-Item -LiteralPath "$to.new" -NewName $name -Force
+            Unblock-File -LiteralPath $to -ErrorAction SilentlyContinue
+        }
+        # 前の版の音声入力の部品 (0.8.4 で使わなくなった。音素の辞書は初回に作る)。配布物に無ければ消す
+        foreach ($f in @('voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin')) {
+            $to = Join-Path $Dest $f
+            if (($Copy -notcontains $f) -and (Test-Path -LiteralPath $to)) { Remove-OrRetire $to }
+        }
+        foreach ($pair in (Get-Pairs)) {
+            $p = Invoke-Regsvr $pair
+            if ($p.ExitCode -ne 0) { throw "登録に失敗しました ($($pair.Dll): $($p.ExitCode))" }
+        }
+    } catch {
+        # 登録を外したまま終わらないように、今ある DLL を登録し直してから失敗を知らせる
+        foreach ($pair in (Get-Pairs)) {
+            $dll = Join-Path $Dest $pair.Dll
+            if (Test-Path -LiteralPath $dll) { try { [void](Invoke-Regsvr $pair) } catch {} }
+        }
+        throw
     }
     try {
         New-Item -Path $UninstallKey -Force | Out-Null

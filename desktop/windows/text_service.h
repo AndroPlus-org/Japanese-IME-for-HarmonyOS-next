@@ -75,6 +75,7 @@ public:
     static std::wstring app_name();
     bool app_open_state(bool def);
     void remember_app_open(bool open, bool keep_newer = false);
+    bool clip_wanted_ = false;   // クリップボードの履歴か書き換えを使う (常駐を起こす)
     bool no_shortcuts_ = false;   // このソフトではショートカットを使わない (app_open.tsv の印。Java のソフトは最初から)
     int saved_open_ = -1;         // app_open.tsv に書いてある (読んだ) このソフトのオン・オフ。-1 = まだ
     std::filesystem::file_time_type app_open_seen_{};   // 最後に読み書きしたときの app_open.tsv の更新時刻
@@ -90,7 +91,7 @@ public:
 
 private:
     enum class Action { None, Compose, Open, Close, Toggle, Private, Reconvert, RomajiReconvert, Undo, Layout, OpenSettings, ClearAll,
-                        SpaceFull, SpaceHalf, OpenDict, ModelToggle, ClipHistory, VoiceInput, VoiceConvert, PressManaged };
+                        SpaceFull, SpaceHalf, OpenDict, RegisterWord, ModelToggle, ClipHistory, VoiceInput, VoiceConvert, PressManaged };
     // キー配列 (大西・Dvorak・JIS かな・NICOLA・薙刀式。core/layout.h)
     shunti::Layout layout_;
     std::string layout_name_;              // 読み込んだ配列 (設定の値)
