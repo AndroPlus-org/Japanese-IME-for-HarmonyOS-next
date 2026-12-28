@@ -68,13 +68,15 @@ jobs:
       - name: 上流に PR を取り込む
         id: merge
         env:
-          OWN: ${{ github.event.pull_request.base.sha || github.sha }}
-          TRY: ${{ github.event.pull_request.head.sha }}
+          # このリポジトリの PR のときの github.sha は、マージした後の既定のブランチ (GitHub が作る仮のマージ)。
+          # 今の既定のブランチと PR を順に重ねると、PR で外した変更が、上流に出した同じ変更ごと消えてしまう
+          OWN: ${{ github.sha }}
+          AS: ${{ github.event_name == 'pull_request' && '--extra' || '--own' }}
         run: |
           rc=0
           python3 .github/scripts/merge_prs.py --prs "$RUNNER_TEMP/prs.json" --work "$RUNNER_TEMP/src" \
             --out "$RUNNER_TEMP/plan.json" --rr-cache "$RUNNER_TEMP/state/rr-cache" \
-            --own "https://github.com/$GITHUB_REPOSITORY:$OWN" ${TRY:+--extra "https://github.com/$GITHUB_REPOSITORY:$TRY"} || rc=$?
+            "$AS" "https://github.com/$GITHUB_REPOSITORY:$OWN" || rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
           [ "$rc" = 0 ] || [ "$rc" = 2 ]
       - name: 結果を windows-build-state に書く
