@@ -138,6 +138,14 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "claude/sleepy-lovelace-l1g9pj-upstream",
       "sha": "8bb9d00fdcb823157e72f293599523f6e92ae5b0"
+    },
+    {
+      "number": 111,
+      "title": "変換: 同じ読みの語を、前後の文字列から選び直す (Windows)",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/111",
+      "base": "feature/windows",
+      "branch": "rechoose-homophones",
+      "sha": "97c6f6fb7e8e799889545d269a6972f7a9305203"
     }
   ],
   "conflicts": [],
