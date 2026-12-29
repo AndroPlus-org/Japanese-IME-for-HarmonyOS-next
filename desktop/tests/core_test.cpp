@@ -2,6 +2,7 @@
 //   core_test.exe <kkc_lex.bin> <kkc_model.bin> [作業用のフォルダ]
 // 期待と違えば FAIL を出し、終了コードを 1 にする。変換の時間も出す。
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1106,6 +1107,11 @@ int main(int argc, char** argv) {
             Converter tc;
             tc.open(lex.data(), lex.size(), model.data(), model.size(), 1);
             tc.set_suggest(true);
+            for (auto& x : {std::pair<const char16_t*, const char16_t*>{u"じゅっこ", u"10個"}, {u"ろっぴき", u"6匹"}, {u"はっぴき", u"8匹"}, {u"はっぽん", u"8本"}, {u"くじ", u"くじ"}})
+                expect("counter over kana", tc.convert(u"", x.first, 10).cands[0], x.second);
+            for (auto& x : {std::array<const char16_t*, 3>{u"公園で犬を", u"はっぴき", u"8匹"}, {u"昨日は", u"はっぴき", u"8匹"}, {u"四時10個", u"ろっぴき", u"6匹"}, {u"映画を", u"ろっぽん", u"6本"},
+                            {u"きれいな", u"はっぴ", u"法被"}, {u"今日は", u"ろっこつ", u"肋骨"}})   // 前に文があっても同じ
+                expect("counter over kana: after text", tc.convert(x[0], x[1], 10).cands[0], x[2]);
             struct { const char16_t *r, *bad; } cs[] = {{u"いっぽん", u"日本"}, {u"よじ", u"5時"}, {u"はっさつ", u"必殺"}, {u"くにん", u"公認"}, {u"はっぴき", u"発揮"}, {u"よじに", u"容易に"}};
             for (auto& x : cs) {
                 const Conversion cv = tc.convert(u"", x.r, 10);
