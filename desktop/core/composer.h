@@ -304,6 +304,7 @@ private:
     void after_pick(int old);
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
     bool is_completion(const u16& reading, const u16& surface) const;
+    void learn_completion(const u16& surface);
     bool completed_ = false;   // 今の確定に予測で選んだ語が入っている (打った読みは表記の読みではない)
     void commit_all();
     void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
@@ -399,6 +400,9 @@ private:
     u16 typo_top_;
     std::vector<std::pair<int, int>> typo_spans_;   // 直した所の読みの区間 (kana_ の位置。打った綴りの帯で直したキーだけ色を変える)
     std::vector<u16> live_pred_;          // 打っている間の候補に足した予測 (読みの続く語)。Tab はここから選ぶ
+    std::vector<u16> live_next_;          // 予測を絞った打ちかけの続きのかな
+    size_t live_mid_r_ = 0, live_mid_s_ = 0;   // 文の途中の予測で、最後の語の前までの読みと表記の長さ
+    std::vector<u16> live_mid_;           // live_pred_ のうち文の途中の予測
     u16 live_phrase_;                     // 打っている間の候補の先頭に足した決まり文句
     u16 restore_;                         // 再変換で置き換えた元の文
     std::vector<u16> after_emoji_;        // 1 位の文の語に当たる絵文字・顔文字 (確定の後の続き Tab の窓に)                        // 1 位にした打ち間違いの直し (“ ” で囲んで見せる)

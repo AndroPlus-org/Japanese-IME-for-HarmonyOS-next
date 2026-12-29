@@ -314,7 +314,8 @@ void Learning::note(Entry& e, const u16& key, const u16& surface, int add) {
     if (it == e.ctx.end()) {
         if (add < 0) return;
         e.ctx.push_back({key, {}});
-        if (e.ctx.size() > MAX_CONTEXTS) e.ctx.erase(e.ctx.begin());
+        const auto next = std::find_if(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.first == NEXT_KEY; });
+        if (e.ctx.size() > MAX_CONTEXTS + (next != e.ctx.end())) e.ctx.erase(next == e.ctx.begin() ? next + 1 : e.ctx.begin());
         it = e.ctx.end() - 1;
     } else if (add > 0) {
         std::rotate(it, it + 1, e.ctx.end());
@@ -337,10 +338,24 @@ void Learning::drop_ctx(Entry& e, const u16& surface) {
     e.ctx.erase(std::remove_if(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.second.empty(); }), e.ctx.end());
 }
 
+// 予測で選んだ回数 (手で選ぶのと同じく 1 度を 2 と数える)
+int Learning::next_count(const Entry& e, const u16& surface) {
+    for (auto& x : e.ctx)
+        if (x.first == NEXT_KEY)
+            for (auto& c : x.second) if (c.first == surface) return c.second;
+    return 0;
+}
+
+// 予測で選んだだけで、変換ではまだ何も選んでいない読みか
+bool Learning::next_only(const Entry& e) {
+    return std::none_of(e.counts.begin(), e.counts.end(), [](auto& c) { return c.second != 0; }) &&
+           std::any_of(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.first == NEXT_KEY; });
+}
+
 Learning::Undo Learning::confirm(const u16& reading, const u16& surface, const u16& left, int lid) {
     refresh();
     Entry* e = find(reading);
-    if (!e) return {};
+    if (!e || next_only(*e)) return {};
     for (auto& c : e->counts) if (c.first == surface && c.second < 0) return {};   // 消した候補は選び直すまで戻さない
     return record(reading, surface, 1, left, lid);
 }
@@ -363,9 +378,22 @@ int Learning::lid_of(const u16& reading, const u16& surface) {
 Learning::Undo Learning::record(const u16& reading, const u16& surface, int add, const u16& left, int lid) {
     // かなのままの表記も数える。数えないと、かなで打ち続けても 1 回選んだ漢字に勝てない (ユーザー 2026-10-31)
     if (reading.empty() || surface.empty()) return {};
+    return count_up(reading, surface, add, left_key(left), lid);
+}
+
+Learning::Undo Learning::record_next(const u16& reading, const u16& surface) {
+    if (reading.empty() || surface.empty()) return {};
+    refresh();
+    if (Entry* e = find(reading))
+        for (auto& c : e->counts) if (c.first == surface && c.second < 0) return {};   // 消した表記は戻さない
+    return count_up(reading, surface, 2, NEXT_KEY, -1);
+}
+
+// key = 票を入れる文脈の行。NEXT_KEY なら変換の票には足さない
+Learning::Undo Learning::count_up(const u16& reading, const u16& surface, int add, const u16& key, int lid) {
     refresh();
     Undo undo{reading, surface};
-    undo.left = left_key(left);
+    undo.left = key;
     undo.add = add;
     Entry* e = find(reading);
     undo.snap = true;   // 無かった読みは空の表が控え
@@ -412,6 +440,13 @@ Learning::Undo Learning::record(const u16& reading, const u16& surface, int add,
         entries_.push_back({reading, {}});
         idx_[reading] = entries_.size() - 1;
         e = &entries_.back();
+    }
+    if (key == NEXT_KEY) {
+        if (e->counts.empty() || next_only(*e)) e->day = today();   // 変換で選んだ日は動かさない
+        note(*e, key, surface, add);
+        if (std::none_of(e->counts.begin(), e->counts.end(), [&](auto& c) { return c.first == surface; })) e->counts.push_back({surface, 0});
+        save();
+        return undo;
     }
     e->day = today();
     note(*e, undo.left, surface, add);
@@ -468,6 +503,7 @@ void Learning::restore(const std::vector<Undo>& us) {
         e->day = u.day;
         if (u.snap) { e->ctx = u.ctx; e->pos = u.pos; }                // record の前の表へ (押し出した文脈・上書きした品詞も戻る)
         else if (u.add != 0) note(*e, u.left, u.surface, -u.add);   // 負 = demote で引いた分を足し戻す
+        if (u.count == 0 && next_count(*e, u.surface) > 0) e->counts.push_back({u.surface, 0});   // 予測の票が残っているうちは項目を残す
         changed = true;
         if (e->counts.empty()) {
             entries_.erase(entries_.begin() + (e - entries_.data()));
@@ -665,13 +701,27 @@ std::vector<u16> Learning::completions(const u16& prefix, size_t max, const std:
     std::vector<std::pair<u16, int>> all;
     for (auto& e : entries_)
         if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0 && continues_with(e.reading, prefix.size(), next))
-            for (auto& c : e.counts) if (c.second >= 4) all.push_back(c);   // 手で 2 回分以上だけ (1 回きりの長い文が続きに出ないように。スマホ版と同じ)
+            for (auto& c : e.counts) {
+                const int picked = c.second < 0 ? 0 : next_count(e, c.first);
+                if (c.second >= 4 || picked >= NEXT_MIN_COUNT) all.push_back({c.first, c.second + picked});   // 手で 2 回分以上だけ (1 回きりの長い文が続きに出ないように。スマホ版と同じ)
+            }
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.second > b.second; });
     for (auto& c : all) {
         if (out.size() >= max) break;
         if (std::find(out.begin(), out.end(), c.first) == out.end()) out.push_back(c.first);
     }
     return out;
+}
+
+u16 Learning::completion_reading(const u16& prefix, const u16& surface, const std::vector<u16>& next) {
+    refresh();
+    const Entry* best = nullptr;
+    int n = -1;
+    for (auto& e : entries_)
+        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0 && continues_with(e.reading, prefix.size(), next))
+            for (auto& c : e.counts)
+                if (c.first == surface && c.second >= 0 && c.second + next_count(e, surface) > n) best = &e, n = c.second + next_count(e, surface);
+    return best ? best->reading : u16();
 }
 
 std::vector<std::pair<u16, int>> Learning::counts(const u16& reading) {
