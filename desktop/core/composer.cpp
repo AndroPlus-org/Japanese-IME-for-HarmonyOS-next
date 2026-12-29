@@ -2263,15 +2263,17 @@ void Composer::drop_hidden(const u16& reading, Conversion& c) {
     if (!learning_ || c.cands.empty()) return;
     const auto list = learning_->hidden_list();
     if (list.empty()) return;
-    // 文の候補は語の区切りが分からないので、読みに隠した読みが、表記に隠した表記が両方含まれていれば外す
+    // 読みに隠した読みが、表記に隠した表記が両方含まれている文は、語に分けて、隠した語そのものがあるときだけ外す
+    // (気 を隠しても、天気・気持ち を含む文は残す)。語に分けられなければ外す
     auto in_sentence = [&](const u16& s) {
         if (learning_->hidden(reading, s)) return true;
-        for (auto& h : list)
-            if (!h.second.empty() && s.find(h.second) != u16::npos &&
-                // 消した予測 (すまーと → スマートフォン) は、その読みでは書けない語。打ち切った すまーとふぉん の変換からは外さない
-                (h.first.empty() || (reading.find(h.first) != u16::npos && writable(h.first, h.second))))
-                return true;
-        return false;
+        if (std::none_of(list.begin(), list.end(), [&](const std::pair<u16, u16>& h) {
+                return !h.second.empty() && s.find(h.second) != u16::npos &&
+                       // 消した予測 (すまーと → スマートフォン) は、その読みでは書けない語。打ち切った すまーとふぉん の変換からは外さない
+                       (h.first.empty() || (reading.find(h.first) != u16::npos && writable(h.first, h.second)));
+            })) return false;
+        const std::vector<Word> ws = conv_ ? conv_->path_pos(reading, s) : std::vector<Word>();
+        return ws.empty() || std::any_of(ws.begin(), ws.end(), [&](const Word& w) { return learning_->hidden(w.reading, w.surface); });
     };
     bool top_hidden = in_sentence(c.cands[0]);
     for (auto& w : c.words) if (learning_->hidden(w.reading, w.surface)) { top_hidden = true; break; }

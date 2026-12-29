@@ -1293,6 +1293,23 @@ int main(int argc, char** argv) {
         keys(c, "{esc}{esc}{esc}");
         c.take_commit();
         learning.unhide(u"あい", u"愛");
+        // 1 字の語を隠しても、その字を含む別の語の文は残す (気 を隠して 天気 まで消えていた)
+        learning.hide_manual(u"き", u"気");
+        learning.hide_manual(u"か", u"化");
+        keys(c, "tennkigaii");
+        expect("hidden: other word kept in live", c.view().cands.empty() ? u16() : c.view().cands[0], u"天気がいい");
+        keys(c, "{esc}{esc}{esc}");
+        keys(c, "bunnkatokagaku");
+        if (std::find(c.view().cands.begin(), c.view().cands.end(), u"文化と化学") != c.view().cands.end()) printf("ok   hidden: other word kept in list\n");
+        else { printf("FAIL hidden: other word kept in list\n"); failures++; }
+        keys(c, "{esc}{esc}{esc}");
+        keys(c, "kigasuru");
+        if (std::none_of(c.view().cands.begin(), c.view().cands.end(), [](const u16& x) { return x.find(u"気が") != u16::npos; })) printf("ok   hidden: the word itself stays hidden\n");
+        else { printf("FAIL hidden: the word itself is back\n"); failures++; }
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+        learning.unhide(u"き", u"気");
+        learning.unhide(u"か", u"化");
     }
     // ---- 校正: 打っている間の候補に直した文と理由 (1 位は変えない) 2026-11-28
     {
