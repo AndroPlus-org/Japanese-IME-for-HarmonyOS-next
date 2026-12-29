@@ -3624,12 +3624,35 @@ ustr counter_reading(const ustr& r, size_t s, size_t e, int64_t& v) {
     return ustr();
 }
 
+// 読みの r0・表記の s0 から始まる辞書の 1 語で、数と助数詞 (s1 まで) より長いもの (六本木・三回忌・二人三脚) の字数。無ければ 0。
+// 二時間・三年生のように、どの数でも作れる語は辞書で数の品詞なので当たらない。円・月 (百円均一・四月一日) も見ない。
+// names_only = 人名・地名だけ
+size_t number_word(const Lex& L, const ustr& r, size_t r0, const ustr& top, size_t s0, size_t s1, bool names_only) {
+    if (s1 >= top.size() || top[s1 - 1] == U'円' || top[s1 - 1] == U'月') return 0;
+    size_t best = 0;
+    std::vector<uint16_t> key;
+    for (size_t e = r0; e < r.size() && e - r0 < size_t(L.max_word) && is_kana(r[e]); e++) {
+        key.push_back(uint16_t(r[e]));
+        uint32_t a, b;
+        if (!L.find(key.data(), int(key.size()), a, b)) continue;
+        for (uint32_t j = a; j < b; j++) {
+            const Ent en = L.ent(j);
+            const bool name = en.lid >= 1921 && en.lid <= 1924, word = en.lid == 1841 || en.lid == 1851 || en.lid == 1920 || en.lid == 1929;
+            if (!name && (names_only || !word)) continue;
+            const ustr sf = from16(L.s_blob + en.soff, en.slen);
+            if (sf.size() > std::max(best, s1 - s0) && top.compare(s0, sf.size(), sf) == 0) best = sf.size();
+        }
+    }
+    return best;
+}
+
 // 1 位の漢数字をアラビア数字にした候補 (二千兆円 -> 2000兆円、六月二十日 -> 6月20日)。無ければ空。
 // モデルの学習データでは半角数字の読みが数字のまま (かなでない) だったので、モデルは かなの数 -> アラビア数字 を学んでおらず、
 // 数をいつも漢数字にしていた。語の区切り (segs) の先頭で、読みが数として読めて、表記がその漢数字で始まる所だけ変える。
 // 変えるのは 100 以上で読み 3 字以上の数 (にせんにじゅうろく) か、2 以上の数のすぐ後ろに助数詞が続く所 (さんにん・ろくがつ)。
 // 1 (一度・一番・一日) と、ど・ばん・だい (二度と・二晩・二代)、助数詞の無い 2 桁 (十一) は変えない
-ustr arabicize(const ustr& r, const ustr& top, const std::vector<SegInfo>& segs) {
+// 辞書に漢数字のままの 1 語で載っている所 (六本木・三回忌・二人三脚) は変えない。words = true なら、人名・地名のほかは変える (2 位に出す)
+ustr arabicize(const Lex& L, const ustr& r, const ustr& top, const std::vector<SegInfo>& segs, bool words) {
     static const ustr NUMK = U"〇一二三四五六七八九十百千万億兆";
     // 日の特別な読み。月のすぐ後ろのときだけ (5月三日 と混ざらないように。月の無い 一日 (ついたち) はそのまま)
     static const std::pair<ustr, int> DAYS[] = {
@@ -3688,6 +3711,11 @@ ustr arabicize(const ustr& r, const ustr& top, const std::vector<SegInfo>& segs)
                 if (starts_with(r, pe, c.first) && s0 + kj.size() < top.size() &&
                     c.second.find(top[s0 + kj.size()]) != ustr::npos) { ok = true; break; }
         if (!ok) continue;
+        if (const size_t w = number_word(L, r, r0, top, s0, s0 + kj.size() + 1, words)) {
+            out += top.substr(cur, s0 + w - cur);
+            cur = s0 + w;
+            continue;
+        }
         out += top.substr(cur, s0 - cur);
         out += v >= 10000 ? unit_mixed(v, false) : digits(v, false);
         cur = s0 + kj.size();
@@ -4673,7 +4701,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         }
         if (!res.empty()) {
             // アラビア数字を 1 位、元の漢数字を 2 位、カンマつき (5,000兆円) を 3 位に
-            const ustr ar = arabicize(r, res[0], e->last_segs);
+            const ustr ar = arabicize(e->lex, r, res[0], e->last_segs, false), arw = arabicize(e->lex, r, res[0], e->last_segs, true);
             const ustr arc = with_commas_in(ar.empty() ? res[0] : ar);
             auto place = [&](const ustr& c, size_t rank) {
                 auto it = std::find(res.begin(), res.end(), c);
@@ -4681,6 +4709,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                 res.insert(res.begin() + std::min(rank, res.size()), c);
             };
             if (!ar.empty()) place(ar, 0);
+            if (!arw.empty() && arw != ar) place(arw, 1);
             // 数字を全部漢数字にした形 (十月二十七日) を 3 位までに。1 位が数字のときだけ (縦書き・手紙で使う)
             const ustr kj = kanjize(res.empty() ? ustr() : res[0]);
             if (!kj.empty() && std::find(res.begin(), res.begin() + std::min<size_t>(3, res.size()), kj) == res.begin() + std::min<size_t>(3, res.size()))

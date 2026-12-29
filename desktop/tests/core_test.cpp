@@ -1339,6 +1339,25 @@ int main(int argc, char** argv) {
         auto d = first_two("iti{sp}", u"①");
         if (b.first <= 0 || d.first == 0) { printf("FAIL circled not top\n"); failures++; } else printf("ok   circled not top\n");
     }
+    // ---- 漢数字の入った 1 語 (六本木・三回忌・二人三脚) は算用数字にしない。算用数字の形は、人名・地名のほかは 2 位に
+    {
+        struct { const char* k; const char16_t* top; const char16_t* second; } t[] = {
+            {"ropponngi", u"六本木", nullptr}, {"nihonnmatusi", u"二本松市", nullptr}, {"sannkaiki", u"三回忌", u"3回忌"},
+            {"nininnsannkyaku", u"二人三脚", u"2人三脚"}, {"zyuuninntoiro", u"十人十色", u"10人十色"}, {"sannninnsyou", u"三人称", nullptr},
+            {"sannnennsei", u"3年生", nullptr}, {"nikaisenn", u"2回戦", nullptr}, {"sannninndeiku", u"3人で行く", nullptr},
+            {"hyakuennsyoppu", u"100円ショップ", nullptr}, {"rokugatuhatuka", u"6月20日", nullptr},
+        };
+        int bad = 0;
+        for (auto& x : t) {
+            keys(c, x.k);
+            const std::vector<u16> v = c.view().cands;
+            const u16 a = v.empty() ? u16() : v[0], b = v.size() > 1 ? v[1] : u16();
+            if (a != x.top || (x.second && b != x.second)) { printf("     number word %s: %s / %s\n", x.k, u8(a).c_str(), u8(b).c_str()); bad++; }
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+        }
+        if (bad) { printf("FAIL number words %d\n", bad); failures++; } else printf("ok   number words\n");
+    }
     // ---- 隠した語: 文の途中・文節の候補にも出さない (12/27 ブログの報告「愛はあるじゃないか」)
     {
         learning.hide_manual(u"あい", u"愛");
