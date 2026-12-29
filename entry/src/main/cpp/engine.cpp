@@ -5590,7 +5590,7 @@ bool ng_predict(const ustr& sf, const std::u16string& pre) {
 }  // namespace
 
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap) {
-    return kkc_complete_next(e, prefix, np, nullptr, 0, max_extra, maxout, out, cap);
+    return kkc_complete_next(e, 0, prefix, np, nullptr, 0, max_extra, maxout, out, cap, nullptr);
 }
 
 // 読みの残り r (nr 字) が、0 区切りの next (nn 字) のどれかで始まるか
@@ -5603,10 +5603,19 @@ static bool starts_with_any(const uint16_t* r, int nr, const uint16_t* next, int
     return false;
 }
 
-KKC_API int kkc_complete_next(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra, int maxout,
-                              uint16_t* out, int cap) {
+// 左の語 (品詞の右 ID) から品詞 lid へのつながりのコスト。「を」のように、ふつうの名詞よりサ変の名詞 (開始・確認) に続く語の後ろでは、
+// サ変でない名詞を後ろに下げる (仕事を開始 の途中に 仕事を会社 を出さない。つながりのコストの差だけでは、よく使う語が残る)
+static int left_cost(const Lex& L, int left, int lid) {
+    const int c = L.conn(left, lid);
+    const bool noun = lid > 1841 && lid <= 2056;   // 1841 = サ変接続の名詞 (Mozc の ID)
+    return left > 0 && noun && c > L.conn(left, 1841) + 500 ? c + 2000 : c;
+}
+
+KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                              int maxout, uint16_t* out, int cap, int32_t* costs) {
     if (!e || np <= 0) return 0;
     const Lex& L = e->lex;
+    if (left < 0 || left >= int(L.nconn)) left = 0;
     const std::u16string pre16(reinterpret_cast<const char16_t*>(prefix), size_t(np));
     // 読みは辞書の中で並んでいるので、prefix で始まる読みの範囲の先頭を二分探索で探す
     const int lo = L.lower_bound(prefix, np);
@@ -5636,7 +5645,7 @@ KKC_API int kkc_complete_next(kkc_engine* e, const uint16_t* prefix, int np, con
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
             if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
-                found.push_back({L.ent(j).cost + L.conn(0, L.ent(j).lid), j, starts_with_any(r + np, rn - np, next, nn)});
+                found.push_back({L.ent(j).cost + left_cost(L, left, L.ent(j).lid), j, starts_with_any(r + np, rn - np, next, nn)});
     }
     const auto shown_end = std::partition(found.begin(), found.end(), [](const C& c) { return c.shown; });
     std::sort(found.begin(), shown_end, [](const C& a, const C& b) { return a.cost < b.cost; });
@@ -5671,6 +5680,7 @@ KKC_API int kkc_complete_next(kkc_engine* e, const uint16_t* prefix, int np, con
         if (!seen.insert(sf).second) continue;
         to16(sf, buf);
         buf.push_back(0);
+        if (costs) costs[n] = it->cost;
         n++;
     }
     if (int(buf.size()) > cap) return -1;

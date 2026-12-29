@@ -759,17 +759,25 @@ std::vector<u16> Converter::complete(const u16& prefix, int max, int max_extra) 
     return complete_next(prefix, {}, max, max_extra);
 }
 
-std::vector<u16> Converter::complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra) {
+std::vector<u16> Converter::complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra, int left,
+                                          std::vector<int32_t>* costs) {
     std::vector<u16> out;
     if (!e_ || prefix.empty()) return out;
     std::vector<uint16_t> buf(size_t(max) * 64 + 64);
     u16 nx;
     for (auto& x : next) (nx += x).push_back(0);
-    int n = kkc_complete_next(e_, p16(prefix), int(prefix.size()), p16(nx), int(nx.size()), max_extra, max, buf.data(), int(buf.size()));
-    for (size_t i = 0, st = 0; n > 0 && int(out.size()) < n && i < buf.size(); i++) {
-        if (buf[i] == 0) { out.emplace_back(reinterpret_cast<const char16_t*>(buf.data() + st), i - st); st = i + 1; }
+    std::vector<int32_t> cost(size_t(max), 0);
+    int n = kkc_complete_next(e_, left, p16(prefix), int(prefix.size()), p16(nx), int(nx.size()), max_extra, max, buf.data(), int(buf.size()), cost.data());
+    for (size_t i = 0, st = 0, k = 0; int(k) < n && i < buf.size(); i++) {
+        if (buf[i]) continue;
+        const u16 x(reinterpret_cast<const char16_t*>(buf.data() + st), i - st);
+        st = i + 1;
+        if (allow_slurs || !is_slur(x)) {
+            out.push_back(x);
+            if (costs) costs->push_back(cost[k]);
+        }
+        k++;
     }
-    if (!allow_slurs) out.erase(std::remove_if(out.begin(), out.end(), is_slur), out.end());
     return out;
 }
 
