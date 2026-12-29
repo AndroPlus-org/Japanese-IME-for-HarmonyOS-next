@@ -303,6 +303,9 @@ private:
     void log(LogEvent e);
     void update_live();
     std::vector<u16> greeting_preds(const std::vector<u16>& next) const;   // 決まり文句のうち、1 位の後ろに出すもの
+    Conversion live_conversion();
+    std::vector<u16> order_live(std::vector<u16> cands);
+    void list_n();
     void list_live();   // 変換の結果 (live_base_) に予測・決まり文句・提案などを足して live_cands_ を作る
     bool live_commit(const Conversion& c);
     bool writable(const u16& reading, const u16& surface) const;
@@ -376,6 +379,11 @@ private:
     std::vector<u16> live_base_;         // 予測などを足す前の候補。打ちかけの子音だけが増えたときは、ここから予測だけ作り直す
     u16 live_raw_;                       // live_base_ を作ったときに打っていたキー (英字の語の候補に使う。使えないときは空)
     u16 live_pend_;                      // live_cands_ の予測を絞った打ちかけのローマ字
+    size_t live_from_ = 0;               // 直前の変換で、前の結果を使い回した読みの字数と、その表記 (live_conversion)
+    u16 live_pre_;
+    double live_cost_ = 0;               // 直前の変換の 1 位のコスト (前の方を固定した後は無い = 無限大)
+    std::vector<u16> n_cands_;           // live_cands_ のうち、打ちかけの n を「ん」と読んだもの
+    u16 n_top_, n_read_;                 // それを 1 位にしたときの表記・n の前までの読み
     std::vector<u16> live_quasi_;
     std::vector<std::vector<TreeWord>> live_paths_;   // 打っている間の変換の経路 (kana_ の全体を変換したときだけ)
     std::vector<u16> live_sugg_;          // 提案 (Conversion::sugg。打っている間の変換のもの)
