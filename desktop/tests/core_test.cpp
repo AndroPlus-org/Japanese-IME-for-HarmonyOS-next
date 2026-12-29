@@ -2143,7 +2143,7 @@ int main(int argc, char** argv) {
     expect("digits", c.take_commit(), u"03-1234");
     c.options.digits_fullwidth = true;   // 数字を全角で入れる設定でも、数の続きの記号は句読点・長音・中黒にしない
     for (auto& [k, want] : {std::pair{"1,000", u"１，０００"}, std::pair{"3.14", u"３．１４"}, std::pair{"12:30", u"１２：３０"},
-                            std::pair{"9/27", u"９／２７"}, std::pair{"03-1234-5678", u"０３－１２３４－５６７８"}, std::pair{"1,ni.", u"１，に。"}}) {
+                            std::pair{"9/27", u"９／２７"}, std::pair{"03-1234-5678", u"０３－１２３４－５６７８"}, std::pair{"1,ni.", u"１、に。"}, std::pair{"100.", u"１００。"}, std::pair{"3.1{bs}{bs}5", u"３５"}}) {
         keys(c, std::string(k) + "{enter}");
         expect("full digits mark", c.take_commit(), want);
     }
@@ -2935,6 +2935,40 @@ int main(int argc, char** argv) {
     printf("     tab sel %d: %s\n", c.view().cand_sel, c.view().cand_sel >= 0 && c.view().cand_sel < int(c.view().cands.size()) ? u8(c.view().cands[size_t(c.view().cand_sel)]).c_str() : "-");
     keys(c, "{esc}{esc}");
 
+    // ---- 短縮よみで登録した語も Tab で選べる (予測があると飛ばしていた)
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_abbrev.json", ec);
+        fs::remove(work / "userdict_abbrev.json", ec);
+        Learning al(work / "learned_abbrev.json");
+        UserDict ad(work / "userdict_abbrev.json");
+        ad.add(u"かいし", u"株式会社テスト", "abbrev", "");
+        ad.add(u"＠ほ", u"@home", "abbrev", "");
+        ad.add(u"ぬぬぬ", u"縫い物", "abbrev", "");
+        Composer p(&conv, &al, &ad);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "kaisi");
+        check("abbrev tab: not the live top", p.view().text != u"株式会社テスト");
+        keys(p, "{tab}");
+        expect("abbrev tab: first", p.view().text, u"株式会社テスト");
+        keys(p, "{tab}");
+        check("abbrev tab: then a prediction", p.view().text != u"株式会社テスト" && p.view().cand_sel > 0);
+        keys(p, "{S-tab}{enter}");
+        expect("abbrev tab: commit", p.take_commit(), u"株式会社テスト");
+        keys(p, "@ho{tab}");
+        expect("abbrev tab: symbol", p.view().text, u"@home");
+        keys(p, "{esc}{esc}{esc}");
+        // 予測が無ければ、これまでどおり Tab で普通の候補へ進む
+        keys(p, "nununu{tab}");
+        expect("abbrev tab: no predictions", p.view().text, u"縫い物");
+        keys(p, "{tab}");
+        check("abbrev tab: moves on without predictions", p.view().cand_sel == 1);
+        keys(p, "{esc}{esc}{esc}");
+    }
+
     // ---- スペースで変換した後も、文節が 1 つなら予測を候補に足す (1 位は変えない・打った読みでは覚えない)
     {
         std::error_code ec;
@@ -3477,6 +3511,65 @@ int main(int argc, char** argv) {
         if (s.composing()) printf("ok   punct commit off: still composing\n");
         else { printf("FAIL punct commit off: committed\n"); failures++; }
         keys(s, "{esc}{esc}");
+    }
+
+    // ---- 数字の後の . , は句読点の設定どおり。数字が続いたときだけ半角 (3.14・1,000)
+    {
+        Composer s(&conv, &learning, &dict);
+        s.options.live_commit = false;
+        s.options.private_mode = true;
+        s.options.live_display = false;   // 読みのまま確定して、打った字だけを見る
+        u16 left = u"価格は";   // 左の文 (文の途中)
+        s.set_context_provider([&] { return left; });
+        auto typed = [&](const char* name, const char* seq, const char16_t* want) {
+            keys(s, std::string(seq) + "{enter}");
+            expect(name, s.take_commit(), want);
+        };
+        typed("digit period end", "100.", u"100。");
+        typed("digit comma end", "100,", u"100、");
+        typed("digit decimal", "3.14", u"3.14");
+        typed("digit decimal then period", "3.14.", u"3.14。");
+        typed("digit thousands", "1,000,000.", u"1,000,000。");
+        typed("digit period kana", "100.a", u"100。あ");
+        typed("digit decimal backspace", "3.1{bs}a", u"3。あ");
+        typed("digit decimal retype", "3.1{bs}4", u"3.4");
+        typed("digit other symbols", "12:30", u"12:30");
+        typed("kana period digit", "a.1", u"あ。1");
+        s.options.punct = 1;
+        typed("digit period fullwidth", "100.", u"100．");
+        typed("digit decimal fullwidth punct", "3.14", u"3.14");
+        s.options.punct = 0;
+        s.options.half_symbols = u".";
+        typed("digit period half symbol", "100.", u"100.");
+        s.options.half_symbols.clear();
+        KeyEvent np;   // テンキーの数字でも小数になる
+        np.key = Key::Char;
+        np.raw = true;
+        np.ch = u'3';
+        s.press(np);
+        keys(s, ".");
+        np.ch = u'5';
+        s.press(np);
+        typed("numpad digits, main period", "", u"3.5");
+        // 行の先頭の番号 (2 桁まで) の . は半角のまま
+        typed("mid line short number", "50.", u"50。");
+        typed("mid line number kana", "1.a", u"1。あ");
+        for (const char16_t* l : {u"", u"りんご\r", u"りんご\n", u"りんご\r\n  ", u"\u3000"}) {
+            left = l;
+            typed("list number", "1.a", u"1.あ");
+            typed("list number only", "1.", u"1.");
+            typed("list number two digits", "10.a", u"10.あ");
+            typed("line head three digits", "100.", u"100。");
+            typed("line head decimal then period", "3.14.", u"3.14。");
+            typed("line head comma", "1,a", u"1、あ");
+            typed("list number backspace", "1.5{bs}a", u"1.あ");
+        }
+        typed("list then sentence number", "1.a50.", u"1.あ50。");
+        keys(s, "a{sp}0.{enter}");   // 変換中に続けて打った数字 (0 は候補の番号にならない) は行の先頭ではない
+        {
+            const u16 got = s.take_commit();
+            expect("number after convert", got.size() >= 2 ? got.substr(got.size() - 2) : got, u"0。");
+        }
     }
 
     // ---- ユーザー辞書の英字の語: 読みを空にして登録すると、綴りどおりに打ったとき候補の 2 番目に出る

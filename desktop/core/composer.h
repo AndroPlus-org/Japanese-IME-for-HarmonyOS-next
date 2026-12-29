@@ -303,6 +303,7 @@ private:
     bool cancel_reconvert();
     void after_pick(int old);
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
+    std::vector<u16> abbrev_words(const u16& reading) const;
     bool is_completion(const u16& reading, const u16& surface) const;
     void learn_completion(const u16& surface);
     bool completed_ = false;   // 今の確定に予測で選んだ語が入っている (打った読みは表記の読みではない)
@@ -322,6 +323,9 @@ private:
     std::vector<u16> typed_words() const;   // 打ったキーをそのまま読みに登録した語 (addr → 住所)
     void commit_shown();
     void commit_at_punct();
+    char16_t punct_char(char16_t c) const;
+    char16_t punct_after_digit(char16_t c, const u16& before) const;
+    bool line_head_ = true;   // 入力を行の先頭で始めた (番号の 1. を半角のままにする)
     bool unknown_eligible(const u16& reading, const u16& surface) const;
     void unknown_observe_segment(const u16& reading, const u16& surface);
     void unknown_observe_frozen();
