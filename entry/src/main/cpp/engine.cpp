@@ -4206,7 +4206,7 @@ static void prefer_by_context(kkc_engine* e, std::vector<Edge>& E, const ustr& r
 static int count_bucket(int n) { return n <= 0 ? 0 : n == 1 ? 1 : n == 2 ? 2 : n <= 4 ? 3 : n <= 9 ? 4 : n <= 19 ? 5 : 6; }
 static int rate_bucket(double s) { return s < .2 ? 1 : s < .4 ? 2 : s < .6 ? 3 : s < .8 ? 4 : 5; }
 
-static void personalize(kkc_engine* e, std::vector<Edge>& E) {
+static void personalize(kkc_engine* e, const ustr& r, std::vector<Edge>& E) {
     if (!e->var.empty()) {   // ラティスに表記ゆれの候補を足す (同じ区間に同じ表記があれば足さない)
         std::unordered_set<ustr> have;
         auto key = [](const Edge& x) { ustr k = x.surf; k.push_back(char32_t(0x110000 + x.s)); k.push_back(char32_t(0x110000 + x.e)); return k; };
@@ -4216,6 +4216,8 @@ static void personalize(kkc_engine* e, std::vector<Edge>& E) {
             if (E[i].kind == K_TYPO || E[i].kind == K_LATIN) continue;
             auto v = e->var.find(E[i].surf);
             if (v == e->var.end()) continue;
+            // 漢字の形は、この区間の読みが対のかなの形と同じときだけ (読みの違う 簾 (す) を すだれ に、他 (た) を ほか に替えていた)
+            if (v->second.kanji && v->second.other != r.substr(size_t(E[i].s), size_t(E[i].e - E[i].s))) continue;
             Edge ne = E[i];
             ne.surf = v->second.other;
             ne.kind = K_DICT;
@@ -4257,7 +4259,7 @@ KKC_API int kkc_path_variants(kkc_engine* e, const uint16_t* reading, int nr, co
     if (!e || e->var.empty() || nr <= 0 || nt <= 0) return 0;
     const ustr r = from16(reading, size_t(nr)), t = from16(text, size_t(nt));
     std::vector<Edge> E = edges(e->lex, r, &e->user);
-    personalize(e, E);
+    personalize(e, r, E);
     const int n = int(r.size()), G = int(t.size());
     std::vector<std::vector<int>> by_start(size_t(n) + 1);
     for (int i = 0; i < int(E.size()); i++) by_start[size_t(E[i].s)].push_back(i);
@@ -4527,7 +4529,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         }
         for (auto& ed : lat) E.push_back(std::move(ed));
     }
-    if (M.n_user > 0 || M.n_style > 0) personalize(e, E);   // M5: 表記ゆれの候補と、エッジごとのマーク
+    if (M.n_user > 0 || M.n_style > 0) personalize(e, r, E);   // M5: 表記ゆれの候補と、エッジごとのマーク
     e->times[0] = ms_since(t0);
     std::vector<ustr> res;
     e->suggest.clear();
