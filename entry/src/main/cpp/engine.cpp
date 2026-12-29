@@ -3604,20 +3604,33 @@ ustr kanjize(const ustr& top) {
     return changed ? out : ustr();
 }
 
+// 助数詞の読みと、その表記の先頭の字 (読みだけで決めると 二次元 -> 2次元 になる)
+const std::pair<ustr, ustr> COUNTERS[] = {
+    {U"がつ", U"月"}, {U"にち", U"日"}, {U"じ", U"時"}, {U"ふん", U"分"}, {U"ぷん", U"分"}, {U"びょう", U"秒"},
+    {U"ねん", U"年"}, {U"えん", U"円"}, {U"にん", U"人"}, {U"かい", U"回階"}, {U"こ", U"個"}, {U"ほん", U"本"},
+    {U"ぼん", U"本"}, {U"ぽん", U"本"}, {U"まい", U"枚"}, {U"さい", U"歳才"}, {U"けん", U"件軒"}, {U"ばい", U"倍"},
+    {U"ぱーせんと", U"パ%"}, {U"ぺーじ", U"ペ頁"}, {U"めーとる", U"メm"}, {U"きろ", U"キk"}, {U"せんち", U"センc"},
+    {U"ぐらむ", U"グg"}, {U"どる", U"ド"}, {U"しゅうかん", U"週"}, {U"かげつ", U"かカ ヶヵ箇"}, {U"ひき", U"匹"},
+    {U"びき", U"匹"}, {U"ぴき", U"匹"}, {U"さつ", U"冊"}, {U"とう", U"頭"}, {U"わ", U"羽話"}, {U"てん", U"点"}};
+
+// 読み r[s..e) が 数 + 助数詞 (いっぽん・よじ・ろっぴき) なら、その助数詞の表記の先頭の字。数は v に。違えば空
+ustr counter_reading(const ustr& r, size_t s, size_t e, int64_t& v) {
+    for (const auto& c : COUNTERS) {
+        const size_t k = c.first.size();
+        if (e < s + k + 1 || r.compare(e - k, k, c.first) != 0) continue;
+        const ustr head = r.substr(s, e - s - k);
+        bool sk;
+        if (parse_num(head, v) || parse(head, v, sk) || (ends_with(head, U"よ") && parse_num(head + U"ん", v))) return c.second;   // よじ・よにん
+    }
+    return ustr();
+}
+
 // 1 位の漢数字をアラビア数字にした候補 (二千兆円 -> 2000兆円、六月二十日 -> 6月20日)。無ければ空。
 // モデルの学習データでは半角数字の読みが数字のまま (かなでない) だったので、モデルは かなの数 -> アラビア数字 を学んでおらず、
 // 数をいつも漢数字にしていた。語の区切り (segs) の先頭で、読みが数として読めて、表記がその漢数字で始まる所だけ変える。
 // 変えるのは 100 以上で読み 3 字以上の数 (にせんにじゅうろく) か、2 以上の数のすぐ後ろに助数詞が続く所 (さんにん・ろくがつ)。
 // 1 (一度・一番・一日) と、ど・ばん・だい (二度と・二晩・二代)、助数詞の無い 2 桁 (十一) は変えない
 ustr arabicize(const ustr& r, const ustr& top, const std::vector<SegInfo>& segs) {
-    // 助数詞の読みと、その表記の先頭の字 (読みだけで決めると 二次元 -> 2次元 になる)
-    static const std::pair<ustr, ustr> COUNTERS[] = {
-        {U"がつ", U"月"}, {U"にち", U"日"}, {U"じ", U"時"}, {U"ふん", U"分"}, {U"ぷん", U"分"}, {U"びょう", U"秒"},
-        {U"ねん", U"年"}, {U"えん", U"円"}, {U"にん", U"人"}, {U"かい", U"回階"}, {U"こ", U"個"}, {U"ほん", U"本"},
-        {U"ぼん", U"本"}, {U"ぽん", U"本"}, {U"まい", U"枚"}, {U"さい", U"歳才"}, {U"けん", U"件軒"}, {U"ばい", U"倍"},
-        {U"ぱーせんと", U"パ%"}, {U"ぺーじ", U"ペ頁"}, {U"めーとる", U"メm"}, {U"きろ", U"キk"}, {U"せんち", U"センc"},
-        {U"ぐらむ", U"グg"}, {U"どる", U"ド"}, {U"しゅうかん", U"週"}, {U"かげつ", U"かカ ヶヵ箇"}, {U"ひき", U"匹"},
-        {U"びき", U"匹"}, {U"ぴき", U"匹"}, {U"さつ", U"冊"}, {U"とう", U"頭"}, {U"わ", U"羽話"}, {U"てん", U"点"}};
     static const ustr NUMK = U"〇一二三四五六七八九十百千万億兆";
     // 日の特別な読み。月のすぐ後ろのときだけ (5月三日 と混ざらないように。月の無い 一日 (ついたち) はそのまま)
     static const std::pair<ustr, int> DAYS[] = {
@@ -4660,7 +4673,15 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                 // (ユーザー 2026-10-23「長く打ちすぎると前の方の誤字訂正が戻ってしまう」)。割るのは 12 字まで
                 e->typo_margin = (e->last_cost[0] - tyc[0]) / std::clamp(n, 1, 12);
                 if (!ty.empty() && !res.empty() && ty[0] != res[0]) {
-                    if (e->typo_margin >= e->typo_promote) {
+                    // 直した所が、打ったままで 数 + 助数詞 (いっぽん・よじ・きゅうにん) と読めるなら打ち間違いとは言い切れない。提案にとどめる
+                    bool counted = false;
+                    for (const auto& sp : spans) {
+                        int64_t v;
+                        const size_t s = size_t(sp.first), t = size_t(sp.second);
+                        counted = counted || !counter_reading(r, s, t, v).empty() ||
+                                  (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
+                    }
+                    if (e->typo_margin >= e->typo_promote && !counted) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
                         // 1 位にした直しは種類 8 で知らせる (呼ぶ側が “ ” で囲んで、直した形だと分かるように。提案の帯には出さない)

@@ -1141,6 +1141,20 @@ int main(int argc, char** argv) {
         auto range = cands(u"2000-3000えん");
         if (std::find(range.begin(), range.end(), u16(u"2,000-3,000円")) != range.end()) printf("ok   number range\n");
         else { printf("FAIL number range\n"); failures++; }
+        // 数 + 助数詞は、打ち間違いとして別の語 (日本・5時・発揮) を 1 位にしない
+        {
+            Converter tc;
+            tc.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+            tc.set_suggest(true);
+            struct { const char16_t *r, *bad; } cs[] = {{u"いっぽん", u"日本"}, {u"よじ", u"5時"}, {u"はっさつ", u"必殺"}, {u"くにん", u"公認"}, {u"はっぴき", u"発揮"}, {u"よじに", u"容易に"}};
+            for (auto& x : cs) {
+                const Conversion cv = tc.convert(u"", x.r, 10);
+                const bool top8 = std::find(cv.sugg_kinds.begin(), cv.sugg_kinds.end(), 8) != cv.sugg_kinds.end();
+                if (!cv.cands.empty() && cv.cands[0] != x.bad && !top8) printf("ok   counter not typo %s: %s\n", u8(u16(x.r)).c_str(), u8(cv.cands[0]).c_str());
+                else { printf("FAIL counter not typo %s\n", u8(u16(x.r)).c_str()); failures++; }
+            }
+            expect("typo still fixed", tc.convert(u"", u"よろしくおねぎあします", 10).cands[0], u"よろしくお願いします");
+        }
         auto typed = cands(u"2000");
         if (!typed.empty() && typed[0] == u"2000") printf("ok   digits typed stay: %s\n", u8(typed[0]).c_str());
         else { printf("FAIL digits typed stay\n"); failures++; }
