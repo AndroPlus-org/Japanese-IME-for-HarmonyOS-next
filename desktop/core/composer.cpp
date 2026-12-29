@@ -1957,25 +1957,6 @@ void Composer::prime_keys(const u16& reading) {
     conv_->set_keys(raw_.substr(size_t(ks)), sp, reading.size());
 }
 
-// 打ったキーを最後の 1 つ抜いて打ち直す (Backspace)。打ち直した読み (と打ちかけのローマ字) が今の形と合うとき (= キーがそのまま
-// 読みになっている) だけ。合わなければ false (呼ぶ側が 1 字消す)
-namespace {
-// 打ったキーの並びを Romaji に通し直す (kana に決まった分を足し、打ちかけは rom に残る)
-void replay(const u16& keys, u16& kana, Romaji& rom) {
-    rom.reset();
-    for (char16_t key : keys) {
-        const char16_t lk = key >= u'A' && key <= u'Z' ? char16_t(key + 32) : key;
-        if ((lk >= u'a' && lk <= u'z') || lk == u'-' || lk == u'\'' || rom.is_prefix(u16(1, lk))) {   // ; : は AZIK の綴り
-            if (key != lk) { kana += rom.flush(); kana += key; continue; }   // 大文字は英字のまま (caps_alpha の続きは合わないので下で弾く)
-            kana += rom.process(lk).committed;
-        } else {
-            kana += rom.flush();
-            kana += key;
-        }
-    }
-}
-}  // namespace
-
 // 物理キーの打ち間違いの直し: 打鍵の単位の打ち直しを読みに直し、打ったとおりの読みとの違いを今の読みに当てはめて変換に渡す
 // (typo_alts.h の alt_readings)。キー配列は呼ぶ側 (layout_typo) が単位を返す。配列を使っていないとき (lt.qwerty・呼ぶ側なし) は、
 // 打ったキーの並び (raw_) を QWERTY のローマ字の単位にする (2026-11-15: 測ってローマ字の打ち直しより直る数が多く、誤爆が増えない)
@@ -2005,16 +1986,18 @@ void Composer::prime_alts(const u16& reading) {
     conv_->set_alt_readings(out, reading.size());
 }
 
+// 打ったキーを最後の 1 つ抜いて打ち直す (Backspace)。打ち直した読み (と打ちかけのローマ字) が今の形と合うとき (= キーがそのまま
+// 読みになっている) だけ。合わなければ false (呼ぶ側が 1 字消す)
 bool Composer::undo_last_key() {
     if (!raw_valid_ || raw_.empty()) return false;
     const u16 fr = frozen_reading();
     u16 all;
     Romaji rom = romaji_;
-    replay(raw_, all, rom);
+    replay_keys(raw_, all, rom);
     if (all != fr + kana_ || rom.pending() != romaji_.pending()) return false;
     u16 shorter;
     Romaji rom2 = romaji_;
-    replay(raw_.substr(0, raw_.size() - 1), shorter, rom2);
+    replay_keys(raw_.substr(0, raw_.size() - 1), shorter, rom2);
     if (shorter.size() < fr.size() || shorter.compare(0, fr.size(), fr) != 0) return false;
     raw_.pop_back();
     kana_ = shorter.substr(fr.size());
@@ -2031,23 +2014,23 @@ bool Composer::delete_last_char() {
     const u16 fr = frozen_reading();
     u16 all;
     Romaji rom = romaji_;
-    replay(raw_, all, rom);
+    replay_keys(raw_, all, rom);
     if (all != fr + kana_ || !rom.pending().empty()) return false;
     const u16 target = all.substr(0, all.size() - 1);
     for (size_t n = raw_.size(); n-- > 0;) {
         u16 head;
         Romaji r = romaji_;
-        replay(raw_.substr(0, n), head, r);
+        replay_keys(raw_.substr(0, n), head, r);
         if (!r.pending().empty() || head.size() > target.size() || target.compare(0, head.size(), head) != 0) continue;
         u16 rest = r.to_romaji(target.substr(head.size()));
         for (int extra = 0; extra < 2; extra++, rest += u'n') {   // 最後の ん は n 1 つだと打ちかけに残る
             u16 got;
             Romaji r2 = romaji_;
             const u16 keys = raw_.substr(0, n) + rest;
-            replay(keys, got, r2);
-            if (got != target || !r2.pending().empty() || got.size() < fr.size()) continue;
+            replay_keys(keys, got, r2);
+            if (got + r2.pending() != target || got.size() < fr.size()) continue;   // 残った子音 (githubか → githu + b) は打ちかけに戻す
             raw_ = keys;
-            kana_ = target.substr(fr.size());
+            kana_ = got.substr(fr.size());
             caret_ = kana_.size();
             romaji_ = r2;
             return true;
@@ -2060,10 +2043,17 @@ bool Composer::delete_last_char() {
 // 打ったキー (raw_) を PC 版の Romaji に通し直した読みと、読みの字ごとの「その字までのキーの数」
 void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
     Romaji rom = romaji_;
+    replay_keys(raw_, sim, rom, &span);
+    sim += rom.flush();
+    span.resize(sim.size(), int32_t(raw_.size()));
+}
+
+// キーの並びを type_char と同じ手順で通し直す (決まった分を sim に足し、打ちかけは rom に残る)
+void Composer::replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span) const {
     rom.reset();
     int k = 0;
-    auto emit = [&](const u16& out, int end) { for (char16_t ch : out) { sim.push_back(ch); span.push_back(end); } };
-    for (char16_t key : raw_) {
+    auto emit = [&](const u16& out, int end) { for (char16_t ch : out) { sim.push_back(ch); if (span) span->push_back(end); } };
+    for (char16_t key : keys) {
         // 大文字は type_char と同じくその字だけ英字のまま (Revolution → Rえゔぉ…)。ローマ字として読むと読みと合わず、
         // キーの並びを渡せなかった (12/06 ユーザー「大文字の後を英語にする設定をオフにしていると evolution だけが IME に渡されて」)
         if (is_upper(key) && !options.caps_alpha) {
@@ -2078,7 +2068,8 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
             continue;
         }
         const char16_t lk = key >= u'A' && key <= u'Z' ? char16_t(key + 32) : key;
-        const bool romaji_key = (lk >= u'a' && lk <= u'z') || lk == u'-' || lk == u'\'' || rom.is_prefix(u16(1, lk));   // ; : は AZIK の綴り
+        const bool half_minus = lk == u'-' && rom.pending().empty() && options.half_symbols.find(u'-') != u16::npos;
+        const bool romaji_key = !half_minus && (is_lower(lk) || rom.accepts(lk) || lk == u'-');   // ; : は AZIK の綴り
         if (!romaji_key) {
             emit(rom.flush(), k);
             k++;
@@ -2099,7 +2090,6 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
         Romaji::Result r = rom.process(lk);
         emit(r.committed, rom.pending().empty() ? k : k - 1);
     }
-    emit(rom.flush(), k);
 }
 
 // 固定した最後の文節を読みに戻して、入力中の頭につなぐ (固定した所を Backspace・← で直すとき)。戻したら true
