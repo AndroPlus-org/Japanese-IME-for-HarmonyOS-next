@@ -2615,6 +2615,42 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
     }
 
+    // ---- 消した予測は、読みを続けて打っても出さない。打ち切った読みの変換には出す
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_pred_del.json", ec);
+        Learning pl(work / "learned_pred_del.json");
+        Composer p(&conv, &pl, &dict);
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        auto check = [&](const char* name, const u16& x, bool want) {
+            const auto& cs = p.view().cands;
+            const bool ok = (std::find(cs.begin(), cs.end(), x) != cs.end()) == want;
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "suma-to{tab}");
+        expect("delete prediction: tab", p.view().text, u"スマートフォン");
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}suma-to");
+        check("delete prediction: same reading", u"スマートフォン", false);
+        keys(p, "fu");
+        check("delete prediction: longer reading", u"スマートフォン", false);
+        keys(p, "{bs}fonn");
+        check("delete prediction: whole reading", u"スマートフォン", true);
+        keys(p, "{esc}suma-");
+        check("delete prediction: shorter reading", u"スマートフォン", false);
+        keys(p, "{esc}otukaresama{tab}");
+        expect("delete set phrase: tab", p.view().text, u"お疲れ様でした");
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}otukaresama");
+        check("delete set phrase: same reading", u"お疲れ様でした", false);
+        keys(p, "de");
+        check("delete set phrase: longer reading", u"お疲れ様でした", false);
+        keys(p, "{esc}");
+    }
+
     // ---- 長い文
     std::string longr;
     for (int i = 0; i < 12; i++) longr += "kyouhaiitenkidesune";

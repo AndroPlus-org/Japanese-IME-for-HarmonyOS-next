@@ -1636,10 +1636,19 @@ void Composer::update_live() {
     }
     live_top_ = cands.empty() ? kana_ : cands[0];
     // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで
+    // 消した予測は、読みを続けて打っても・打ち直して短い読みになっても出さない (消した記録の読みは、消したときまでに打った分)
+    std::vector<std::pair<u16, u16>> removed;
+    if (learning_) removed = learning_->hidden_list();
+    auto gone = [&](const u16& reading, const u16& x) {
+        if (learning_ && learning_->hidden(reading, x)) return true;
+        for (auto& [r, s] : removed)
+            if (s == x && r.compare(0, std::min(r.size(), reading.size()), reading, 0, std::min(r.size(), reading.size())) == 0) return true;
+        return false;
+    };
     const Phrase2* phrase = nullptr;
     for (auto& p : PREDICTIVE_PHRASES) {
         u16 r = p.reading;
-        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0) { phrase = &p; break; }
+        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0 && !gone(kana_, p.text)) { phrase = &p; break; }
     }
     live_pred_.clear();
     live_phrase_ = phrase ? u16(phrase->text) : u16();
@@ -1658,7 +1667,7 @@ void Composer::update_live() {
                 if (learning_) tail_comp = learning_->completions(p.reading, 2);
                 for (auto& x : conv_->complete(p.reading, 8)) push_unique(tail_comp, x);
                 for (auto& x : tail_comp)
-                    if (x.size() > n && x.compare(0, n, p.surface) == 0 && !(learning_ && learning_->hidden(p.reading, x)))
+                    if (x.size() > n && x.compare(0, n, p.surface) == 0 && !gone(p.reading, x))
                         push_unique(comp, live_top_.substr(0, live_top_.size() - n) + x);
             }
         }
@@ -1667,7 +1676,7 @@ void Composer::update_live() {
         for (auto& x : comp) {
             if (inserted >= 3) break;
             if (contains(cands, x) || (phrase && x == phrase->text)) continue;
-            if (learning_ && learning_->hidden(kana_, x)) continue;
+            if (gone(kana_, x)) continue;
             cands.insert(cands.begin() + long(at++), x);
             live_pred_.push_back(x);
             inserted++;
@@ -2251,7 +2260,10 @@ void Composer::drop_hidden(const u16& reading, Conversion& c) {
     auto in_sentence = [&](const u16& s) {
         if (learning_->hidden(reading, s)) return true;
         for (auto& h : list)
-            if (!h.second.empty() && s.find(h.second) != u16::npos && (h.first.empty() || reading.find(h.first) != u16::npos)) return true;
+            if (!h.second.empty() && s.find(h.second) != u16::npos &&
+                // 消した予測 (すまーと → スマートフォン) は、その読みでは書けない語。打ち切った すまーとふぉん の変換からは外さない
+                (h.first.empty() || (reading.find(h.first) != u16::npos && writable(h.first, h.second))))
+                return true;
         return false;
     };
     bool top_hidden = in_sentence(c.cands[0]);
