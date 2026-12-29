@@ -2615,6 +2615,26 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
     }
 
+    // ---- ユーザー辞書に登録した語も予測に出す (短縮よみは打ち切ったときだけ)
+    {
+        std::error_code ec;
+        fs::remove(work / "userdict_pred.json", ec);
+        UserDict ud(work / "userdict_pred.json");
+        ud.add(u"しゅんてぃけいかくしょ", u"シュンティ計画書", "noun", "");
+        ud.add(u"しゅんてぃ", u"俊亭", "noun", "");
+        ud.add(u"しゅんたん", u"短縮した長い文", "abbrev", "");
+        Composer p(&conv, nullptr, &ud);
+        keys(p, "syunn");
+        const auto cs = p.view().cands;
+        auto at = [&](const u16& x) { return std::find(cs.begin(), cs.end(), x) - cs.begin(); };
+        const bool ok = at(u"俊亭") == 1 && at(u"シュンティ計画書") == 2 && at(u"短縮した長い文") == long(cs.size());
+        printf("%s user dictionary prediction\n", ok ? "ok  " : "FAIL");
+        if (!ok) failures++;
+        keys(p, "{tab}{tab}{enter}");
+        expect("user dictionary prediction: tab", p.take_commit(), u"シュンティ計画書");
+        fs::remove(work / "userdict_pred.json", ec);
+    }
+
     // ---- 消した予測は、読みを続けて打っても出さない。打ち切った読みの変換には出す
     {
         std::error_code ec;

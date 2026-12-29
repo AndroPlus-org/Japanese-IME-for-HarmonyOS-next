@@ -866,6 +866,25 @@ std::vector<u16> UserDict::lookup(const u16& reading) const {
     return out;
 }
 
+std::vector<u16> UserDict::completions(const u16& prefix, size_t max) const {
+    std::vector<const Entry*> hit;
+    const u16 k = reading_key(prefix);
+    if (k.empty()) return {};
+    each([&](const Entry& e) {
+        const char16_t c = e.reading[0];
+        if (c != k[0] && c > 0x3000 && c < 0xFF00) return;   // 打つたびに全部の語を見るので、頭のかなが違う語は写しを作らずに飛ばす
+        if (e.reading.size() <= k.size() || e.pos == "abbrev" || e.pos == "kaomoji") return;
+        if (reading_key(e.reading.substr(0, k.size())) == k) hit.push_back(&e);
+    });
+    std::stable_sort(hit.begin(), hit.end(), [](const Entry* a, const Entry* b) { return a->reading.size() < b->reading.size(); });
+    std::vector<u16> out;
+    for (const Entry* e : hit) {
+        if (out.size() >= max) break;
+        if (std::find(out.begin(), out.end(), e->word) == out.end()) out.push_back(e->word);
+    }
+    return out;
+}
+
 // MS-IME・Google 日本語入力 (Mozc)・ATOK の品詞名 -> 内部の品詞 (pos, group)。知らない名前は名詞
 std::pair<std::string, std::string> UserDict::pos_from_label(const u16& label) {
     const std::string l = to_utf8(label);

@@ -1654,6 +1654,7 @@ void Composer::update_live() {
     live_phrase_ = phrase ? u16(phrase->text) : u16();
     if (kana_.size() >= 2) {
         std::vector<u16> comp;
+        if (dict_) for (auto& x : dict_->completions(kana_, 2)) push_unique(comp, x);   // 自分で登録した語
         if (learning_) for (auto& x : learning_->completions(kana_, 2)) push_unique(comp, x);
         for (auto& x : conv_->complete(kana_, 4)) push_unique(comp, x);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
