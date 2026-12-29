@@ -360,6 +360,7 @@ private:
     struct Retype { u16 reading, surface, left; int chars = 0; bool erased = false; std::chrono::steady_clock::time_point at; } retype_;
     std::vector<std::pair<u16, u16>> recent_;   // 最近確定した (表記, 読み)。再変換で読みに戻すため (200 件まで)
     mutable std::pair<u16, u16> reading_memo_;  // 直前に推し量った (表記, 読み)
+    mutable uint64_t reading_memo_dict_ = 0;    // そのときのユーザー辞書の版
     u16 commit_;
     View view_;
 

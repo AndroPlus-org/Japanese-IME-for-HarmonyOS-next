@@ -3161,7 +3161,9 @@ u16 Composer::reading_of(const u16& text) const {
         if (it->first == text) return it->second;
     // 覚えが無い文 (ほかの人の文・前に入れた文・確定した文の一部): ユーザー辞書、無ければ変換の辞書から読みを推し量る。
     // 1 回のキーで何度か聞かれる (押す前の確かめと実行) ので、同じ文の答えは取っておく
-    if (reading_memo_.first == text) return reading_memo_.second;
+    if (dict_) dict_->refresh();
+    const uint64_t dv = dict_ ? dict_->version() : 0;   // 語を登録したら、前の答えは使わない
+    if (reading_memo_.first == text && reading_memo_dict_ == dv) return reading_memo_.second;
     u16 r;
     bool kanji = false;   // 英数字・記号だけの文は読みに戻さない (キーはアプリに渡す)
     for (char16_t c : text) {
@@ -3169,7 +3171,6 @@ u16 Composer::reading_of(const u16& text) const {
         kanji = kanji || is_hira(c) || (c >= 0x30A1 && c <= 0x30FE) || c == u'々' || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xD800 && c <= 0xFAFF);
     }
     if (kanji && dict_) {
-        dict_->refresh();
         for (auto& e : dict_->entries())
             if (e.word == text && e.pos != "abbrev" && e.pos != "kaomoji") { r = e.reading; break; }
     }
@@ -3190,6 +3191,7 @@ u16 Composer::reading_of(const u16& text) const {
         if (r.empty() && !rs.empty()) r = rs[0];
     }
     reading_memo_ = {text, r};
+    reading_memo_dict_ = dv;
     return r;
 }
 

@@ -2685,6 +2685,9 @@ int main(int argc, char** argv) {
             check("reading", r == x.want, to_utf8(x.text) + " -> " + to_utf8(r) + b);
         }
         check("reading user dict", c.reading_of(u"俊亭") == u"しゅんてぃ");
+        c.reading_of(u"瞬亭");   // 辞書に無いので字の読みから推し量る
+        dict.add(u"またたきてい", u"瞬亭", "noun", "");
+        check("reading after adding the word", c.reading_of(u"瞬亭") == u"またたきてい", to_utf8(c.reading_of(u"瞬亭")));
         check("reading ascii only", c.reading_of(u"hello 123").empty());
         check("reading newline", c.reading_of(u"今日\n明日").empty());
         {   // 打ったとおりの読みで経路があるときは、打ち間違いの直しのエッジを通らない
