@@ -1441,6 +1441,18 @@ int main(int argc, char** argv) {
         c.take_commit();
     }
 
+    {
+        keys(c, "ohayougozaimasu{sp}{sp}");
+        bool twice = false, other = false;
+        for (auto& x : c.view().cands) {
+            twice = twice || x == u"おはようございますございます";
+            other = other || x == u"お早うございます";
+        }
+        if (twice || !other) { printf("FAIL rephrase tail twice\n"); failures++; } else printf("ok   rephrase tail twice\n");
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+    }
+
     // ---- 語の区切りと品詞 (文節の分け方を見る)
     for (const char16_t* r : {u"きょうはいいてんきですね", u"わたしはがくせいです", u"たべさせられなかった"}) {
         Conversion cv = conv.convert(u"", r, 3);
