@@ -3928,6 +3928,20 @@ int main(int argc, char** argv) {
                 }
                 if (ok) printf("ok   %s: variants before extra at %d\n", name.c_str(), first_extra);
             };
+            // 表記ゆれの対は、読みがかなの形と同じ語だけに足す (す の 簾 を すだれ、た の 他 を ほか、それ の 逸れ を はぐれ にしない)
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } vt[] = {
+                    {u"おつかれさまです", u"すだれ", false}, {u"わかりました", u"ほか", false}, {u"けいさんしょ", u"ところ", false},
+                    {u"それは", u"はぐれ", false}, {u"はぐれた", u"逸れ", true}, {u"このほか", u"他", true}, {u"そのほかの", u"ほか", true},
+                };
+                int bad = 0;
+                for (auto& x : vt) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s.find(x.word) != u16::npos;
+                    if (has != x.want) { printf("     variant reading %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL variant reading %d\n", bad); failures++; } else printf("ok   variant reading\n");
+            }
             struct OrderCase {
                 const char* name;
                 const char16_t* reading;
