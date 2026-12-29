@@ -2,7 +2,16 @@
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
   "upstream_sha": "e0ab253105067374c12b1680f5e749c98564ef36",
   "base_sha": "e0ab253105067374c12b1680f5e749c98564ef36",
-  "included": [],
+  "included": [
+    {
+      "number": 114,
+      "title": "PC: 短縮よみで登録した語を、予測があっても Tab で選べるようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/114",
+      "base": "feature/windows",
+      "branch": "tab-abbrev-words",
+      "sha": "697bc8785189e20654753a6599ff42c16361b956"
+    }
+  ],
   "conflicts": [],
-  "content_key": "cf65074ab29c87b6f5469e4e2df5da1b0aae7832d255a1b77353ec17b4525d1c"
+  "content_key": "29b38fa096e5a9633955353ff195d0a79549ca8d0d4a3ac9119277d9744d4784"
 }
