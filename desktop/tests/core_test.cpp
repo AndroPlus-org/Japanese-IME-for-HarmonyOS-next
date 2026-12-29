@@ -1720,6 +1720,23 @@ int main(int argc, char** argv) {
     // ---- 明らかな打ち間違いは直した形が 1 位 (よろしくおねぎあします)
     keys(c, "yorosikuonegiasimasu{sp}{enter}");
     expect("typo promoted", c.take_commit(), u"よろしくお願いします");
+    {   // 正しく打った語・文は、別の語・文に直さない
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        s.set_keep(32);
+        const std::pair<const char*, const char16_t*> cases[] = {
+            {"neiki", u"寝息"},                             // 定期 になっていた
+            {"gezai", u"下剤"},                             // 現在
+            {"okotteiuhito", u"怒って言う人"},              // 怒っている人
+            {"sinnpaisiteiunoda", u"心配して言うのだ"},     // 心配しているのだ
+            {"herikudatteiubaai", u"へりくだっていう場合"},   // へりくだっている場合
+        };
+        for (auto& [k, want] : cases) {
+            keys(s, std::string(k) + "{sp}{enter}");
+            expect("correct input kept", s.take_commit(), want);
+            s.reset_history();
+        }
+    }
     {   // ライブ変換で直したときは、直した所に印 (SpanKind::Corrected)
         Composer s(&conv, &learning, &dict);
         s.options.live_commit = false;
