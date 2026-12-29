@@ -1510,7 +1510,7 @@ std::vector<ustr> window_alts(const std::vector<AltReading>& alts, int n, int w,
 
 // alts: 読み全体の打ち直し (PC のキー配列、kkc_set_alt_readings)。あれば打ち間違いのエッジはローマ字の打ち直しでなくこれで作る
 std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = nullptr, const std::vector<ustr>* alts = nullptr,
-                        typo::WinCache* wc = nullptr) {
+                        typo::WinCache* wc = nullptr, bool with_typo = true) {
     std::vector<Edge> out;
     int n = int(r.size());
     std::vector<uint16_t> key;
@@ -1633,7 +1633,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
         for (int i = ed.s; i < ed.e; i++) if (!is_kana(r[i])) { ok = false; break; }
         if (ok) out.push_back(std::move(ed));
     }
-    if (L.typo) {   // かなだけの区間ごとに、打ち間違いを直した語のエッジ
+    if (L.typo && with_typo) {   // かなだけの区間ごとに、打ち間違いを直した語のエッジ
         typo::Ctx ctx;
         typo::build_ctx(L, out, n, ctx);
         std::vector<Edge> ty;
@@ -4355,11 +4355,11 @@ static bool has_tofu(const ustr& s, int cf) {
 
 // 確定した文を読みのラティスの上でたどり、その文になる経路のうちコスト (語 + つながり) のいちばん低いものの語ごとに
 // 読みの終わり・表記の長さ (UTF-16)・品詞の左右 ID を返す (学習を品詞ごとに分ける。2026-11-06)。返り値は語の数 (経路が無ければ 0)
-KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
-                         int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap) {
+static int path_pos_in(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
+                       int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap, bool with_typo) {
     if (!e || nr <= 0 || nt <= 0) return 0;
     const ustr r = from16(reading, size_t(nr)), t = from16(text, size_t(nt));
-    std::vector<Edge> E = edges(e->lex, r, &e->user);
+    std::vector<Edge> E = edges(e->lex, r, &e->user, nullptr, nullptr, with_typo);
     const Lex& L = e->lex;
     const int n = int(r.size()), G = int(t.size());
     const size_t W = size_t(G) + 1;
@@ -4422,6 +4422,13 @@ KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const u
         rids[q] = x.rid;
     }
     return int(path.size());
+}
+
+// 打ち間違いの直しのエッジは作るのが重い (この関数の時間のほとんど) ので、打ったとおりの読みで経路が無いときだけ足す
+KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
+                         int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap) {
+    const int n = path_pos_in(e, reading, nr, text, nt, ends, l16, lids, rids, cap, false);
+    return n != 0 || !e || !e->lex.typo ? n : path_pos_in(e, reading, nr, text, nt, ends, l16, lids, rids, cap, true);
 }
 
 KKC_API int kkc_set_variants(kkc_engine* e, const uint16_t* tsv, int n) {

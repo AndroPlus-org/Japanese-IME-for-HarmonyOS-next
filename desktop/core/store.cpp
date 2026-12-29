@@ -723,6 +723,8 @@ std::vector<Learning::Strong> Learning::strong(int min) {
     // 用途の違う所まで引っぱった (していない -> し/ていない。ユーザー 2026-11-06)。そういう読みは top の文脈ごとの置き換えだけ
     // 品詞ごとに分ける (2026-11-06): ほかの票は同じ品詞の仲間の表記だけで数える (か の助詞と 化 の接尾は取り合わない)
     for (auto& e : entries_) {
+        // 品詞の記録の無い表記は網をたどって品詞を決めるので重い (長い読みで数十 ms)。回数の足りない読みでは調べない
+        if (std::none_of(e.counts.begin(), e.counts.end(), [&](auto& c) { return c.second >= min; })) continue;
         std::vector<int> lids;
         for (auto& c : e.counts) lids.push_back(c.second > 0 ? lid_in(e, c.first) : -1);
         for (size_t i = 0; i < e.counts.size(); i++) {
