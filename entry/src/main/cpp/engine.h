@@ -157,9 +157,11 @@ KKC_API int kkc_words_of(kkc_engine* e, const uint16_t* r, int nr, int maxout, u
 // 辞書を読むだけなので、変換中の別のスレッドから呼んでもよい
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap);
 // kkc_complete と同じで、prefix の続きが next のどれかで始まる語だけを出す (打ちかけのローマ字で絞る)。
-// next = 続きのかなを 0 区切りで並べたもの (最後にも 0)、nn = その長さ。nn = 0 なら絞らない
-KKC_API int kkc_complete_next(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra, int maxout,
-                              uint16_t* out, int cap);
+// next = 続きのかなを 0 区切りで並べたもの (最後にも 0)、nn = その長さ。nn = 0 なら絞らない。
+// left = 左の語の品詞の右 ID (kkc_last_segment_pos の rids。文の途中のとき。0 = 文の頭)。左につながりにくい語ほど後ろになる。
+// costs (null 可、maxout 個) = 語のコスト + 左とのつながりのコスト。小さいほど、よく使われて左に合う
+KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                              int maxout, uint16_t* out, int cap, int32_t* costs);
 
 // ユーザーごとに育つ小さいモデル。本体は固めたまま、確定した文から少しずつ動く (約 1 万個の数)。
 // オンにすると変換のスコアに上乗せが入る (初めは 0 = 本体そのまま)。版 7 のモデルはユーザーベクトルも、それより前の版は MLP だけ

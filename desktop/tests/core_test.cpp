@@ -2970,6 +2970,28 @@ int main(int argc, char** argv) {
         keys(p, "sigotowokaisi");
         check("sentence prediction: surface must continue", !has(u"仕事を会社"));
         keys(p, "{esc}{esc}{esc}");
+        // 表記の続かない語も、左の文に合うよく使う語なら出す。を の後ろに 会社 のような名詞は出さない
+        keys(p, "siryouwokakun");
+        check("sentence prediction: fits the left word", has(u"資料を確認") && p.view().cands[0] == u"資料を書く");
+        keys(p, "{esc}{esc}{esc}siryouwokaku{tab}");
+        expect("sentence prediction: fits the left word, tab", p.view().text, u"資料を確認");
+        keys(p, "{enter}");
+        expect("sentence prediction: fits the left word, commit", p.take_commit(), u"資料を確認");
+        expect("sentence prediction: fits the left word, reading", p.reading_of(u"資料を確認"), u"しりょうをかくにん");
+        keys(p, "sigotowokai");
+        check("sentence prediction: does not fit the left word", has(u"仕事を開発") && !has(u"仕事を会社"));
+        keys(p, "s");
+        check("sentence prediction: does not fit the left word, s", has(u"仕事を開催") && !has(u"仕事を会社"));
+        keys(p, "{esc}{esc}{esc}ookiikais");
+        check("sentence prediction: a noun where nouns fit", has(u"大きい会社"));
+        keys(p, "{esc}{esc}{esc}siryouwokaku{tab}");
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}siryouwokaku");
+        check("sentence prediction: deleted", !has(u"資料を確認"));
+        keys(p, "{esc}{esc}{esc}");
     }
 
     // ---- 打ちかけの子音で予測を絞る (さい + k → 最近…。サイト は外す)。変換はやり直さない

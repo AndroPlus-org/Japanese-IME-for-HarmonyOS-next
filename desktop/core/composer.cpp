@@ -1673,18 +1673,35 @@ void Composer::list_live() {
         if (learning_) for (auto& x : learning_->completions(kana_, 2, next)) push_unique(comp, x);
         for (auto& x : conv_->complete_next(kana_, next, 4)) push_unique(comp, x);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
-        // 表記まで続く語だけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
+        // 表記の続かない語は、左の文に合うものだけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
         const std::vector<Phrase> ph = group_phrases(live_words_);
         if (ph.size() >= 2) {
             const Phrase& p = ph.back();
             const size_t n = p.surface.size();
-            if (p.reading.size() >= 3 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
-                std::vector<u16> tail_comp;
-                if (learning_) tail_comp = learning_->completions(p.reading, 2, next);
-                for (auto& x : conv_->complete_next(p.reading, next, 8)) push_unique(tail_comp, x);
-                for (auto& x : tail_comp)
-                    if (x.size() > n && x.compare(0, n, p.surface) == 0 && !gone(p.reading, x))
-                        push_unique(comp, live_top_.substr(0, live_top_.size() - n) + x);
+            if (p.reading.size() >= 2 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
+                const u16 head = live_top_.substr(0, live_top_.size() - n);
+                auto longer = [&](const u16& x) { return p.reading.size() >= 3 && x.size() > n && x.compare(0, n, p.surface) == 0; };
+                if (learning_)
+                    for (auto& x : learning_->completions(p.reading, 2, next))
+                        if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
+                int left = 0;   // 最後の文節のすぐ左の語
+                size_t r = p.reading.size();
+                for (size_t i = live_words_.size(); i-- > 0 && r > 0; r -= std::min(r, live_words_[i].reading.size())) left = i ? live_words_[i - 1].rid : 0;
+                std::vector<int32_t> costs;
+                const std::vector<u16> words = conv_->complete_next(p.reading, next, 8, 6, left, &costs);
+                for (auto& x : words)
+                    if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
+                // 表記の続かない語 (資料を書くに → 資料を確認) は、左に合うよく使う語だけを 2 つまで。打った字が少ないうちは厳しく、
+                // 2 つ目はさらに厳しく見る (コストの上限は、文 1,142 の途中の 1 打ごとに、当たった語と外れた語を数えて決めた)
+                int limit = 4000 + 1000 * (int(p.reading.size()) - 2 + (next.empty() ? 0 : 1)), shown = 0;
+                for (size_t i = 0; i < words.size() && shown < 2; i++) {
+                    const u16 x = head + words[i];
+                    if (costs[i] > limit) break;
+                    if (longer(words[i]) || gone(p.reading, words[i]) || contains(cands, x)) continue;
+                    push_unique(comp, x);
+                    limit -= 1000;
+                    shown++;
+                }
             }
         }
         size_t at = std::min<size_t>(1, cands.size());
