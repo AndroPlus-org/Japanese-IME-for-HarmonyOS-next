@@ -1308,6 +1308,14 @@ int main(int argc, char** argv) {
             {"genkouwoizisuru", u"現行を維持する"},
             {"genkounomamakeisaisuru", u"原稿のまま掲載する"},
             {"genkounosisutemunokouseiwokangaeru", u"現行のシステムの構成を考える"},
+            {"onnsyawosibousitariyuu", u"御社を志望した理由"},
+            {"karehaonnsyawouketa", u"彼は恩赦を受けた"},
+            {"byouninnwokaihousuru", u"病人を介抱する"},
+            {"hitojitiwokaihousuru", u"人質を解放する"},
+            {"kikaiwotomeru", u"機械を止める"},
+            {"konokikaiwotyokusetuikasu", u"この機会を直接生かす"},
+            {"koutuuhiwoseisannsuru", u"交通費を精算する"},
+            {"syakkinnwoseisannsuru", u"借金を清算する"},
         };
         int bad = 0;
         for (auto& x : t) {
