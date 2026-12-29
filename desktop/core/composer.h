@@ -298,6 +298,7 @@ private:
     void after_pick(int old);
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
     bool is_completion(const u16& reading, const u16& surface) const;
+    int tab_start();   // 打っている間に Tab を押したとき、最初に選ぶ候補の位置
     void commit_all();
     void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
     void commit_text(const u16& t);

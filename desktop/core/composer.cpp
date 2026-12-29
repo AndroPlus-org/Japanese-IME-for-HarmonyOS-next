@@ -680,6 +680,21 @@ void Composer::commit_at_punct() {
     commit_shown();
 }
 
+// 打っている間に Tab を押したとき、最初に選ぶ候補の位置: 短縮よみで登録した語・決まり文句・予測のうち、いちばん上のもの。無ければ 1 位。
+// 短縮よみは候補の先頭に出しても打っている文字には反映しないので、予測と同じ扱いにする
+int Composer::tab_start() {
+    std::vector<u16> abbrevs;
+    if (dict_) {
+        const u16 key = to_halfwidth_ascii(kana_);
+        for (auto* es : {&dict_->entries(), &dict_->extra_entries()})   // 追加の辞書 (userdict.d) も
+            for (auto& e : *es)
+                if (e.pos == "abbrev" && to_halfwidth_ascii(e.reading) == key) abbrevs.push_back(e.word);
+    }
+    for (size_t i = 0; i < live_cands_.size(); i++)
+        if (contains(abbrevs, live_cands_[i]) || is_completion(kana_, live_cands_[i])) return int(i);
+    return 0;
+}
+
 bool Composer::press_input(const KeyEvent& ev) {
     // 提案の列: Shift+↓ / Shift+Tab で入り、←→ / Tab / Shift+Tab で選び、Enter・空白で確定、Esc・↑ で戻る。ほかのキーは列を出てふつうに
     if (sugg_focus_ >= 0) {
@@ -739,10 +754,8 @@ bool Composer::press_input(const KeyEvent& ev) {
             if (!live_cands_.empty()) {
                 int sel = 0;
                 pred_tab_.clear();
-                if (ev.key == Key::Tab)
-                    for (size_t i = 0; i < live_cands_.size(); i++)
-                        if (contains(live_pred_, live_cands_[i])) pred_tab_.push_back(int(i));
-                if (!pred_tab_.empty()) sel = pred_tab_[0];
+                // このフォークでは pred_tab_ (予測の中だけを回るときの位置) を入れない: 続けて Tab を押すと、普通の候補も順に選べる
+                if (ev.key == Key::Tab) sel = tab_start();
                 enter_single(live_cands_[sel], live_cands_, sel);
                 first_cands_ = live_cands_;
                 first_via_ = "live";
