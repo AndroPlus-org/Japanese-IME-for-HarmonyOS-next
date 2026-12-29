@@ -5713,7 +5713,7 @@ const NgWord kNgPredict[] = {
     {u"ヌード", u"ぬーど"}, {u"全裸", u"ぜんら"}, {u"陰毛", u"いんもう"}, {u"陰部", u"いんぶ"}, {u"性器", u"せいき"},
     {u"性交", u"せいこう"}, {u"売春", u"ばいしゅん"}, {u"援交", u"えんこう"}, {u"援助交際", u"えんじょこうさい"}, {u"姦", u"かん"},
     {u"肉便器", u"にくべんき"}, {u"精液", u"せいえき"}, {u"愛液", u"あいえき"}, {u"潮吹き", u"しおふき"}, {u"クンニ", u"くんに"},
-    {u"アナル", u"あなる"}, {u"素股", u"すまた"}, {u"乱交", u"らんこう"}, {u"ビッチ", u"びっち"}, {u"熟女", u"じゅくじょ"},
+    {u"アナル", u"あなる"}, {u"素股", u"すまた"}, {u"スマタ", u"すまた"}, {u"乱交", u"らんこう"}, {u"ビッチ", u"びっち"}, {u"熟女", u"じゅくじょ"},
     {u"人妻", u"ひとづま"}, {u"ハメ撮り", u"はめどり"}, {u"夜這い", u"よばい"}, {u"獣姦", u"じゅうかん"}, {u"ロリコン", u"ろりこん"},
     {u"うんこ", u"うんこ"}, {u"ウンコ", u"うんこ"}, {u"死ね", u"しね"}, {u"キチガイ", u"きちがい"}, {u"気違い", u"きちがい"},
     {u"基地外", u"きちがい"}, {u"ガイジ", u"がいじ"}, {u"池沼", u"ちしょう"}, {u"土人", u"どじん"},
@@ -5759,11 +5759,12 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         const uint16_t* r = (L.ver == 1 || i == lo) ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
         if (rn < np || memcmp(r, prefix, size_t(np) * 2)) break;          // prefix で始まる読みが尽きた
         if (rn == np || rn > np + max_extra) continue;                      // 打った読みそのもの・長すぎる読みは除く
-        // 順位は語のコスト (よく使う語ほど低い)。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
+        // 順位は語のコスト (よく使う語ほど低い) + 文の頭からその品詞へのつながりのコスト。語のコストは品詞の中での出やすさなので、
+        // それだけで並べると、めったに使わない活用形 (悪しかれ・解しろ・信ぜよ) が 明日・会社・審査 より上に来る。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
             if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
-                found.push_back({L.ent(j).cost, j});
+                found.push_back({L.ent(j).cost + L.conn(0, L.ent(j).lid), j});
     }
     std::sort(found.begin(), found.end(), [](const C& a, const C& b) { return a.cost < b.cost; });
     std::unordered_set<ustr> all;   // 候補の表記すべて (言いかけの形を見分けるため)
