@@ -23,7 +23,7 @@ using context_words::str;
 using std::string;
 
 constexpr int MIN_WORD = 40;        // これより少ない表記は入れない
-constexpr int MAX_EXAMPLES = 1500;  // 表記ごとに学ぶ文の数の上限
+constexpr int MAX_EXAMPLES = 4000;  // 表記ごとに学ぶ文の数の上限
 constexpr int MIN_FEATURE = 4;      // これより少ない手がかりは使わない
 constexpr size_t MAX_SURFACES = 12;
 constexpr int EPOCHS = 8;
