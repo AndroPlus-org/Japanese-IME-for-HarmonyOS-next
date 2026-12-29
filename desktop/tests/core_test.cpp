@@ -2018,6 +2018,15 @@ int main(int argc, char** argv) {
         }
     }
 
+    {   // 手で直して BOM が付いた辞書も読む (壊れたと見て退避しない)
+        const fs::path p = work / "ud_bom.json";
+        write_file_atomic(p, "\xEF\xBB\xBF[\n  {\"r\":\"しゅんち\",\"w\":\"瞬知\",\"p\":\"noun\"}\n]\n");
+        UserDict bd(p);
+        bd.refresh();
+        const auto got = bd.lookup(u"しゅんち");
+        expect("userdict with BOM", got.empty() ? u16() : got[0], u"瞬知");
+        if (!fs::exists(p)) { printf("FAIL userdict with BOM: moved away\n"); failures++; }
+    }
     // ---- ユーザー辞書
     std::string err = dict.add(u"しゅんてぃ", u"shunti", "noun", "");
     if (!err.empty()) { printf("FAIL userdict add: %s\n", err.c_str()); failures++; }
