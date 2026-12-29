@@ -3099,6 +3099,57 @@ int main(int argc, char** argv) {
         check("next kana: nothing pending", r.next_kana().empty());
     }
 
+    // ---- 打ちかけの n を「ん」とも読む (hon → 本)。見えている文と確定する文は同じ。母音を続ければ な行に戻る
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_pend_n.json", ec);
+        Learning nl(work / "learned_pend_n.json");
+        UserDict ud(work / "userdict_pend_n.json");
+        Composer p(&conv, &nl, &ud);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return std::find(cs.begin(), cs.end(), x) - cs.begin(); };
+        const std::pair<const char*, const char16_t*> tops[] = {{"hon", u"本"}, {"denwaban", u"電話番"}, {"ikimasen", u"行きません"}, {"kaban", u"カバン"}};
+        for (auto& [k, want] : tops) {
+            keys(p, k);
+            expect("pending n: candidate", p.view().cands[0], want);
+            keys(p, "{esc}");
+        }
+        keys(p, "siryoun");   // な行 (資料の) が続きそうな所では、1 位はそのまま
+        expect("pending n: stays", p.view().cands[0], u"資料");
+        keys(p, "{esc}hona");
+        check("pending n: vowel", at(u"本") == long(p.view().cands.size()) && p.view().text == u"ほな");
+        keys(p, "{esc}hon{bs}");
+        check("pending n: erased", at(u"本") == long(p.view().cands.size()) && p.view().text == u"ほ");
+        keys(p, "{esc}hon");
+        p.select_candidate(int(at(u"本")));
+        expect("pending n: picked", p.take_commit(), u"本");
+        check("pending n: learned under the whole reading", nl.lid_of(u"ほ", u"本") < 0 && nl.top(u"ほ").empty());
+        keys(p, "{esc}{esc}");
+        p.options.live_display = true;
+        keys(p, "nemurenakutehon");
+        const u16 seen = p.view().text;
+        expect("pending n: live display", seen, u"眠れなくて本");
+        keys(p, "{enter}");
+        expect("pending n: enter commits what is shown", p.take_commit(), seen);
+        p.options.live_wait = true;
+        keys(p, "hon");
+        p.flush_live();
+        keys(p, "n");
+        expect("pending n: live_wait, nn", p.view().text, u"本");
+        keys(p, "{esc}hon");
+        p.flush_live();
+        keys(p, "y");   // にゃ の途中。待っている間も、打った字は消えない
+        expect("pending n: live_wait, ny", p.view().text, u"ほny");
+        keys(p, "{bs}");
+        p.flush_live();
+        keys(p, "a");
+        expect("pending n: live_wait, vowel", p.view().text, u"ほな");
+        keys(p, "{esc}");
+    }
+
     // ---- ユーザー辞書に登録した語も予測に出す (短縮よみは打ち切ったときだけ)
     {
         std::error_code ec;

@@ -1135,6 +1135,7 @@ bool Composer::press_convert(const KeyEvent& ev) {
 }
 
 u16 Composer::sugg_note(const u16& x) const {
+    if (state_ == State::Input && contains(n_cands_, x)) return u16();   // 打ちかけの n を「ん」と読めば、そのままの変換
     if (contains(live_quasi_, x)) return u"組み立て中";
     // 候補の右に薄い字で添える種類 (Windows・Linux。スマホの青枠の代わり。2026-10-14)
     for (auto& pn : proof_notes_) if (pn.first == x) return pn.second;   // 校正: 理由 (二重敬語・慣用句・重言 …)
@@ -1394,6 +1395,7 @@ void Composer::select_candidate(int index) {
     if (state_ == State::Input) {   // 打っている間の候補: それを確定する
         if (live_pending_ || index < 0 || index >= int(live_cands_.size())) return;   // 待っている間の候補は今の読みと合わない
         u16 c = live_cands_[size_t(index)];
+        if (contains(n_cands_, c)) flush_romaji();   // 打ちかけの n を「ん」と読んだ候補
         romaji_.reset();   // 候補は打ちかけの字を含まない読みのもの
         {
             LogEvent e{"commit", kana_, c, ctx_, live_cands_, index};
@@ -1431,6 +1433,10 @@ void Composer::select_candidate(int index) {
 
 // ---------------------------------------------------------------- 打っている間の変換
 
+// 打ちかけの n を「ん」と読んだ変換のコストが、読まない変換よりこれだけ大きくなければ 1 位にする (TOP)・2 位に出す (LIST)。
+// TAIL は、前の 1 位に「ん」が付いただけのとき。文 1,070 の途中で n 1 つになった所を全部数えて決めた
+constexpr double N_TOP = 0, N_TAIL = -500, N_LIST = 3000;
+
 // 語の並びの読みをつないだもの
 static u16 frozen_prefix_reading(const std::vector<Word>& ws) {
     u16 r;
@@ -1467,31 +1473,8 @@ u16 Composer::live_key_now() const {
     return key;
 }
 
-void Composer::update_live() {
-    // 打っている間の変換は、候補の窓 (live) かリアルタイム変換 (live_display) のどちらかで要る。窓とは別に選べる (ユーザー 2026-10-14)
-    if (!(options.live || options.live_display) || state_ != State::Input || !conv_ || kana_.empty()) {
-        live_cands_.clear();
-        live_quasi_.clear();
-        live_key_.clear();
-        return;
-    }
-    u16 key = live_key_now();
-    if (key == live_key_) {   // 打ちかけの子音だけが増えた (Gi → Git)
-        if (romaji_.pending() != live_pend_) list_live();   // 英語の予測もこの中で入れ直す
-        else add_english();
-        return;
-    }
-    auto perf_t = std::chrono::steady_clock::now();
-    auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
-        const auto now = std::chrono::steady_clock::now();
-        const double ms = std::chrono::duration<double, std::milli>(now - perf_t).count();
-        if (perf_hook && ms >= 10) perf_hook(name, ms);
-        perf_t = now;
-    };
-    sync_user_dict();
-    perf_mark("live_userdict");
-    if (!calibrated_) calibrate();
-    perf_mark("live_calibrate");
+// 今の読みの変換。長い文や句読点の後では、前の結果の語をそのまま使い、後ろだけを変換する (使った字数を live_from_ に残す)
+Conversion Composer::live_conversion() {
     Conversion c;
     // 前の方の固定 (live_commit) をオフにしていると、長く打つほど 1 打ごとに読み全体を変換し直して打鍵が引っかかった
     // (132 字で 1 打 0.1 秒超・ブログの方の設定)。表示用には、前の結果の語の区切りのうち末尾から keep_ 字より前の分を使い回し、
@@ -1560,11 +1543,72 @@ void Composer::update_live() {
         }
         c.sugg = t.sugg;
         c.sugg_kinds = t.sugg_kinds;
+        c.cost = t.cost;
     } else {
         prime_keys(kana_);
         c = conv_->convert(conv_ctx(), kana_, kCandidates);
         typo_spans_ = conv_->typo_spans();
     }
+    live_from_ = pre_r;
+    live_pre_ = pre_s;
+    return c;
+}
+
+// 変換の候補を、覚えた語・括弧・挨拶などの決まりで並べ直す
+std::vector<u16> Composer::order_live(std::vector<u16> cands) {
+    if (unknown_.enabled()) {
+        size_t at = std::min<size_t>(1, cands.size());
+        for (auto& x : unknown_.candidates(kana_))
+            if (!contains(cands, x)) {
+                cands.insert(cands.begin() + long(at++), x);
+            }
+    }
+    add_brackets(kana_, cands);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
+    if (learning_) cands = learning_->apply_order(kana_, cands);
+    prefer_greetings(kana_, cands);
+    // 短縮よみ (よ → よろしくお願いします) は打っている途中の 1 位にしない (「よろこんで」の「よ」で一瞬出た。ブログの報告 2026-10-24)。
+    // 候補には残し、空白で変換したときは 1 位 (単発で変換したときだけ出る)
+    if (dict_ && cands.size() > 1) {
+        auto abbrev_top = [&](const std::vector<UserDict::Entry>& es) {
+            for (auto& e : es)
+                if (e.pos == "abbrev" && e.reading == kana_ && cands[0] == e.word) return true;
+            return false;
+        };
+        if (abbrev_top(dict_->entries()) || abbrev_top(dict_->extra_entries()))   // 追加の辞書 (userdict.d) の短縮よみも
+            std::rotate(cands.begin(), cands.begin() + 1, cands.begin() + 2);
+    }
+    return cands;
+}
+
+void Composer::update_live() {
+    // 打っている間の変換は、候補の窓 (live) かリアルタイム変換 (live_display) のどちらかで要る。窓とは別に選べる (ユーザー 2026-10-14)
+    if (!(options.live || options.live_display) || state_ != State::Input || !conv_ || kana_.empty()) {
+        live_cands_.clear();
+        live_quasi_.clear();
+        live_key_.clear();
+        n_cands_.clear();
+        n_top_.clear();
+        return;
+    }
+    u16 key = live_key_now();
+    if (key == live_key_) {   // 打ちかけの子音だけが増えた (Gi → Git)
+        if (romaji_.pending() != live_pend_) list_live();   // 英語の予測もこの中で入れ直す
+        else add_english();
+        return;
+    }
+    auto perf_t = std::chrono::steady_clock::now();
+    auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - perf_t).count();
+        if (perf_hook && ms >= 10) perf_hook(name, ms);
+        perf_t = now;
+    };
+    sync_user_dict();
+    perf_mark("live_userdict");
+    if (!calibrated_) calibrate();
+    perf_mark("live_calibrate");
+    Conversion c = live_conversion();
+    live_cost_ = c.cost;
     perf_mark("live_convert");
     live_paths_ = c.paths;
     apply_learned_words(c, conv_ctx());
@@ -1590,6 +1634,7 @@ void Composer::update_live() {
         }
         live_paths_ = c.paths;
         live_words_ = c.words;
+        live_cost_ = INFINITY;
         key = conv_ctx() + u'\x01' + kana_;
         std::vector<std::pair<int, int>> spans;
         for (auto& sp : typo_spans_)
@@ -1611,29 +1656,7 @@ void Composer::update_live() {
         live_sugg_kinds_.push_back(i < c.sugg_kinds.size() ? c.sugg_kinds[i] : 0);
     }
     sort_sugg_flow();
-    std::vector<u16> cands = c.cands;
-    if (unknown_.enabled()) {
-        size_t at = std::min<size_t>(1, cands.size());
-        for (auto& x : unknown_.candidates(kana_))
-            if (!contains(cands, x)) {
-                cands.insert(cands.begin() + long(at++), x);
-            }
-    }
-    add_brackets(kana_, cands);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
-    if (learning_) cands = learning_->apply_order(kana_, cands);
-    prefer_greetings(kana_, cands);
-    // 短縮よみ (よ → よろしくお願いします) は打っている途中の 1 位にしない (「よろこんで」の「よ」で一瞬出た。ブログの報告 2026-10-24)。
-    // 候補には残し、空白で変換したときは 1 位 (単発で変換したときだけ出る)
-    if (dict_ && cands.size() > 1) {
-        auto abbrev_top = [&](const std::vector<UserDict::Entry>& es) {
-            for (auto& e : es)
-                if (e.pos == "abbrev" && e.reading == kana_ && cands[0] == e.word) return true;
-            return false;
-        };
-        if (abbrev_top(dict_->entries()) || abbrev_top(dict_->extra_entries()))   // 追加の辞書 (userdict.d) の短縮よみも
-            std::rotate(cands.begin(), cands.begin() + 1, cands.begin() + 2);
-    }
-    live_base_ = std::move(cands);
+    live_base_ = order_live(c.cands);
     live_raw_ = raw_valid_ && frozen_.empty() ? raw_ : u16();
     list_live();
 }
@@ -1660,10 +1683,57 @@ std::vector<u16> Composer::greeting_preds(const std::vector<u16>& next) const {
     return out;
 }
 
+// 打ちかけの n を「ん」と読んだときの候補を作る (hon → 本。n を打ち切るまで ほ・ホ しか出なかった)。このまま Enter を押したときと
+// 同じ答えになるよう、読みと打ちかけを一時だけその形にして変換する。続けて母音を打てば、な行の読みで変換し直す
+void Composer::list_n() {
+    n_cands_.clear();
+    n_top_.clear();
+    n_read_ = kana_;
+    if (romaji_.pending() != u"n" || romaji_.next_kana().empty() || romaji_.next_kana().back() != u"ん" || caret_ != kana_.size() || live_key_ != live_key_now()) return;
+    const Romaji rom = romaji_;
+    const std::vector<std::pair<int, int>> spans = typo_spans_;
+    const size_t from = live_from_;
+    const u16 pre = live_pre_;
+    double cost = live_cost_;
+    Conversion c;
+    std::vector<u16> cands;
+    kana_ += romaji_.flush();
+    caret_ = kana_.size();
+    c = live_conversion();
+    if (std::find(c.sugg_kinds.begin(), c.sugg_kinds.end(), 8) == c.sugg_kinds.end()) {   // 打ち間違いの直しになるものは出さない
+        apply_learned_words(c, conv_ctx());
+        fix_homophones(conv_ctx(), c);
+        drop_hidden(kana_, c);
+        cands = order_live(c.cands);
+    }
+    const bool same = live_from_ == from;
+    kana_ = n_read_;
+    caret_ = kana_.size();
+    romaji_ = rom;
+    if (!cands.empty() && (std::isinf(cost) || !same)) {   // 前の方を固定した直後など: 比べる変換も同じ区切りでする
+        Conversion k = conv_->convert(conv_ctx() + live_pre_, kana_.substr(live_from_), 1);
+        cost = k.cost;
+    }
+    live_from_ = from;
+    live_pre_ = pre;
+    typo_spans_ = spans;
+    if (cands.empty()) return;
+    const double d = c.cost - cost;
+    const bool tail = !live_base_.empty() && cands[0] == live_base_[0] + u"ん";   // 痛い + ん は 痛いの・痛いな の途中のことが多い
+    if (d >= (tail ? N_TAIL : N_LIST)) return;
+    const bool top = d < (tail ? N_TAIL : N_TOP);
+    if (top) n_top_ = cands[0];
+    cands.resize(std::min<size_t>(cands.size(), top ? 3 : 1));
+    n_cands_ = std::move(cands);
+}
+
 void Composer::list_live() {
     std::vector<u16> cands = live_base_;
     std::vector<u16> fixed_extras;
     live_top_ = cands.empty() ? kana_ : cands[0];
+    list_n();
+    for (auto& x : n_cands_) cands.erase(std::remove(cands.begin(), cands.end(), x), cands.end());
+    if (!n_top_.empty()) cands.insert(cands.begin(), n_top_);
     // 打ちかけの子音があれば、次のかながそれに合う語だけを予測に出す (さい + k → さいか…・さいき…)。
     // 合う語が無ければ何も出さない (打った字と食い違う語が残っても選べない)
     live_pend_ = romaji_.pending();
@@ -1742,12 +1812,18 @@ void Composer::list_live() {
             live_pred_.push_back(x);
             inserted++;
         }
-        for (auto& x : titles)
-            if (!contains(cands, x) && !gone(kana_, x)) {
-                cands.push_back(x);
-                live_pred_.push_back(x);
-            }
     }
+    if (!n_cands_.empty()) {   // ん と読んだ候補の残りは予測の後ろ。1 位にしないときは 1 位のすぐ後ろ
+        const bool top = !n_top_.empty();
+        const size_t at = std::min(cands.size(), top ? 1 + live_pred_.size() : size_t(1));
+        for (auto& x : n_cands_) cands.erase(std::remove(cands.begin() + long(std::min<size_t>(1, cands.size())), cands.end(), x), cands.end());
+        cands.insert(cands.begin() + long(std::min(at, cands.size())), n_cands_.begin() + (top ? 1 : 0), n_cands_.end());
+    }
+    for (auto& x : titles)
+        if (!contains(cands, x) && !gone(kana_, x)) {
+            cands.push_back(x);
+            live_pred_.push_back(x);
+        }
     if (phrase) {
         u16 t = phrase->text;
         cands.erase(std::remove(cands.begin(), cands.end(), t), cands.end());
@@ -3060,6 +3136,8 @@ void Composer::confirm_live(const u16& top) {
 }
 
 void Composer::commit_all() {
+    for (auto& s : segs_)   // Tab で選んだ、打ちかけの n を「ん」と読んだ候補: 覚える読みにも「ん」を足す
+        if (s.reading == n_read_ && contains(n_cands_, s.surface)) s.reading += u'ん';
     u16 t, reading;
     std::vector<u16> segs;
     int changed = 0;
@@ -3551,14 +3629,17 @@ void Composer::rebuild_view() {
                 }
                 if (same) pv.clear();
             }
-            v.text = fz + (options.space_literal ? settle_spaces(live_top_) : live_top_) + pv;
+            const bool nn = !n_top_.empty() && p == u"n";   // n を「ん」と読んだ変換には、打ちかけの n を重ねない
+            const u16& top = nn ? n_top_ : live_top_;
+            if (nn) pv.clear();
+            v.text = fz + (options.space_literal ? settle_spaces(top) : top) + pv;
             v.caret = int(v.text.size());
             if (!live_top_.empty()) {
                 // 打ち間違いを直して 1 位にしたときは、直した所 (打ったままの変換 = 次の候補と違う所) を別の印で見せる
                 // (ユーザー 2026-10-23「一瞬 打ち間違えた? と思う。一発で直ってるときはわかるように」)
-                const int n = int(live_top_.size());
+                const int n = int(top.size());
                 int a = 0, b = n;
-                if (!typo_top_.empty() && live_top_ == typo_top_) {
+                if (!nn && !typo_top_.empty() && live_top_ == typo_top_) {
                     u16 lit;
                     for (auto& x : live_cands_) if (x != typo_top_) { lit = x; break; }
                     if (!lit.empty()) {
@@ -3575,10 +3656,12 @@ void Composer::rebuild_view() {
                     v.spans.push_back({f, n, SpanKind::Converted});
                 }
             }
-            if (!p.empty()) v.spans.push_back({f + int(live_top_.size()), int(p.size()), SpanKind::Input});
+            if (!p.empty() && !nn) v.spans.push_back({f + int(live_top_.size()), int(p.size()), SpanKind::Input});
         } else if (live_stale()) {
-            const u16 top = options.space_literal ? settle_spaces(live_top_) : live_top_;
-            const u16 rest = kana_.substr(live_read_.size()) + p;
+            const bool n = !n_top_.empty() && kana_ + p != live_read_ && kana_.compare(live_read_.size(), 1, u"ん") == 0;   // 「ん」と読んで見せていて、そのとおり打たれた
+            const u16& lt = n ? n_top_ : live_top_;
+            const u16 top = options.space_literal ? settle_spaces(lt) : lt;
+            const u16 rest = kana_.substr(live_read_.size() + (n ? 1 : 0)) + p;
             v.text = fz + top + rest;
             v.caret = int(v.text.size());
             v.spans.push_back({f, int(top.size()), SpanKind::Converted});

@@ -2,6 +2,7 @@
 #pragma once
 #include <cstddef>
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <thread>
 #include <vector>
@@ -43,6 +44,7 @@ struct Conversion {
     // 提案 (set_suggest がオンのとき): 打ち間違いの直し・日付・住所・英単語・絵文字・顔文字・かっこ など、候補に混ぜないもの
     std::vector<u16> sugg;
     std::vector<int> sugg_kinds;   // engine.h の KKC_SUGGEST_*
+    double cost = NAN;             // いちばん安い経路のコスト (分からなければ NAN)
 };
 
 class Converter {

@@ -470,6 +470,7 @@ bool Converter::convert_once(const u16& ctx, const u16& kana, int max, Conversio
         std::vector<int32_t> cnt(PM), pe(WC), pl(WC);
         std::vector<uint16_t> tx(TC);
         int np = kkc_last_paths(e_, PM, costs.data(), cnt.data(), pe.data(), pl.data(), WC, tx.data(), TC);
+        if (np > 0) out.cost = costs[0];
         std::vector<std::pair<double, std::vector<TreeWord>>> paths;
         size_t wi = 0, ti = 0;
         for (int p = 0; p < np; p++) {
