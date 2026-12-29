@@ -2701,6 +2701,20 @@ int main(int argc, char** argv) {
     printf("     tab sel %d: %s\n", c.view().cand_sel, c.view().cand_sel >= 0 && c.view().cand_sel < int(c.view().cands.size()) ? u8(c.view().cands[size_t(c.view().cand_sel)]).c_str() : "-");
     keys(c, "{esc}{esc}");
 
+    // ---- Tab は決まり文句からも選べる (先頭の決まり文句を飛ばして、ひらがな・カタカナの続きだけを回っていた)
+    keys(c, "otukaresamade");
+    {   // 同じ読みで始まる決まり文句が 2 つあれば両方
+        const auto cs = c.view().cands;
+        expect("set phrase: first", cs.empty() ? u"" : cs[0], u"お疲れ様でした");
+        if (std::find(cs.begin(), cs.end(), u"お疲れ様です") - cs.begin() <= 2) printf("ok   set phrase: second\n");
+        else { printf("FAIL set phrase: second\n"); failures++; }
+    }
+    keys(c, "{esc}{esc}yorosikuo{tab}");
+    expect("tab: set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{tab}{S-tab}");
+    expect("tab: back to the set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{esc}{esc}");
+
     // ---- スペースで変換した後も、文節が 1 つなら予測を候補に足す (1 位は変えない・打った読みでは覚えない)
     {
         std::error_code ec;
