@@ -1349,6 +1349,22 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     if (keep_hit) fixed_extras.push_back(x);
 }
 
+// ユーザー辞書の読みが英数字・記号の語を、打ったキーで引く。ローマ字でかなに変わった読み (addr → あっdr) では当たらない。
+// 全部かなに読める綴りと同じ語 (sakura → Sakura) は入れない (add_latin_hint が 2 番目に出す)
+std::vector<u16> Composer::typed_words() const {
+    std::vector<u16> out;
+    if (!dict_ || !raw_valid_ || raw_.empty() || !frozen_.empty()) return out;
+    const bool all_kana = romaji_.pending().empty() && std::none_of(kana_.begin(), kana_.end(), [](char16_t c) { return c < 0x80; });
+    for (auto* es : {&dict_->entries(), &dict_->extra_entries()})
+        for (auto& e : *es) {
+            if (e.reading.size() != raw_.size() || to_halfwidth_ascii(e.reading) != raw_) continue;
+            if (all_kana && latin_key(e.word) == latin_key(raw_)) continue;
+            if (!learning_ || !learning_->hidden(kana_, e.word)) push_unique(out, e.word);
+        }
+    if (learning_ && out.size() > 1) out = learning_->apply_order(kana_, out);
+    return out;
+}
+
 void Composer::select_suggestion(int index) {
     if (state_ != State::Input || index < 0 || index >= int(live_sugg_.size())) return;
     flush_romaji();
@@ -1673,6 +1689,11 @@ void Composer::update_live() {
             cands.insert(cands.begin(), *it);
             if (*it == live_phrase_) live_phrase_.clear();   // 自分で登録した語なら予測として除かない
         }
+    }
+    {   // 打っている途中は 1 位にしない (ローマ字の途中の綴りと同じことがある: ok と おかね)。空白で変換したときに 1 位
+        size_t at = std::min<size_t>(1, cands.size());
+        for (auto& x : typed_words())
+            if (!contains(cands, x)) cands.insert(cands.begin() + long(at++), x);
     }
     if (cands.empty()) cands.push_back(kana_);
     // 提案は別の行をやめて候補に混ぜる (種類は View::cand_notes で右に添える) (スマホ版と同じ。ユーザー 2026-10-14)。選んでも学習はしない
@@ -2486,6 +2507,15 @@ void Composer::convert_all() {
         // 文節が 1 つなら予測も候補に (スマート → スマートフォン)。1 位と近い候補の邪魔をしないよう 4 番目から (ユーザー 2026-12-24)
         if (segs_.empty() && rest.size() == 1)
             whole_.insert(whole_.begin() + long(std::min<size_t>(3, whole_.size())), live_pred_.begin(), live_pred_.end());
+    }
+    if (segs_.empty()) {
+        const std::vector<u16> typed = typed_words();
+        if (!typed.empty()) {
+            rest.assign(1, Seg{kana_, typed[0]});
+            tree_.clear();
+            whole_.erase(std::remove_if(whole_.begin(), whole_.end(), [&](const u16& x) { return contains(typed, x); }), whole_.end());
+            whole_.insert(whole_.begin(), typed.begin(), typed.end());
+        }
     }
     // まるにじゅういち は 丸|二十一 に分かれて、文全体の候補の ㉑ が出せなくなる。丸数字があるときは 1 つの文節で出す (2026-12-24)
     if (rest.size() > 1 && std::any_of(whole_.begin(), whole_.end(), [](const u16& x) {
