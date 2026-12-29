@@ -1087,6 +1087,11 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < big.size() && i < 3; i++) has_big = has_big || big[i] == u"2000円" || big[i] == u"2,000円";
         if (has_big) printf("ok   number にせんえん top 3\n");
         else { printf("FAIL number にせんえん top 3\n"); failures++; }
+        // 促音で読む小数 (いってんご・じゅってんご)。発展後・言ってんの は小数にしない
+        struct { const char16_t *r, *want; } dec[] = {
+            {u"いってんごばい", u"1.5倍"}, {u"じゅってんごぱーせんと", u"10.5パーセント"}, {u"にじゅってんさん", u"20.3"},
+            {u"さんてんいちよん", u"3.14"}, {u"けいざいのはってんご", u"経済の発展後"}, {u"なにいってんの", u"なに言ってんの"}};
+        for (auto& x : dec) expect("decimal", top(x.r), x.want);
         auto typed = cands(u"2000");
         if (!typed.empty() && typed[0] == u"2000") printf("ok   digits typed stay: %s\n", u8(typed[0]).c_str());
         else { printf("FAIL digits typed stay\n"); failures++; }

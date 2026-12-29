@@ -671,7 +671,10 @@ void number_edges(const Lex& L, const ustr& r, std::vector<Edge>& out) {
         for (size_t s = 0; s < p; s++) {
             int64_t v = 0;
             const ustr head = r.substr(s, p - s);
+            bool sk;
             if (head == U"れい" || head == U"ぜろ") v = 0;
+            // いってんご (1.5)・じゅってんご (10.5)。はってん は 発展 と読みが同じなので入れない。小数が「に」だけなら助詞かもしれない (10点に)
+            else if ((ends_with(head, U"いっ") || ends_with(head, U"じゅっ") || ends_with(head, U"じっ")) && frac != U"2" && parse(head, v, sk)) {}
             else if (!parse_num(head, v) || number_continues(r, s, p)) continue;
             out.push_back({int(s), int(e), digits(v, false) + U"." + frac, L.num_arabic, L.num_arabic, 3000, K_NUM});
             break;   // いちばん長い先頭だけ
