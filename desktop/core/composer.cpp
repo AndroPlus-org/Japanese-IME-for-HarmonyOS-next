@@ -796,7 +796,8 @@ bool Composer::press_input(const KeyEvent& ev) {
                     // 短縮よみで登録した語も予測と一緒に回る (候補の先頭に出るが打っている間の 1 位にはしないので、予測から始めると飛ばしてしまう)
                     const std::vector<u16> abbrevs = live_pred_.empty() ? std::vector<u16>() : abbrev_words(kana_);
                     for (size_t i = 0; i < live_cands_.size(); i++)
-                        if (contains(live_pred_, live_cands_[i]) || contains(abbrevs, live_cands_[i])) pred_tab_.push_back(int(i));
+                        if (contains(live_pred_, live_cands_[i]) || contains(abbrevs, live_cands_[i]) ||
+                            (!live_pred_.empty() && live_cands_[i] == live_phrase_)) pred_tab_.push_back(int(i));   // 決まり文句も予測
                 }
                 if (!pred_tab_.empty()) sel = pred_tab_[0];
                 enter_single(live_cands_[sel], live_cands_, sel);

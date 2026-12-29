@@ -2553,6 +2553,13 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
     }
 
+    // ---- Tab は決まり文句からも選べる (先頭の決まり文句を飛ばして、ひらがな・カタカナの続きだけを回っていた)
+    keys(c, "yorosikuo{tab}");
+    expect("tab: set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{tab}{S-tab}");
+    expect("tab: back to the set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{esc}{esc}");
+
     // ---- スペースで変換した後も、文節が 1 つなら予測を候補に足す (1 位は変えない・打った読みでは覚えない)
     {
         std::error_code ec;
