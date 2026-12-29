@@ -4694,6 +4694,20 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         } else {
             nbest(e->lex, E, n, e->last_u.data(), M.beta, M.gamma, 10, maxout, res, &e->last_segs, e->last_cost);
         }
+        // 数 + 助数詞の読み (よじ・じゅっこ・はっぴき) で、1 位が辞書に無い、かなのままの形のときは、候補にある漢数字の形 (十個) を 1 位に
+        // (下でアラビア数字にする)
+        if (!res.empty() && (res[0] == r || res[0] == to_kata(r)) &&   // 例: ジュッコ
+            std::none_of(E.begin(), E.end(), [&](const Edge& ed) { return ed.kind == K_DICT && ed.s == 0 && ed.e == n && ed.surf == res[0]; })) {
+            int64_t v = 0;
+            for (char32_t head : counter_reading(r, 0, size_t(n), v)) {
+                auto it = std::find(res.begin(), res.end(), kanji(v) + head);
+                if (v < 2 || it == res.end()) continue;
+                std::rotate(res.begin(), it, it + 1);
+                res.insert(res.begin(), digits(v, false) + head);
+                e->last_segs = {{n, int(res[0].size()), e->lex.num_arabic, e->lex.noun}};
+                break;
+            }
+        }
         if (!res.empty()) {
             // アラビア数字を 1 位、元の漢数字を 2 位、カンマつき (5,000兆円) を 3 位に
             const ustr ar = arabicize(r, res[0], e->last_segs);
