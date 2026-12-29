@@ -850,6 +850,10 @@ std::vector<Phrase> group_phrases(const std::vector<Word>& words) {
                 attach = false;
                 head = true;
             }
+            // 数のすぐ後ろの 1 字の単位 (1,000|円・2026年12|月) では切らない
+            const u16& ps = out.back().surface;
+            if (!head && w.surface.size() == 1 && w.surface[0] >= 0x4E00 && w.surface[0] <= 0x9FFF &&
+                (ascii_digit(ps.back()) || (ps.back() >= u'０' && ps.back() <= u'９'))) attach = true;
             // 辞書に無い語 (かなのまま・カタカナ) は名詞の ID なので自立語になる
         }
         if ((attach || head) && !out.empty()) {

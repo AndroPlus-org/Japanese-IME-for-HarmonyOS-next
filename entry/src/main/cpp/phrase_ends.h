@@ -48,6 +48,7 @@ inline int kkc_phrase_ends(kkc_engine* e, const uint16_t* kana, int nk, const ui
                 attach = false;
                 head = true;
             }
+            if (!head && tl == 1 && s[0] >= 0x4E00 && s[0] <= 0x9FFF && (digit(s[-1]) || (s[-1] >= u'０' && s[-1] <= u'９'))) attach = true;   // 数のすぐ後ろの 1 字の単位
         }
         if ((attach || head) && n > 0) {
             out[n - 1] = re;

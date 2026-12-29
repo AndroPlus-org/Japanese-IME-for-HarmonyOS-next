@@ -1728,6 +1728,13 @@ int main(int argc, char** argv) {
             else { printf("FAIL number forms %s: found %d bad %d dated %d\n", x.k, found, bad, dated); failures++; }
             keys(c, "{esc}{esc}");
         }
+        // 数の途中で文節を切らない (1,|000|円)
+        for (auto& x : {std::pair<const char16_t*, const char16_t*>{u"1,000えん", u"1,000円"}, {u"3.14", u"3.14"}, {u"1.5ばい", u"1.5倍"},
+                        {u"2026ねん12がつ25にち", u"2026年|12月|25日"}, {u"りんごは1,000えんです", u"りんごは|1,000円です"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", x.first, 10).words)) got += (got.empty() ? u"" : u"|") + p.surface;
+            expect("number phrase", got, x.second);
+        }
     }
 
     // ---- 候補の続き: 最後のページまで進むと読み足す (30 件で切れない)
