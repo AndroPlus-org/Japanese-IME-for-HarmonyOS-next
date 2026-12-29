@@ -2801,6 +2801,98 @@ int main(int argc, char** argv) {
         keys(p, "{esc}");
     }
 
+    // ---- 予測で選んだ語を、語の読みで覚えて次から前に出す。変換の 1 位は動かさない
+    {
+        std::error_code ec;
+        const fs::path dir = work / "picked";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+        const fs::path file = dir / "learned.json", udf = dir / "userdict.json";
+        Learning pl(file);
+        UserDict ud(udf);
+        ud.add(u"さいたにさん", u"才谷さん", "noun", "");
+        Composer p(&conv, &pl, &ud);
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return int(std::find(cs.begin(), cs.end(), x) - cs.begin()); };
+        auto has = [&](const u16& x) { return at(x) < int(p.view().cands.size()); };
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto type = [&](const std::string& k) { p.cancel(); p.take_commit(); p.reset_history(); keys(p, k); };   // 左の文脈なしで打つ
+        auto learned = [&](const u16& r, const u16& x) {   // 読み r の語として覚えているか
+            const auto close = pl.completions(r.substr(0, r.size() - 1), 2), past = pl.completions(r, 2);
+            return std::find(close.begin(), close.end(), x) != close.end() && std::find(past.begin(), past.end(), x) == past.end();
+        };
+        auto votes = [&](const u16& r) { return learned(r, r == u"さいきん" ? u"最近" : u"確認"); };
+        type("sai");
+        const u16 top = p.view().cands[0];
+        check("picked prediction: before", !has(u"最近"));
+        type("saik{tab}{enter}");
+        expect("picked prediction: commit", p.take_commit(), u"最近");
+        check("picked prediction: the word's reading", votes(u"さいきん") && pl.counts(u"さい").empty());
+        type("sai");
+        check("picked prediction: next time", at(u"最近") == 2 && p.view().cands[0] == top);   // 登録した語の次
+        check("picked prediction: conversion is not touched", pl.top(u"さいきん").empty() && pl.strong(1).empty());
+        pl.confirm(u"さいきん", u"細菌");
+        check("picked prediction: confirming another word is not counted", pl.top(u"さいきん").empty() && pl.counts(u"さいきん").size() == 1);
+        {
+            Learning again(file);   // 書いたものを読み直しても同じ
+            const auto c = again.completions(u"さい", 2);
+            check("picked prediction: saved", c.size() == 1 && c[0] == u"最近");
+        }
+        // 文脈が増えても、予測の票は押し出さない
+        for (char16_t c = u'あ'; c < u'あ' + 20; c++) pl.record(u"さいきん", u"細菌", 1, u16(2, c));
+        check("picked prediction: kept with many contexts", pl.completions(u"さい", 2).size() == 2);
+        pl.forget(u"さいきん", u"細菌");
+        // 確定の取り消し: 1 度ずつ戻る
+        type("saik{tab}{enter}");
+        p.undo_commit();
+        check("picked prediction: undo", votes(u"さいきん"));
+        pl.forget(u"さいきん", u"最近");
+        type("saik{tab}{enter}");
+        p.undo_commit();
+        check("picked prediction: undo, first pick", !votes(u"さいきん") && pl.counts(u"さいきん").empty());
+        // 時間を指定した消去
+        type("saik{tab}{enter}");
+        type("saik{tab}{enter}");
+        forget_recent(dir, 0, "L");
+        check("picked prediction: recent learning erased", !votes(u"さいきん") && pl.counts(u"さいきん").empty());
+        // 文の途中は最後の語だけ。左の文に合わない語は、選んだことがあっても出さない
+        type("siryouwokakun{tab}{enter}");
+        expect("picked prediction: sentence", p.take_commit(), u"資料を確認");
+        check("picked prediction: only the last word", votes(u"かくにん") && pl.counts(u"しりょうをかくにん").empty() && pl.counts(u"しりょう").empty());
+        type("kaku");
+        check("picked prediction: the last word alone", at(u"確認") == 1);
+        type("kaisy{tab}{enter}");
+        expect("picked prediction: another word", p.take_commit(), u"会社");
+        type("sigotowokai");
+        check("picked prediction: does not fit the left word", !has(u"仕事を会社"));
+        type("kai");
+        check("picked prediction: fits here", at(u"会社") == 1);
+        // 消した予測は、選んだことがあっても出さない
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        keys(p, "{tab}");
+        p.press(del);
+        type("kai");
+        check("picked prediction: deleted", !has(u"会社"));
+        // 決まり文句・登録した語も、その読みで
+        type("otukaresama{tab}{enter}");
+        type("otuk");
+        check("picked prediction: set phrase", has(u"お疲れ様でした"));
+        type("sait{tab}{enter}");
+        expect("picked prediction: registered word", p.take_commit(), u"才谷さん");
+        check("picked prediction: registered word's reading", learned(u"さいたにさん", u"才谷さん") && pl.counts(u"さいたにさん").size() == 1);
+        // 何も残さない所では覚えない
+        for (bool* off : {&p.options.private_mode, &p.options.secure_field}) {
+            *off = true;
+            type("saik{tab}{enter}");
+            *off = false;
+            check("picked prediction: private", !votes(u"さいきん"));
+        }
+    }
+
     // ---- ユーザー辞書に登録した語も予測に出す (短縮よみは打ち切ったときだけ)
     {
         std::error_code ec;

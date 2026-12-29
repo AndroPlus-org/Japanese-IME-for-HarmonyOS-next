@@ -1418,6 +1418,7 @@ void Composer::select_candidate(int index) {
         unknown_save();
         if (flow && !quiet() && contains(sugg_set_, c)) flow->record_suggest(c);
         completed_ = is_completion(kana_, c);
+        if (completed_) learn_completion(c);
         commit_text(frozen_surface() + c);
         to_idle();
         rebuild_view();
@@ -1743,7 +1744,9 @@ void Composer::list_live() {
     // 合う語が無ければ何も出さない (打った字と食い違う語が残っても選べない)
     live_pend_ = romaji_.pending();
     const std::vector<u16> next = caret_ == kana_.size() ? romaji_.next_kana() : std::vector<u16>();
-    // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで
+    live_next_ = next;
+    live_mid_.clear();
+    // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで (学習した語があれば 4 つ)
     // 消した予測は、読みを続けて打っても・打ち直して短い読みになっても出さない (消した記録の読みは、消したときまでに打った分)
     std::vector<std::pair<u16, u16>> removed;
     if (learning_) removed = learning_->hidden_list();
@@ -1770,7 +1773,9 @@ void Composer::list_live() {
         std::vector<u16> comp;
         if (dict_) for (auto& x : dict_->completions(kana_, 2, next)) push_unique(comp, x);   // 自分で登録した語
         for (auto& x : phrases) push_unique(comp, x);
-        if (learning_) for (auto& x : learning_->completions(kana_, 2, next)) push_unique(comp, x);
+        const std::vector<u16> learned = learning_ ? learning_->completions(kana_, 2, next) : std::vector<u16>();
+        for (auto& x : learned) push_unique(comp, x);
+        const int most = learned.empty() ? 3 : 4;   // 学習した語があれば 1 つ増やす (会議室 を選んだ後、かいぎ で 会議 が押し出されて出なくなった)
         for (auto& x : greeting_preds(next)) push_unique(comp, x);
         std::vector<int32_t> comp_costs;
         const std::vector<u16> dict_comp = conv_->complete_next(kana_, next, 4, 6, 0, &comp_costs);
@@ -1783,10 +1788,13 @@ void Composer::list_live() {
             const size_t n = p.surface.size();
             if (p.reading.size() >= 2 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
                 const u16 head = live_top_.substr(0, live_top_.size() - n);
+                live_mid_s_ = head.size();
+                live_mid_r_ = kana_.size() - p.reading.size();
+                const size_t whole = comp.size();
                 auto longer = [&](const u16& x) { return p.reading.size() >= 3 && x.size() > n && x.compare(0, n, p.surface) == 0; };
-                if (learning_)
-                    for (auto& x : learning_->completions(p.reading, 2, next))
-                        if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
+                const std::vector<u16> picked = learning_ ? learning_->completions(p.reading, 2, next) : std::vector<u16>();
+                for (auto& x : picked)
+                    if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
                 int left = 0;   // 最後の文節のすぐ左の語
                 size_t r = p.reading.size();
                 for (size_t i = live_words_.size(); i-- > 0 && r > 0; r -= std::min(r, live_words_[i].reading.size())) left = i ? live_words_[i - 1].rid : 0;
@@ -1797,20 +1805,26 @@ void Composer::list_live() {
                 // 表記の続かない語 (資料を書くに → 資料を確認) は、左に合うよく使う語だけを 2 つまで。打った字が少ないうちは厳しく、
                 // 2 つ目はさらに厳しく見る (コストの上限は、文 1,142 の途中の 1 打ごとに、当たった語と外れた語を数えて決めた)
                 int limit = 4000 + 1000 * (int(p.reading.size()) - 2 + (next.empty() ? 0 : 1)), shown = 0;
-                for (size_t i = 0; i < words.size() && shown < 2; i++) {
+                // 前に選んだ語は先に見て、上限を 1 字分だけ緩める (左の文に合わない語は、選んだことがあっても出さない)
+                std::vector<size_t> order;
+                for (bool mine : {true, false})
+                    for (size_t i = 0; i < words.size(); i++) if (contains(picked, words[i]) == mine) order.push_back(i);
+                for (size_t i : order) {
                     const u16 x = head + words[i];
-                    if (costs[i] > limit) break;
+                    if (shown >= 2) break;
+                    if (costs[i] > limit + (contains(picked, words[i]) ? 1000 : 0)) continue;
                     if (longer(words[i]) || gone(p.reading, words[i]) || contains(cands, x)) continue;
                     push_unique(comp, x);
                     limit -= 1000;
                     shown++;
                 }
+                live_mid_.assign(comp.begin() + long(whole), comp.end());
             }
         }
         size_t at = std::min<size_t>(1, cands.size());
         int inserted = 0;
         for (auto& x : comp) {
-            if (inserted >= 3) break;
+            if (inserted >= most) break;
             if (contains(cands, x) || (phrase && x == phrase->text)) continue;
             if (gone(kana_, x)) continue;
             cands.insert(cands.begin() + long(at++), x);
@@ -2843,6 +2857,26 @@ bool Composer::is_completion(const u16& reading, const u16& surface) const {
     return reading == kana_ && (contains(live_pred_, surface) || (!live_phrase_.empty() && surface == live_phrase_));
 }
 
+// 予測で選んだ語を、打ちかけの読みではなく語の読みで数える (さい で選んだ 最近 は さいきん)。文の途中の予測は最後の語だけ。
+// 読みは予測の出どころ (登録した語・決まり文句・学習)、辞書の順に探し、決まらなければ覚えない
+void Composer::learn_completion(const u16& surface) {
+    if (!learning_ || quiet()) return;
+    const bool mid = contains(live_mid_, surface);
+    const u16 word = mid ? surface.substr(live_mid_s_) : surface, prefix = mid ? kana_.substr(live_mid_r_) : kana_;
+    auto fits = [&](const u16& r) { return r.size() > prefix.size() && r.compare(0, prefix.size(), prefix) == 0 && continues_with(r, prefix.size(), live_next_); };
+    u16 reading;
+    auto look = [&](const u16& r, const u16& s) { if (reading.empty() && s == word && fits(r)) reading = r; };
+    if (dict_) {
+        for (auto& e : dict_->entries()) look(e.reading, e.word);
+        for (auto& e : dict_->extra_entries()) look(e.reading, e.word);
+    }
+    each_set_phrase([&](const char16_t* r, const char16_t* s) { look(r, s); });
+    if (reading.empty()) reading = learning_->completion_reading(prefix, word, live_next_);
+    if (reading.empty() && conv_)
+        for (auto& r : conv_->readings_of(word)) if (conv_->has_word(r, word)) look(r, word);
+    if (!reading.empty()) new_learn_.push_back(learning_->record_next(reading, word));
+}
+
 // 選んだ文の経路と 1 位の語を比べて、両方の語の区切りがそろう所ごとに、表記が違えば数える (読み全体だけだと次の文に効かない)
 void Composer::learn_picked_words(const u16& picked) {
     for (auto& path : live_paths_) {
@@ -2929,7 +2963,10 @@ void Composer::commit_all() {
         t += s.surface;
         reading += s.reading;
         segs.push_back(s.surface);
-        completed_ |= is_completion(s.reading, s.surface);
+        if (is_completion(s.reading, s.surface)) {
+            completed_ = true;
+            learn_completion(s.surface);
+        }
         if (s.changed) {
             changed++;
             if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));

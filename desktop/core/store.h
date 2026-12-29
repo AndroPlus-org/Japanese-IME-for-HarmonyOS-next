@@ -40,6 +40,11 @@ public:
     // left = 左の文脈 (語の学習を文脈ごとに数える。top が見る)
     // lid = 選んだときの文の中での頭の語の品詞 (左 ID、-1 = 分からない)。品詞ごとに分けて数える (2026-11-06)
     Undo record(const u16& reading, const u16& surface, int add = 2, const u16& left = u16(), int lid = -1);
+    // 予測 (読みの続く語) から選んだ語を数える。票は文脈の表の NEXT_KEY の行だけに入れ、completions だけが見る。
+    // 変換の票 (counts) は 0 のまま: 予測で選ぶのは同音の語から選び直したのではないので、変換の 1 位は動かさない
+    Undo record_next(const u16& reading, const u16& surface);
+    // completions が出した表記の読み (無ければ空)
+    u16 completion_reading(const u16& prefix, const u16& surface, const std::vector<u16>& next = {});
     // 選び直さずに確定した表記。すでに学習のある読みでだけ 1 回分足す (選び直した表記が 1 位を奪い続けないように)
     Undo confirm(const u16& reading, const u16& surface, const u16& left = u16(), int lid = -1);
     // 確定した文 (読み・表記・左の文脈) を控えに足す。「学習を始める」で同意したときだけ呼ぶ
@@ -102,13 +107,18 @@ public:
     static constexpr int ANY_CTX_MIN = 6;        // 手で 3 度
     static constexpr size_t CTX_CHARS = 2;       // 文脈として覚える左の字数
     static constexpr size_t MAX_CONTEXTS = 8;    // 読みごとに覚える文脈の数 (古いものから捨てる)
+    static constexpr const char16_t* NEXT_KEY = u"@next";   // 左の文脈は 3 字までなので、本物の文脈とは重ならない
+    static constexpr int NEXT_MIN_COUNT = 2;     // 予測で 1 度選べば次から予測に出す
 
 private:
     using Counts = std::vector<std::pair<u16, int>>;
     struct Entry { u16 reading; Counts counts; int day = 0; std::vector<std::pair<u16, Counts>> ctx; Counts pos; };   // pos: 表記 -> 品詞の左 ID   // ctx: 左の文脈 -> (表記, 回数)
     static u16 left_key(const u16& left);
+    Undo count_up(const u16& reading, const u16& surface, int add, const u16& key, int lid);
     static void note(Entry& e, const u16& key, const u16& surface, int add);
     static void drop_ctx(Entry& e, const u16& surface);
+    static int next_count(const Entry& e, const u16& surface);
+    static bool next_only(const Entry& e);
     void refresh();
     void save();
     void reindex();
