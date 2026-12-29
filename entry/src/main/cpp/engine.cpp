@@ -4418,6 +4418,37 @@ bool typo_spans_are_words(const Lex&, const UserList& user, const ustr& reading,
     return false;
 }
 
+// 直しを 1 位にするのに要る差の倍率。正しく打った文を別の文に直さないように、打ったままの読みがもっともらしいときは多く求める:
+// 読み全体がちょうど辞書の語 (ねいき = 寝息、げざい = 下剤) なら 1 位にしない (提案には出す)。
+// 打ったままの道が、直した所を通る道 (TYPO_COST 込み) より TYPO_PLAIN 以上は高くない所 (怒って言う人 → 怒っている人) は倍。
+// 離れた所をいくつも直すときは、その数だけ。英字の残る所 (ありgsとう) は明らかな打ち間違いなので、打ったままの道は見ない
+const double TYPO_PLAIN = 1600, TYPO_PLAIN_NEED = 2;
+double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const std::vector<std::pair<int, int>>& spans, const std::vector<ustr>& surfs) {
+    std::vector<uint16_t> key;
+    to16(r, key);
+    uint32_t a, b;
+    if (L.find(key.data(), int(key.size()), a, b))
+        for (uint32_t j = a; j < b; j++) {
+            const Ent en = L.ent(j);
+            if (en.cost < ENG_COST && !pict_word(L, en)) return 1e9;
+        }
+    std::vector<Edge> plain;
+    for (const Edge& ed : E) if (ed.kind != K_TYPO) plain.push_back(ed);
+    typo::Ctx c;
+    typo::build_ctx(L, plain, int(r.size()), c);
+    double need = 1;
+    for (size_t i = 0; i < spans.size(); i++) {
+        const auto [s, t] = spans[i];
+        if (!std::all_of(r.begin() + s, r.begin() + t, is_kana)) continue;
+        double best = 1e18;
+        for (const Edge& ed : E)
+            if (ed.kind == K_TYPO && ed.s == s && ed.e == t && ed.surf == surfs[i])
+                best = std::min(best, typo::through(L, plain, c, s, t, ed.lid, ed.rid, ed.cost));
+        if (c.best - best < TYPO_PLAIN) { need = TYPO_PLAIN_NEED; break; }
+    }
+    return need * double(std::max<size_t>(1, spans.size()));
+}
+
 KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint16_t* kana, int nk,
                         int maxout, int use_model, uint16_t* out, int cap) {
     if (!e) return -2;
@@ -4576,6 +4607,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
             nbest(e->lex, E, n, e->last_u.data(), M.beta, M.gamma, 1, 1, ty, &tsegs, tyc);
             // 直したエッジの読みの区間 (打った綴りの帯で、直したキーだけ色を変えるため)
             std::vector<std::pair<int, int>> spans;
+            std::vector<ustr> span_surfs;
             if (!ty.empty()) {
                 size_t ci = 0;
                 int s0 = 0;
@@ -4583,7 +4615,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                     ustr sf;
                     for (int u16n = 0; ci < ty[0].size() && u16n < sg.l16; ci++) { sf.push_back(ty[0][ci]); u16n += ty[0][ci] > 0xFFFF ? 2 : 1; }
                     for (const Edge& ed : E)
-                        if (ed.kind == K_TYPO && ed.s == s0 && ed.e == sg.e && ed.surf == sf) { spans.push_back({s0, sg.e}); break; }
+                        if (ed.kind == K_TYPO && ed.s == s0 && ed.e == sg.e && ed.surf == sf) { spans.push_back({s0, sg.e}); span_surfs.push_back(sf); break; }
                     s0 = sg.e;
                 }
             }
@@ -4637,7 +4669,8 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                         counted = counted || !counter_reading(r, s, t, v).empty() ||
                                   (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
                     }
-                    if (e->typo_margin >= e->typo_promote && !counted) {
+                    if (!counted && e->typo_margin >= e->typo_promote &&
+                        e->typo_margin >= e->typo_promote * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
                         // 1 位にした直しは種類 8 で知らせる (呼ぶ側が “ ” で囲んで、直した形だと分かるように。提案の帯には出さない)
