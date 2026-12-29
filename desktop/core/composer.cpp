@@ -2663,6 +2663,8 @@ void Composer::load_cands(size_t i) {
         else hs.resize(hs.size() - ts);
         if (!hs.empty() && !(hs.size() == 1 && is_reading_char(hs[0])))
             for (auto& w : syn_->lookup(hs, 8)) {
+                // 付属語の形で終わる類義語 (おはよう の おはようございます) には重ねない (おはようございますございます になっていた)
+                if (ts >= 2 && w.size() > ts && w.compare(w.size() - ts, ts, s.tail_s) == 0) continue;
                 u16 x = w + s.tail_s;
                 if (contains(list, x) || gone(s.reading, x)) continue;
                 s.rephr.push_back(x);
