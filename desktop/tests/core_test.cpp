@@ -563,6 +563,8 @@ int main(int argc, char** argv) {
         expect("romaji z/", run("z/"), u"・");
         expect("romaji ca", run("cocoa"), u"ここあ");
         expect("romaji end n", run("hon"), u"ほん");
+        expect("romaji xn", run("kaxnji"), u"かんじ");
+        expect("romaji kwo", run("kwo-tagwe"), u"くぉーたぐぇ");
         expect("to_romaji", r.to_romaji(u"とうきょうでしゅっぱつ"), u"toukyoudeshuppatsu");
         expect("to_romaji n", r.to_romaji(u"かんい"), u"kanni");
     }
@@ -2303,11 +2305,11 @@ int main(int argc, char** argv) {
     u16 secret = c.take_commit();
     if (secret.empty() || !c.reading_of(secret).empty()) { printf("FAIL private kept\n"); failures++; }
     c.options.private_mode = false;
-    c.add_romaji(u"xn", u"ん");
-    keys(c, "kaxn{enter}");
+    c.add_romaji(u"qn", u"ん");
+    keys(c, "kaqn{enter}");
     expect("custom romaji", c.take_commit(), u"かん");
-    c.reset_romaji();   // 足した綴りを外すと元の表 (xn は ん にならない)
-    keys(c, "kaxn{enter}");
+    c.reset_romaji();   // 足した綴りを外すと元の表 (qn は ん にならない)
+    keys(c, "kaqn{enter}");
     if (c.take_commit() == u"かん") { printf("FAIL reset romaji\n"); failures++; }
     {   // ---- 再変換: 確定の記録に無い文の読みと、元の語を先頭に
         auto check = [&](const char* name, bool ok, const std::string& note = "") {

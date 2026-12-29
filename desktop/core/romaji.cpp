@@ -18,6 +18,8 @@ const RomajiPair PC_EXTRA[] = {
     {u"cya", u"ちゃ"}, {u"cyi", u"ちぃ"}, {u"cyu", u"ちゅ"}, {u"cye", u"ちぇ"}, {u"cyo", u"ちょ"},
     {u"qa", u"くぁ"}, {u"qi", u"くぃ"}, {u"qu", u"く"}, {u"qe", u"くぇ"}, {u"qo", u"くぉ"},
     {u"kwa", u"くぁ"}, {u"gwa", u"ぐぁ"},
+    {u"kwi", u"くぃ"}, {u"kwe", u"くぇ"}, {u"kwo", u"くぉ"}, {u"gwi", u"ぐぃ"}, {u"gwe", u"ぐぇ"}, {u"gwo", u"ぐぉ"},
+    {u"xn", u"ん"}, {u"lwa", u"ゎ"},
     {u"tsa", u"つぁ"}, {u"tsi", u"つぃ"}, {u"tse", u"つぇ"}, {u"tso", u"つぉ"},
     {u"wha", u"うぁ"}, {u"whi", u"うぃ"}, {u"whu", u"う"}, {u"whe", u"うぇ"}, {u"who", u"うぉ"},
     {u"wu", u"う"}, {u"wyi", u"ゐ"}, {u"wye", u"ゑ"},
