@@ -2540,6 +2540,40 @@ int main(int argc, char** argv) {
     printf("     tab sel %d: %s\n", c.view().cand_sel, c.view().cand_sel >= 0 && c.view().cand_sel < int(c.view().cands.size()) ? u8(c.view().cands[size_t(c.view().cand_sel)]).c_str() : "-");
     keys(c, "{esc}{esc}");
 
+    // ---- 短縮よみで登録した語も Tab で選べる (予測があると飛ばしていた)
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_abbrev.json", ec);
+        fs::remove(work / "userdict_abbrev.json", ec);
+        Learning al(work / "learned_abbrev.json");
+        UserDict ad(work / "userdict_abbrev.json");
+        ad.add(u"かいし", u"株式会社テスト", "abbrev", "");
+        ad.add(u"＠ほ", u"@home", "abbrev", "");
+        ad.add(u"ぬぬぬ", u"縫い物", "abbrev", "");
+        Composer p(&conv, &al, &ad);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "kaisi");
+        check("abbrev tab: not the live top", p.view().text != u"株式会社テスト");
+        keys(p, "{tab}");
+        expect("abbrev tab: first", p.view().text, u"株式会社テスト");
+        keys(p, "{tab}");
+        check("abbrev tab: then a prediction", p.view().text != u"株式会社テスト" && p.view().cand_sel > 0);
+        keys(p, "{S-tab}{enter}");
+        expect("abbrev tab: commit", p.take_commit(), u"株式会社テスト");
+        keys(p, "@ho{tab}");
+        expect("abbrev tab: symbol", p.view().text, u"@home");
+        keys(p, "{esc}{esc}{esc}");
+        // 予測が無ければ、これまでどおり Tab で普通の候補へ進む
+        keys(p, "nununu{tab}");
+        expect("abbrev tab: no predictions", p.view().text, u"縫い物");
+        keys(p, "{tab}");
+        check("abbrev tab: moves on without predictions", p.view().cand_sel == 1);
+        keys(p, "{esc}{esc}{esc}");
+    }
+
     // ---- スペースで変換した後も、文節が 1 つなら予測を候補に足す (1 位は変えない・打った読みでは覚えない)
     {
         std::error_code ec;
@@ -2587,6 +2621,46 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
         keys(p, "sigotowokaisi");
         check("sentence prediction: surface must continue", !has(u"仕事を会社"));
+        keys(p, "{esc}{esc}{esc}");
+    }
+
+    // ---- Tab: 決まり文句・予測から選び始め、続けて押すとすべての候補を順に選べる
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_tab.json", ec);
+        fs::remove(work / "userdict_tab.json", ec);
+        Learning tl(work / "learned_tab.json");
+        UserDict td(work / "userdict_tab.json");
+        Composer p(&conv, &tl, &td);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto cur = [&] {
+            const View& v = p.view();
+            return v.cand_sel >= 0 && v.cand_sel < int(v.cands.size()) ? v.cands[size_t(v.cand_sel)] : u16();
+        };
+        // 登録した語が無いときは、これまでどおり予測から。Tab を続けると、窓に出ていた候補をすべて通って先頭に戻る
+        keys(p, "kaisi");
+        const std::vector<u16> shown = p.view().cands;
+        keys(p, "{tab}");
+        check("tab: starts at the prediction", p.view().cand_sel == 1);
+        std::vector<u16> seen{cur()};
+        for (int i = 0; i < 3000 && p.view().cand_sel != 0; i++) { keys(p, "{tab}"); seen.push_back(cur()); }
+        bool all = p.view().cand_sel == 0 && !shown.empty();
+        for (auto& x : shown) all = all && std::find(seen.begin(), seen.end(), x) != seen.end();
+        check("tab: reaches every candidate", all);
+        keys(p, "{tab}{S-tab}");
+        check("tab: shift+tab goes back", p.view().cand_sel == 0);
+        keys(p, "{esc}{esc}{esc}");
+        // 決まり文句 (先頭に出る)
+        keys(p, "yorosikuo{tab}");
+        expect("tab: phrase", cur(), u"よろしくお願いします");
+        keys(p, "{esc}{esc}{esc}");
+        // 普通の語として登録した語は変換の 1 位なので、これまでどおり予測から
+        td.add(u"かいし", u"甲斐氏", "noun", "");
+        keys(p, "kaisi{tab}");
+        check("tab: noun does not take the first tab", p.view().text != u"甲斐氏" && p.view().cand_sel > 0);
         keys(p, "{esc}{esc}{esc}");
     }
 
