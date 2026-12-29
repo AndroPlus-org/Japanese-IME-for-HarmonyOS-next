@@ -304,6 +304,7 @@ private:
     void update_live();
     bool live_commit(const Conversion& c);
     bool writable(const u16& reading, const u16& surface) const;
+    std::vector<u16> typed_words() const;   // 打ったキーをそのまま読みに登録した語 (addr → 住所)
     void commit_shown();
     void commit_at_punct();
     char16_t punct_char(char16_t c) const;

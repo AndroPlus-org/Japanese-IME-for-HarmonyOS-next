@@ -2050,6 +2050,26 @@ int main(int argc, char** argv) {
     c.type_kana(u"は゜");
     expect("type_kana", c.view().text, u"がぱ");
     keys(c, "{esc}{esc}{esc}");
+    // 読みが英字の登録語: ローマ字でかなに変わる綴りでも、打ったキーで引く
+    {
+        fs::remove(work / "ud_typed.json");
+        UserDict td(work / "ud_typed.json");
+        td.add(u"addr", u"東京都千代田区1-1", "noun", "");
+        td.add(u"linux", u"Linux", "noun", "");
+        td.add(u"ok", u"了解です", "noun", "");
+        Composer tc(&conv, nullptr, &td);
+        tc.options.live_display = true;
+        for (auto& [k, want] : std::vector<std::pair<const char*, u16>>{{"addr", u"東京都千代田区1-1"}, {"linux", u"Linux"}, {"ok", u"了解です"}}) {
+            keys(tc, k);
+            if (tc.view().text == want && want != u"Linux") { printf("FAIL typed word on top while typing: %s\n", k); failures++; }
+            if (std::find(tc.view().cands.begin(), tc.view().cands.end(), want) == tc.view().cands.end()) { printf("FAIL typed word not listed: %s\n", k); failures++; }
+            keys(tc, "{sp}");
+            expect((std::string("typed word: ") + k).c_str(), tc.view().text, want);
+            keys(tc, "{esc}{esc}{esc}");
+        }
+        keys(tc, "okane{sp}");
+        expect("typed word: only the whole keys", tc.view().text, u"お金");
+    }
     // 確定の取り消し: 確定の直後だけ (表記, 読み) を覚えていて、読みに戻して変換中にできる (2026-10-16)
     {
         keys(c, "kawa{sp}{enter}");
