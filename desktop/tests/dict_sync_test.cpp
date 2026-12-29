@@ -15,6 +15,7 @@ static void check(bool ok, const std::string& name) {
     if (!ok) fails++;
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", name.c_str());
 }
+static void put_file(const fs::path& p, const std::string& s) { FileOut o(p); o << s; }
 static std::string slurp(const fs::path& p) { std::string s; read_file(p, s); return s; }
 
 // 端末 1 台分 (辞書・控え・その端末から見える同期ファイル)
@@ -109,9 +110,9 @@ int main(int argc, char** argv) {
         const fs::path p = fresh(), f = p / "drive" / "sync.json";
         Dev a(p / "a", f);
         a.add(u"ねこ", u"猫");
-        write_shared(f, "たいせつなメモ");
+        put_file(f, "たいせつなメモ");
         check(a.sync().code == Code::NotSyncFile && slurp(f) == "たいせつなメモ", "another file is never overwritten");
-        write_shared(f, "{\"shunti_dict_sync\":9,\"words\":[]}");
+        put_file(f, "{\"shunti_dict_sync\":9,\"words\":[]}");
         check(a.sync().code == Code::NewerFormat && slurp(f).size() == 33 && a.size() == 1, "newer format is not overwritten");
         fs::remove(f);
         a.op.create = false;
@@ -124,12 +125,12 @@ int main(int argc, char** argv) {
         a.op.create = true;
         a.sync();
         const std::string good = slurp(f);
-        write_shared(f, good.substr(0, good.size() / 2));
+        put_file(f, good.substr(0, good.size() / 2));
         check(a.sync().code == Code::FileBroken && a.size() == 1 && slurp(f).size() == good.size() / 2, "broken file waits");
         a.op.repair = true;
         check(a.sync().code == Code::Ok && slurp(f) == good, "broken file is rebuilt from the own copy");
         a.op.repair = false;
-        write_shared(f, "");
+        put_file(f, "");
         check(a.sync().code == Code::Ok && slurp(f) == good, "emptied file is filled again");
     }
     {   // 辞書が無くなった・壊れた・急に減った
@@ -140,10 +141,10 @@ int main(int argc, char** argv) {
         fs::remove(a.op.dict);
         Result r = a.sync();
         check(r.added == 50 && a.size() == 50, "a lost dictionary is restored, not deleted everywhere");
-        write_shared(a.op.dict, "[{\"r\":\"ご");
+        put_file(a.op.dict, "[{\"r\":\"ご");
         r = a.sync();
         check(r.added == 50 && a.size() == 50, "a broken dictionary is restored");
-        write_shared(a.op.dict, "[\n]\n");
+        put_file(a.op.dict, "[\n]\n");
         a.add(u"あたらしい", u"新しい語");
         r = a.sync();
         check(r.code == Code::Ok && r.held == 50 && r.sent == 1 && a.size() == 1, "many deletes are held, the rest is synced");
@@ -168,14 +169,14 @@ int main(int argc, char** argv) {
         Dev c(p / "c", f);
         for (int i = 0; i < 19; i++) c.add(u"し", u"少" + num(i));
         c.sync();
-        write_shared(c.op.dict, "[\n]\n");
+        put_file(c.op.dict, "[\n]\n");
         check(c.sync().held == 0, "a small dictionary can be cleared without asking");
     }
     {   // バックアップから古い辞書に戻した: 戻した後に登録した語を、ほかの端末から消さない
         const fs::path p = fresh(), f = p / "drive" / "sync.json";
         Dev a(p / "a", f), b(p / "b", f);
         a.op.restored = a.dir / BACKUP_BEFORE;
-        auto mark = [&](std::chrono::seconds ago) { write_shared(a.op.restored, "x"); fs::last_write_time(a.op.restored, fs::file_time_type::clock::now() - ago); };
+        auto mark = [&](std::chrono::seconds ago) { put_file(a.op.restored, "x"); fs::last_write_time(a.op.restored, fs::file_time_type::clock::now() - ago); };
         a.add(u"いち", u"一番"); a.add(u"に", u"二番");
         a.sync();
         const std::string old = slurp(a.op.dict);
@@ -186,7 +187,7 @@ int main(int argc, char** argv) {
         age(a.op.state, 300); age(a.op.dict, 300);
         mark(std::chrono::seconds(10));   // 印だけ書かれて、辞書はまだ
         check(a.sync().code == Code::Busy && a.size() == 2, "waits while a backup is being restored");
-        write_shared(a.op.dict, old);
+        put_file(a.op.dict, old);
         Result r = a.sync();
         check(r.code == Code::Ok && a.has(u"さん", u"三番") && a.has(u"に", u"二番") && a.find(u"いち", u"一番")->pack == "数", "restoring a backup keeps newer words and brings back old ones");
         b.sync();
@@ -194,7 +195,7 @@ int main(int argc, char** argv) {
         a.del(u"さん", u"三番");
         a.sync(); b.sync();
         check(!b.has(u"さん", u"三番"), "deletes travel again after that");
-        write_shared(a.op.dict, "[\n]\n");
+        put_file(a.op.dict, "[\n]\n");
         mark(std::chrono::seconds(5));
         age(a.op.dict, 0);
         r = a.sync();
@@ -205,7 +206,7 @@ int main(int argc, char** argv) {
         // 同期を始める前からある印は、削除の邪魔をしない
         Dev c(p / "c", p / "drive" / "c.json");
         c.op.restored = c.dir / BACKUP_BEFORE;
-        write_shared(c.op.restored, "x");
+        put_file(c.op.restored, "x");
         fs::last_write_time(c.op.restored, fs::file_time_type::clock::now() - std::chrono::hours(1));
         c.add(u"いち", u"一番"); c.sync(); c.del(u"いち", u"一番"); c.sync();
         check(c.size() == 0, "an old restore does not undo deletes");
@@ -256,7 +257,7 @@ int main(int argc, char** argv) {
     }
     {   // リンク: 選んだファイルがリンクでも、リンクのまま先に書く
         const fs::path p = fresh(), f = p / "drive" / "sync.json", l = p / "link.json";
-        write_shared(f, "");
+        put_file(f, "");
         fs::create_symlink(f, l, ec);
         if (ec) std::printf("skip symlink (%s)\n", ec.message().c_str());   // Windows では管理者か開発者モードが要る
         else {
@@ -323,8 +324,32 @@ int main(int argc, char** argv) {
         a.add(u"いぬ", u"犬"); a.add(u"ねこ", u"猫"); a.sync();
         const std::string good = slurp(f);
         const size_t x = good.find("{\"r\":\"いぬ"), y = good.find(",\n", x), z = good.find("\n]", y);
-        write_shared(f, good.substr(0, x) + good.substr(y + 2, z - y - 2) + ",\n" + good.substr(x, y - x) + good.substr(z));
+        put_file(f, good.substr(0, x) + good.substr(y + 2, z - y - 2) + ",\n" + good.substr(x, y - x) + good.substr(z));
         check(slurp(f) != good && b.sync().added == 2, "words in another order are merged");
+        const std::string bom = "\xEF\xBB\xBF" + good;   // ほかのエディターで開いて保存した
+        put_file(f, bom);
+        check(a.sync().sent == 0 && slurp(f) == bom, "a file with a BOM is read and left as it is");
+    }
+    {   // 一度に多くの語が変わる: 作業用のファイルに分けて並べ替えても、登録した順・同じ語の先の行・消した語を取り違えない
+        const fs::path p = fresh(), f = p / "drive" / "sync.json";
+        Dev a(p / "a", f), b(p / "b", f);
+        const int n = 5000;
+        auto id = [](int i) { return std::to_string(i * 7919 % 5000); };   // 語の順とは違う並び
+        std::string s = "[\n";
+        for (int i = 0; i < n; i++) s += "  {\"r\":\"ご\",\"w\":\"語" + id(i) + "\",\"p\":\"noun\",\"g\":\"\"},\n";
+        put_file(a.op.dict, s + "  {\"r\":\"ご\",\"w\":\"語" + id(0) + "\",\"p\":\"place\",\"g\":\"\"}\n]\n");
+        check(a.sync().sent == n && b.sync().added == n && words(b).size() == size_t(n) && b.find(u"ご", u"語0")->pos == "noun", "many new words, the first of two rows counts");
+        std::string half = "[\n";
+        for (int i = 0; i < n; i += 2) half += std::string(i ? ",\n" : "") + "  {\"r\":\"ご\",\"w\":\"語" + id(i) + "\",\"p\":\"person\",\"g\":\"\"}";
+        put_file(a.op.dict, half + "\n]\n");
+        a.op.deletes = Options::Deletes::Send;
+        Result r = a.sync();
+        check(r.sent == n && r.removed == 0, "many edits and deletes at once are sent");
+        r = b.sync();
+        check(r.removed == n / 2 && r.changed == n / 2 && words(a) == words(b), "and taken by the other device");
+        bool left = false;
+        for (auto& e : fs::directory_iterator(b.dir)) left = left || to_utf8(e.path().filename().u16string()).find(".work-") != std::string::npos;
+        check(!left, "work files are removed");
     }
     {   // でたらめな操作を、古い写しを読む・上書きし合う条件で: 落ち着いたら全部の端末がそろい、消していない語は残る
         const auto t0 = std::chrono::steady_clock::now();
@@ -342,7 +367,7 @@ int main(int argc, char** argv) {
             std::set<u16> added, removed;
             auto go = [&](Dev& d, size_t back) {
                 const std::string seen = cloud[cloud.size() - 1 - std::min(back, cloud.size() - 1)];
-                write_shared(d.file, seen);
+                put_file(d.file, seen);
                 if (d.sync().code != Code::Ok) { check(false, "fuzz sync"); return; }
                 if (const std::string now = slurp(d.file); now != seen) cloud.push_back(now);
             };
