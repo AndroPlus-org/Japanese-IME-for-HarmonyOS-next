@@ -49,10 +49,6 @@ rem 声の入力 (12/01): E3b の音素とキメラ音素 (voice_e3.bin)・XS3L0
 rem 12/09: voice input uses only voice_e3.bin (ES4, int8) + voice_xs3l0.bin (XS4L BD). voice_lex_ph.bin is built from kkc_lex.bin on first use
 if exist "%ROOT%\models\voice_e3.bin" xcopy /D /Y /Q "%ROOT%\models\voice_e3.bin" "%DIST%\" >nul
 if exist "%ROOT%\models\voice_xs3l0.bin" xcopy /D /Y /Q "%ROOT%\models\voice_xs3l0.bin" "%DIST%\" >nul
-rem 同じ読みの語を前後の文字列から選び直す表 (作り方は tools\context_words)
-xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_context.bin" "%DIST%\" >nul
-rem 候補の意味の表 (作り方は tools\make_meanings.py)
-xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 copy /Y "%HERE%install.ps1" "%DIST%\" >nul
 copy /Y "%HERE%install.bat" "%DIST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DIST%\" >nul
@@ -60,6 +56,8 @@ copy /Y "%HERE%README.txt" "%DIST%\" >nul
 copy /Y "%HERE%LICENSE.txt" "%DIST%\" >nul
 rem キー配列の表 (desktop\layouts\*.tsv -> layout_<名前>.tsv。インストール先の DLL の隣に置く)
 for %%f in ("%ROOT%\desktop\layouts\*.tsv") do copy /Y "%%f" "%DIST%\layout_%%~nxf" >nul
+rem 候補の意味の表 (作り方は tools\make_meanings.py)
+xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 echo built: %DIST%
 exit /b 0
 
