@@ -2590,6 +2590,46 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
     }
 
+    // ---- Tab: 決まり文句・予測から選び始め、続けて押すとすべての候補を順に選べる
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_tab.json", ec);
+        fs::remove(work / "userdict_tab.json", ec);
+        Learning tl(work / "learned_tab.json");
+        UserDict td(work / "userdict_tab.json");
+        Composer p(&conv, &tl, &td);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto cur = [&] {
+            const View& v = p.view();
+            return v.cand_sel >= 0 && v.cand_sel < int(v.cands.size()) ? v.cands[size_t(v.cand_sel)] : u16();
+        };
+        // 登録した語が無いときは、これまでどおり予測から。Tab を続けると、窓に出ていた候補をすべて通って先頭に戻る
+        keys(p, "kaisi");
+        const std::vector<u16> shown = p.view().cands;
+        keys(p, "{tab}");
+        check("tab: starts at the prediction", p.view().cand_sel == 1);
+        std::vector<u16> seen{cur()};
+        for (int i = 0; i < 3000 && p.view().cand_sel != 0; i++) { keys(p, "{tab}"); seen.push_back(cur()); }
+        bool all = p.view().cand_sel == 0 && !shown.empty();
+        for (auto& x : shown) all = all && std::find(seen.begin(), seen.end(), x) != seen.end();
+        check("tab: reaches every candidate", all);
+        keys(p, "{tab}{S-tab}");
+        check("tab: shift+tab goes back", p.view().cand_sel == 0);
+        keys(p, "{esc}{esc}{esc}");
+        // 決まり文句 (先頭に出る)
+        keys(p, "yorosikuo{tab}");
+        expect("tab: phrase", cur(), u"よろしくお願いします");
+        keys(p, "{esc}{esc}{esc}");
+        // 普通の語として登録した語は変換の 1 位なので、これまでどおり予測から
+        td.add(u"かいし", u"甲斐氏", "noun", "");
+        keys(p, "kaisi{tab}");
+        check("tab: noun does not take the first tab", p.view().text != u"甲斐氏" && p.view().cand_sel > 0);
+        keys(p, "{esc}{esc}{esc}");
+    }
+
     // ---- 長い文
     std::string longr;
     for (int i = 0; i < 12; i++) longr += "kyouhaiitenkidesune";

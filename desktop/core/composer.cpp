@@ -745,6 +745,14 @@ bool Composer::press_input(const KeyEvent& ev) {
                 if (!pred_tab_.empty()) sel = pred_tab_[0];
                 enter_single(live_cands_[sel], live_cands_, sel);
                 first_cands_ = live_cands_;
+                if (ev.key == Key::Tab) {   // フォークだけ: 決まり文句 (先頭に出る) も飛ばさない。続けて Tab を押すと、予測以外の候補も順に選べる
+                    pred_tab_.clear();
+                    const auto it = std::find(live_cands_.begin(), live_cands_.end(), live_phrase_);
+                    if (!live_phrase_.empty() && it - live_cands_.begin() < sel) {
+                        segs_.back().sel = int(it - live_cands_.begin());
+                        segs_.back().surface = live_phrase_;
+                    }
+                }
                 first_via_ = "live";
             }
             return true;
