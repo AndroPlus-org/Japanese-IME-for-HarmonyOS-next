@@ -1647,15 +1647,20 @@ void Composer::update_live() {
         return false;
     };
     const Phrase2* phrase = nullptr;
+    std::vector<u16> phrases;   // 2 つ目からの決まり文句 (お疲れ様でした の次の お疲れ様です)。読みの続く語と一緒に並べる
     for (auto& p : PREDICTIVE_PHRASES) {
         u16 r = p.reading;
-        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0 && !gone(kana_, p.text)) { phrase = &p; break; }
+        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0 && !gone(kana_, p.text)) {
+            if (phrase) phrases.push_back(p.text);
+            else phrase = &p;
+        }
     }
     live_pred_.clear();
     live_phrase_ = phrase ? u16(phrase->text) : u16();
     if (kana_.size() >= 2) {
         std::vector<u16> comp;
         if (dict_) for (auto& x : dict_->completions(kana_, 2)) push_unique(comp, x);   // 自分で登録した語
+        for (auto& x : phrases) push_unique(comp, x);
         if (learning_) for (auto& x : learning_->completions(kana_, 2)) push_unique(comp, x);
         for (auto& x : conv_->complete(kana_, 4)) push_unique(comp, x);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。

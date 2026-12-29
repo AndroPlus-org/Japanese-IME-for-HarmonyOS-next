@@ -2554,7 +2554,14 @@ int main(int argc, char** argv) {
     }
 
     // ---- Tab は決まり文句からも選べる (先頭の決まり文句を飛ばして、ひらがな・カタカナの続きだけを回っていた)
-    keys(c, "yorosikuo{tab}");
+    keys(c, "otukaresamade");
+    {   // 同じ読みで始まる決まり文句が 2 つあれば両方
+        const auto cs = c.view().cands;
+        expect("set phrase: first", cs.empty() ? u"" : cs[0], u"お疲れ様でした");
+        if (std::find(cs.begin(), cs.end(), u"お疲れ様です") - cs.begin() <= 2) printf("ok   set phrase: second\n");
+        else { printf("FAIL set phrase: second\n"); failures++; }
+    }
+    keys(c, "{esc}{esc}yorosikuo{tab}");
     expect("tab: set phrase", c.view().text, u"よろしくお願いします");
     keys(c, "{tab}{S-tab}");
     expect("tab: back to the set phrase", c.view().text, u"よろしくお願いします");
