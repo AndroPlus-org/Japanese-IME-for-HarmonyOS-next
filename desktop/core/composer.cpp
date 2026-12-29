@@ -1080,6 +1080,9 @@ bool Composer::press_convert(const KeyEvent& ev) {
                 if (x == s.reading || x == to_katakana(s.reading)) return true;
                 if (!quiet()) {
                     if (learning_) learning_->hide(s.reading, x, !options.private_mode);
+                    if (learning_)   // 英語の予測は、どこまで打ったところでも出さない
+                        for (size_t i = 0; i < live_eng_.size(); i++)
+                            if (live_eng_[i] == x) learning_->hide(english::lower(live_eng_words_[i]), live_eng_words_[i], !options.private_mode);
                     if (unknown_.enabled()) {
                         const bool forgot = unknown_.forget(s.reading, x);
                         if (dict_) dict_->remove_from_pack(s.reading, x, UNKNOWN_WORD_PACK);
@@ -1439,7 +1442,7 @@ void Composer::update_live() {
         return;
     }
     u16 key = live_key_now();
-    if (key == live_key_) return;
+    if (key == live_key_) { add_english(); return; }   // 打ちかけの子音だけが増えた (Gi → Git)
     auto perf_t = std::chrono::steady_clock::now();
     auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
         const auto now = std::chrono::steady_clock::now();
@@ -1670,6 +1673,133 @@ void Composer::update_live() {
     }
     order_kana_extras16(kana_, cands, conv_, &fixed_extras);
     live_cands_ = std::move(cands);
+    live_eng_.clear();
+    add_english();
+}
+
+// ---- 英語の予測 (Git → GitHub)。フォークだけの機能
+
+// typed で始まる英単語: よく選ぶ語 (手で 2 回から)・ユーザー辞書の語・表の語 (よく使う順)。消した候補 (Ctrl+Delete) は出さない
+// lower_only = 小文字だけで打っている: 表の語のうち、全部ローマ字として読めるもの (kawaii・ARASHI) は日本語なので出さない。top_lines は表の上から見る行の数
+std::vector<u16> Composer::find_english(const u16& typed, size_t max, bool lower_only, size_t top_lines) {
+    const u16 key = english::lower(typed);
+    std::vector<u16> out;
+    auto put = [&](const u16& w) {
+        const u16 k = english::lower(w);
+        if (out.size() >= max || !english::is_word(w) || k.size() <= key.size() || k.compare(0, key.size(), key) != 0) return;
+        if (k == key + u's') return;   // 1 字足すだけの複数形は、打つ方が早い
+        for (auto& o : out) if (english::lower(o) == k) return;
+        if (learning_ && learning_->hidden(k, w)) return;
+        out.push_back(w);
+    };
+    if (learning_) for (auto& w : learning_->completions(key, max)) put(w);
+    if (dict_) for (auto& e : dict_->latin_words()) if (e.first.compare(0, key.size(), key) == 0) put(e.second);
+    for (auto& w : english_->find(key, lower_only ? 16 : max + 4, top_lines)) {
+        if (lower_only && !camel(w) && reads_as_kana(english::lower(w))) continue;   // YouTube は大文字が混ざるので出す
+        put(w);
+    }
+    return out;
+}
+
+// 小文字のつづりを頭からローマ字として読んで、かなにならない英字が出ないか。rest = 終わりの打ちかけ
+bool Composer::romaji_only(const u16& keys, u16* rest) const {
+    Romaji rom = romaji_;
+    rom.reset();
+    for (char16_t c : keys)
+        for (char16_t r : rom.process(c).committed)
+            if (english::is_alnum(r)) return false;
+    if (rest) *rest = rom.pending();
+    return true;
+}
+
+bool Composer::reads_as_kana(const u16& keys) const {
+    u16 rest;
+    return romaji_only(keys, &rest) && (rest.empty() || rest == u"n");
+}
+
+// 打ったキー raw_ の start より前の分を変換した形 (今の 1 位の頭)。語の区切りが合わなければ false
+bool Composer::english_split(size_t start, u16& before) const {
+    before.clear();
+    if (start == 0 && frozen_.empty()) return true;
+    const u16 typed = raw_.substr(start), shown = kana_ + romaji_.pending();
+    size_t n = 0;   // kana_ のうち、前の分の字数
+    if (shown.size() >= typed.size() && shown.compare(shown.size() - typed.size(), typed.size(), typed) == 0) {
+        n = shown.size() - typed.size();   // 英字のまま入っている (英数キー・大文字の後を英字にする設定)
+    } else {
+        u16 sim;
+        std::vector<int32_t> span;
+        simulate_raw(sim, span);
+        const u16 all = frozen_reading() + kana_;
+        if (sim.compare(0, all.size(), all) != 0) return false;
+        while (n < span.size() && span[n] <= int(start)) n++;
+        if (n < all.size() - kana_.size()) return false;   // 固定した所の中から始まっている
+        n -= all.size() - kana_.size();
+    }
+    size_t r = 0;
+    for (auto& w : live_words_) {
+        if (r >= n) break;
+        r += w.reading.size();
+        before += w.surface;
+    }
+    return r == n && live_top_.compare(0, before.size(), before) == 0;
+}
+
+// 英単語の頭を打っているとき、続きの語を候補に足す。1 位は変えない
+//   - 大文字から打った所 (Git・今日はGit): 3 字から、1 位のすぐ後ろに 2 つまで
+//   - 小文字だけ: ローマ字として読めない (andr) か、変換の 1 位が打ったままの英字 (git) なら同じ。
+//     日本語の打ちかけとも読めるときは (gith)、4 字から、よく使う語だけを 4 番目に 1 つ
+void Composer::add_english() {
+    for (auto& x : live_eng_) {
+        live_cands_.erase(std::remove(live_cands_.begin(), live_cands_.end(), x), live_cands_.end());
+        live_pred_.erase(std::remove(live_pred_.begin(), live_pred_.end(), x), live_pred_.end());
+    }
+    live_eng_.clear();
+    live_eng_words_.clear();
+    if (!english_ || !english_->ready() || !raw_valid_ || caret_ != kana_.size() || live_cands_.empty()) return;
+    constexpr size_t MIN_KEYS = 3, MIN_KEYS_WEAK = 4, TOP_WEAK = 3000;
+    size_t from = raw_.size();
+    while (from > 0 && english::is_alnum(raw_[from - 1])) from--;
+    std::vector<u16> words;
+    size_t start = from;
+    bool sure = true;
+    for (; start + MIN_KEYS <= raw_.size(); start++) {
+        if (!english::is_up(raw_[start])) continue;
+        const u16 typed = raw_.substr(start);
+        words = find_english(typed, 2, false);
+        if (!words.empty()) break;
+        if (conv_ && !conv_->latin_word(english::lower(typed)).empty()) return;   // GitHub まで打った後の Hub からは探さない
+    }
+    if (words.empty()) {
+        // 小文字だけ。AZIK などの拡張ローマ字は、打ったキーが英語の綴りにならない
+        if (from != 0 || !frozen_.empty() || romaji_.extended() || raw_.size() < MIN_KEYS || !english::is_word(raw_) ||
+            std::any_of(raw_.begin(), raw_.end(), english::is_up)) return;
+        start = 0;
+        // ローマ字として読めない = かなにならずに残った英字がある (打ちかけの終わりの子音は別。kana_ には Tab を押すと入るので、打ち直して見る)
+        sure = live_top_ == raw_ || !romaji_only(raw_);
+        if (!sure && raw_.size() < MIN_KEYS_WEAK) return;
+        words = find_english(raw_, sure ? 2 : 1, true, sure ? 0 : TOP_WEAK);
+    }
+    u16 before;
+    if (words.empty() || !english_split(start, before)) return;
+    size_t at = std::min(sure ? size_t(1) : std::max<size_t>(3, 1 + live_pred_.size()), live_cands_.size());
+    for (auto& w : words) {
+        const u16 x = before + english::match_case(w, raw_.substr(start));
+        if (contains(live_cands_, x) || (learning_ && learning_->hidden(kana_, x))) continue;
+        live_cands_.insert(live_cands_.begin() + long(at++), x);
+        if (sure) live_pred_.push_back(x);   // Tab ですぐ選べる
+        live_eng_.push_back(x);
+        live_eng_words_.push_back(w);
+    }
+}
+
+// 選んだ英語の予測と、最後まで打った英単語を、綴りで覚える (2 回から予測の先頭に出る)。かなの読みでは覚えない
+void Composer::learn_english(const u16& committed) {
+    if (!english_ || !english_->ready() || !learning_ || quiet() || committed.empty()) return;
+    u16 word;
+    for (size_t i = 0; i < live_eng_.size(); i++)
+        if (committed.size() >= live_eng_[i].size() && committed.compare(committed.size() - live_eng_[i].size(), live_eng_[i].size(), live_eng_[i]) == 0) word = live_eng_words_[i];
+    if (word.empty() && raw_valid_ && committed.size() > 3 && english::is_word(committed) && english::lower(committed) == english::lower(raw_)) word = committed;
+    if (!word.empty()) new_learn_.push_back(learning_->record(english::lower(word), word));
 }
 
 // 長い入力の前の方を固定する (スマホ版 AiConverter.maybeFreeze と同じ決まり、既定の保留と同じ見せ方)。固定したら true。
@@ -2276,7 +2406,7 @@ void Composer::convert_all() {
     if (!live_cands_.empty() && live_key_ == live_key_now()) {
         std::vector<u16> live;
         for (auto& x : live_cands_)
-            if (!contains(live_pred_, x) && (live_phrase_.empty() || x != live_phrase_)) live.push_back(x);
+            if (!contains(live_pred_, x) && !contains(live_eng_, x) && (live_phrase_.empty() || x != live_phrase_)) live.push_back(x);
         u16 joined;
         for (auto& s : rest) joined += s.surface;
         if (!live.empty() && !whole_.empty() && live[0] != whole_[0] && live[0] != joined) {
@@ -2638,6 +2768,7 @@ void Composer::back_to_input() {
 
 // 読みの続く語と決まり文句は、打った読みとは読みが違うので、その読みでは覚えない
 bool Composer::is_completion(const u16& reading, const u16& surface) const {
+    if (reading == kana_ && contains(live_eng_, surface)) return true;
     return reading == kana_ && (contains(live_pred_, surface) || (!live_phrase_.empty() && surface == live_phrase_));
 }
 
@@ -2811,6 +2942,7 @@ void Composer::commit_text(const u16& t0) {
     const u16 t = options.space_literal ? settle_spaces(t0) : t0;
     if (!t0.empty()) unknown_note_commit();
     commit_ += t;
+    learn_english(t);
     if (!t.empty() && !kana_.empty() && t != kana_) last_commit_ = {t, frozen_reading() + kana_};
     else last_commit_ = {};
     last_learn_ = std::move(new_learn_);
@@ -3097,6 +3229,8 @@ void Composer::to_idle() {
     alpha_run_ = false;
     live_key_.clear();
     live_cands_.clear();
+    live_eng_.clear();
+    live_eng_words_.clear();
     live_quasi_.clear();
     live_read_.clear();
     live_pending_ = false;

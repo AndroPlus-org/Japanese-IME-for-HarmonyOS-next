@@ -9,6 +9,7 @@
 #include "../core/flow.h"
 #include "../core/homophones.h"
 #include "../core/meanings.h"
+#include "../core/english_words.h"
 #include "../core/rephrase.h"
 #include "../core/settings.h"
 #include "../core/store.h"
@@ -54,6 +55,7 @@ struct Core {
     StyleLog style;          // M5: 書き方の記録 (style.json)
     Synonyms synonyms;       // 言い換えの表 (kkc_synonyms.tsv)
     Meanings meanings;       // 候補の意味の表 (kkc_meanings.tsv)
+    EnglishWords english;    // 英語の予測の語の一覧 (english_words.tsv)
     Proofreader proof;       // 校正の表 (kkc_proof.tsv)
     Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     Core();

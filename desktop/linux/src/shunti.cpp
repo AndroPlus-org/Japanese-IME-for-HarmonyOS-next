@@ -191,6 +191,7 @@ Core::Core() : learning(user_dir() / "learned.json"), dict(user_dir() / "userdic
     if (read_file(dir_ / "kkc_synonyms.tsv", t)) synonyms.load(t);
     if (read_file(dir_ / "kkc_proof.tsv", t)) proof.load(t);
     if (read_file(dir_ / "kkc_homophones.tsv", t)) homophones.load(t);
+    if (read_file(dir_ / "english_words.tsv", english_tsv)) english.attach(english_tsv.data(), english_tsv.size());
 }
 
 void Core::use_model(const std::string& name) {
@@ -227,6 +228,7 @@ ShuntiState::ShuntiState(ShuntiEngine* engine, fcitx::InputContext* ic)
     composer_.set_style_log(&engine->core().style);
     composer_.set_rephrase(&engine->core().synonyms, &engine->core().proof);
     composer_.set_homophones(&engine->core().homophones);
+    composer_.set_english(&engine->core().english);
     // 変換の文脈 = 入力欄のカーソルの左 (アプリが教えてくれるときだけ。教えてくれなければこれまでに確定した文を使う)
     composer_.set_context_provider([this]() -> u16 {
         if (!ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return {};
@@ -595,6 +597,7 @@ void ShuntiEngine::applyConfig(Composer& c) const {
     Composer::PAGE = std::clamp(*config_.pageSize, 5, 9);
     c.options.learn_unknown_words = *config_.learnUnknownWords;
     c.options.infer_readings = *config_.inferReadings && *config_.learnUnknownWords;
+    if (core_) core_->english.enabled = *config_.englishPredict;
     // AI学習 (既定オフ)。変わらなければ何もしない
     if (core_) core_->conv.set_ai_learn(*config_.aiLearn ? user_dir() / "ai_learn.bin" : fs::path());
 }

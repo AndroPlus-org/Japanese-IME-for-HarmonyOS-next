@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "converter.h"
+#include "english_words.h"
 #include "unknown_words.h"
 #include "flow.h"
 #include "homophones.h"
@@ -161,6 +162,7 @@ public:
     void set_rephrase(const Synonyms* syn, const Proofreader* proof) { syn_ = syn; proof_ = proof; }
     void set_homophones(const Homophones* h) { homo_ = h; }   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     void set_meanings(const Meanings* m) { meanings_ = m; }
+    void set_english(const EnglishWords* e) { english_ = e; }   // 英語の予測 (Git → GitHub)。無ければ出さない
     void set_app(const std::string& app) { app_ = app; }
     void set_context_provider(std::function<u16()> f) { context_ = std::move(f); }
     // 入力欄が変わったとき: これまでに確定した文 (文脈の代わり) を忘れる
@@ -385,6 +387,15 @@ private:
     u16 sugg_note(const u16& x) const;   // 候補の右に添える種類 (もしかして・絵文字 …)
     const Synonyms* syn_ = nullptr;
     const Meanings* meanings_ = nullptr;
+    const EnglishWords* english_ = nullptr;
+    // 打っている間の候補に足した英語の予測: 候補の文字列と、その中の英単語 (今日はGitHub・GitHub)
+    std::vector<u16> live_eng_, live_eng_words_;
+    void add_english();                                              // 今の打ちかけに合わせて live_eng_ を入れ直す
+    std::vector<u16> find_english(const u16& typed, size_t max, bool lower_only, size_t top_lines = 0);   // 覚えた語・ユーザー辞書・表の順
+    bool romaji_only(const u16& keys, u16* rest = nullptr) const;
+    bool reads_as_kana(const u16& keys) const;
+    bool english_split(size_t start, u16& before) const;             // 英単語を打ち始めたキーの位置より前の、変換した形
+    void learn_english(const u16& committed);
     const Proofreader* proof_ = nullptr;
     const Homophones* homo_ = nullptr;
     std::vector<std::pair<u16, u16>> proof_notes_;   // 校正の候補と理由 (打っている間の候補)
