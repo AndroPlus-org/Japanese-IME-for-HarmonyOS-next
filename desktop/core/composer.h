@@ -408,6 +408,8 @@ private:
                          const std::vector<u16>* extra_sugg = nullptr);   // 選び直さずに確定した表記を学習に足す
     u16 confirm_frozen();   // 固定した文節も数える。返り値はその後ろの左の文脈
     void apply_learned_words(Conversion& c, const u16& ctx);         // 文の語を学習で置き換える (Conversion は変換の結果)
+    u16 learned_name(const Word& w, const u16& left) const;           // 人名の語を、前に選んだ表記に (無ければ空)
+    void learn_name(const std::vector<Word>& ws, size_t r0, size_t len, const u16& left, bool picked);   // 文節の頭の名前も、名前だけの読みで数える
     void learn_picked_words(const u16& picked);                      // 打っている間の候補を選んだ: 1 位と違う語を数える
     void confirm_live(const u16& top);                              // ライブ変換の確定: 文全体と文節を学習に足す
     void add_datetime(const u16& reading, std::vector<u16>& list, const u16& suffix = u16(), bool mark_existing = false);

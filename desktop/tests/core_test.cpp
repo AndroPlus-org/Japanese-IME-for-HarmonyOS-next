@@ -2295,6 +2295,31 @@ int main(int argc, char** argv) {
         if (c.view().text != top) { printf("FAIL unhide by record\n"); failures++; }
         keys(c, "{esc}{esc}{esc}");
     }
+    // 人名は、選んだ文節 (渡邉さんに) と後ろの付属語が違っても、選んだ書き方で出る
+    {
+        fs::remove(work / "learned_name.json");
+        Learning ln(work / "learned_name.json");
+        Composer nc(&conv, &ln, nullptr);
+        nc.options.live_display = true;
+        keys(nc, "watanabesannni{sp}");
+        for (int i = 0; i < 9 && nc.view().text != u"渡邉さんに"; i++) keys(nc, "{sp}");
+        keys(nc, "{enter}");
+        expect("name: picked", nc.take_commit(), u"渡邉さんに");
+        nc.reset_history();
+        keys(nc, "watanabesannha");
+        expect("name: live", nc.view().text, u"渡邉さんは");
+        keys(nc, "{sp}");
+        expect("name: space", nc.view().text, u"渡邉さんは");
+        keys(nc, "{esc}{esc}{esc}");
+        // 別の書き方の人もいて両方選んでいるなら、モデルに任せる
+        for (int i = 0; i < 3; i++) {
+            ln.record(u"わたなべ", u"渡邉", 2, u"", 1923);
+            ln.record(u"わたなべ", u"渡邊", 2, u"", 1923);
+        }
+        keys(nc, "kyouwatanabesannha{sp}");
+        if (nc.view().text.find(u"渡辺さんは") != u16::npos) printf("ok   name: both picked\n");
+        else { printf("FAIL name: both picked: %s\n", u8(nc.view().text).c_str()); failures++; }
+    }
     // かなを直接入れる (かな入力の配列): ゛ ゜ は前のかなに合わせる
     c.type_kana(u"か");
     c.type_kana(u"゛");
