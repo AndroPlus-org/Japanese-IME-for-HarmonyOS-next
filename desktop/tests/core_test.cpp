@@ -1445,6 +1445,19 @@ int main(int argc, char** argv) {
         keys(c, "{esc}{esc}");
         c.take_commit();
     }
+    // ---- 付属語の付いた文節 (目|を) の候補に、濁点を足したかなの記号 (め゙を) を出さない
+    {
+        keys(c, "mewotojiru{sp}{sp}");
+        bool mark = false, seen = false;
+        for (auto& x : c.view().cands) {
+            mark = mark || x.find(u'\u3099') != u16::npos;
+            seen = seen || x == u"目を";
+        }
+        printf("     mark kana: %s\n", u8(c.view().text).c_str());
+        if (mark || !seen) { printf("FAIL mark kana in phrase\n"); failures++; } else printf("ok   mark kana in phrase\n");
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+    }
     // ---- 言い換え: 文節の候補の最後に、付属語を残して (宛先に → 送り先に)。選んでも学習しない
     {
         keys(c, "atesakini{sp}");
@@ -4057,6 +4070,20 @@ int main(int argc, char** argv) {
                     if (has != x.want) { printf("     variant reading %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
                 }
                 if (bad) { printf("FAIL variant reading %d\n", bad); failures++; } else printf("ok   variant reading\n");
+            }
+            // 小さいかな・濁点を足したかな・アイヌ語のかな (記号の表の語) は、読み全体がその 1 字のときだけ (なっの・ん゙ですね・レ゜シピ を出さない)
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } rt[] = {
+                    {u"なつの", u"なっ", false}, {u"んですね", u"ん\u3099", false}, {u"がある", u"か\u309A", false}, {u"あるね", u"ぁ", false},
+                    {u"の", u"の\u3099", true}, {u"つ", u"っ", true}, {u"ねぇ", u"ねぇ", true},
+                };
+                int bad = 0;
+                for (auto& x : rt) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s.find(x.word) != u16::npos;
+                    if (has != x.want) { printf("     rare kana %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL rare kana %d\n", bad); failures++; } else printf("ok   rare kana\n");
             }
             struct OrderCase {
                 const char* name;

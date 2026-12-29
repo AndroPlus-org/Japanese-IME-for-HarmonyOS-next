@@ -146,6 +146,8 @@ void add_brackets(const u16& reading, std::vector<u16>& cands) {
     }
 }
 
+// 濁点・半濁点を足したかなの記号 (ん゙)。1 字の自立語 (ん|だけど・の|を) だけの変換に出るが、付属語にはつながない
+bool marked_kana(const u16& s) { return s.size() == 2 && s[1] >= 0x3099 && s[1] <= 0x309C; }
 bool is_kana_cp16(char16_t c) { return (c >= 0x3041 && c <= 0x3096) || (c >= 0x30A1 && c <= 0x30FA) || c == 0x30FC; }
 bool is_kanji_cp16(char16_t c) { return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF); }
 char16_t hira_cp16(char16_t c) { return c >= 0x30A1 && c <= 0x30FA ? char16_t(c - 0x60) : c; }
@@ -2599,7 +2601,10 @@ void Composer::load_cands(size_t i) {
         // 付属語が無い文節 (または分けられない文節) は文節ごと変換する
         ch = conv_->convert(left_context(i), head, kCandidates);
         have_conv = true;
-        for (auto& c : ch.cands) push_unique(list, c + s.tail_s);
+        for (auto& c : ch.cands) {
+            if (!s.tail_r.empty() && marked_kana(c)) continue;
+            push_unique(list, c + s.tail_s);
+        }
         if (!s.tail_r.empty()) push_unique(list, head + s.tail_s);
         // 付属語まで含めて文節ごと変換した上位も足す (付属語に見えた所が別の語のことがある: せいでしたが → せいで下が。
         // 自立語だけの変換では付属語が固定で出せなかった。ユーザー 2026-10-27)
@@ -2747,10 +2752,12 @@ void Composer::load_more(size_t i) {
     if (segs_.size() == 1 && !whole_.empty()) {   // 文全体の候補: 変換の上位をもっと
         for (auto& c : conv_->convert(left_context(i), s.reading, s.limit).cands) more.push_back(c);
     } else {
-        for (auto& c : conv_->convert(left_context(i), head, s.limit).cands) more.push_back(c + s.tail_s);
+        for (auto& c : conv_->convert(left_context(i), head, s.limit).cands)
+            if (s.tail_r.empty() || !marked_kana(c)) more.push_back(c + s.tail_s);
     }
     // その読みの辞書の語を全部 (読みがちょうどその語。打ち切らない)
-    for (auto& w : conv_->words_of(head, s.limit)) more.push_back(w + s.tail_s);
+    for (auto& w : conv_->words_of(head, s.limit))
+        if (s.tail_r.empty() || !marked_kana(w)) more.push_back(w + s.tail_s);
     for (auto& c : more)
         if (!learning_ || !learning_->hidden(s.reading, c)) push_unique(s.cands, c);
 }

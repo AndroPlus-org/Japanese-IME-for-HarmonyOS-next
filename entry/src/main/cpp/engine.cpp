@@ -1457,6 +1457,15 @@ void replay(const Lex& L, const std::vector<Ev>& evs, int off, const std::vector
 }
 }  // namespace typo
 
+// 読みに無い小さいかな (つ -> っ)・濁点や半濁点を足したかな (の゙・か゚)・アイヌ語のかな・変体仮名の 1 字か (記号の表の語)
+bool rare_kana(const ustr& s, const ustr& r) {
+    if (s.empty() || s.size() > 2 || s == r) return false;
+    static const ustr SMALL = U"ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ";
+    const char32_t c = s[0], m = s.back();
+    if (s.size() == 2) return (is_kana(c) || (c >= 0x30A1 && c <= 0x31FF)) && m >= 0x3099 && m <= 0x309C;
+    if ((c >= 0x31F0 && c <= 0x31FF) || (c >= 0x1B000 && c <= 0x1B16F)) return true;
+    return SMALL.find(c) != ustr::npos && !(r.size() == 1 && kata(r[0]) == kata(c));
+}
 // 記号・絵文字だけの語か (♪・☆・🌷。きまぐれオレンジ☆ロード のように字を含む語は別)
 bool symbol_word(const ustr& s) {
     bool sym = false;
@@ -1528,7 +1537,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
                         number_continues(r, size_t(s), size_t(e)))
                         continue;
                     // 記号・絵文字は読み全体に当たるときだけ (雪が🪇・♪が は要らない。ユーザー 2026-10-30)
-                    if ((s != 0 || e != n) && symbol_word(sf)) continue;
+                    if ((s != 0 || e != n) && (symbol_word(sf) || rare_kana(sf, r.substr(size_t(s), size_t(e - s))))) continue;
                     const int32_t c = has_latin_word(sf) ? en.cost - LATIN_WORD_BONUS : en.cost;
                     out.push_back({s, e, std::move(sf), en.lid, en.rid, c, K_DICT});
                 }
