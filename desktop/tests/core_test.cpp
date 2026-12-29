@@ -1924,6 +1924,17 @@ int main(int argc, char** argv) {
             if (!ka && kawa) printf("ok   shared reading: not strong\n");
             else { printf("FAIL shared reading strong: ka %d kawa %d\n", int(ka), int(kawa)); failures++; }
         }
+        {   // 品詞を調べる (網をたどる) のは、回数の足りている読みだけ。全部の読みで調べると、開いた直後の 1 打が何秒も止まった
+            std::filesystem::remove(work / "learned_lazy.json");
+            Learning ll(work / "learned_lazy.json");
+            for (int i = 0; i < 20; i++) ll.record(u"よみ" + u16(1, char16_t(u'あ' + i)), u"表記", 2);
+            ll.record(u"かわ", u"革", 4);
+            int asked = 0;
+            ll.set_lid_resolver([&](const u16&, const u16&) { asked++; return 1851; });
+            const auto st = ll.strong(4);
+            if (st.size() == 1 && st[0].surface == u"革" && st[0].lid == 1851 && asked == 1) printf("ok   strong: only looks up what it needs\n");
+            else { printf("FAIL strong lookups: %zu asked %d\n", st.size(), asked); failures++; }
+        }
         {   // 時間を指定して消すと文脈の票も戻る
             auto d = work / "ctx_recent";
             std::filesystem::remove_all(d);
@@ -2363,6 +2374,11 @@ int main(int argc, char** argv) {
         check("reading user dict", c.reading_of(u"俊亭") == u"しゅんてぃ");
         check("reading ascii only", c.reading_of(u"hello 123").empty());
         check("reading newline", c.reading_of(u"今日\n明日").empty());
+        {   // 打ったとおりの読みで経路があるときは、打ち間違いの直しのエッジを通らない
+            u16 joined;
+            for (auto& w : conv.path_pos(u"しゅくじついえにはいる", u"祝日家に入る")) joined += (joined.empty() ? u"" : u"|") + w.surface;
+            check("path without typo edges", joined == u"祝日|家|に|入る", to_utf8(joined));
+        }
         // 読みに戻して変換し、やめたら元の文に戻る
         check("reconvert start", c.start_reconvert(c.reading_of(u"会議の資料"), u"会議の資料") && c.converting(), to_utf8(c.view().text));
         key(c, Key::Escape);
