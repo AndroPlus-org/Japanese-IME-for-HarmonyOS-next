@@ -537,6 +537,27 @@ ustr with_commas(const ustr& d) {
     return o;
 }
 
+// t[i..j) の数字が、電話・郵便番号・年月日・時刻の一部か (090-1234-5678・123-4567・2027/1/7・12:30)。桁区切りや漢数字にしない
+bool code_number(const ustr& t, size_t i, size_t j) {
+    auto dig = [](char32_t c) { return c >= U'0' && c <= U'9'; };
+    auto sep = [](char32_t c) { return c == U'-' || c == U'/' || c == U':'; };
+    size_t a = i, b = j;
+    while (a > 1 && ((sep(t[a - 1]) && dig(t[a - 2])) || dig(t[a - 1]))) a--;
+    while (b < t.size() && (dig(t[b]) || (sep(t[b]) && b + 1 < t.size() && dig(t[b + 1])))) b++;
+    while (a > 0 && dig(t[a - 1])) a--;
+    if (j - i > 1 && t[i] == U'0') return true;   // 0120
+    std::vector<size_t> run = {0};
+    size_t hy = 0, sl = 0;
+    for (size_t k = a; k < b; k++) {
+        if (t[k] == U':') return true;
+        if (dig(t[k])) { run.back()++; continue; }
+        (t[k] == U'-' ? hy : sl)++;
+        run.push_back(0);
+    }
+    if (hy) return hy >= 2 || t[a] == U'0' || (run[0] == 3 && run[1] == 4);
+    return sl && run[0] == 4 && run[1] <= 2 && (t[a] == U'1' || t[a] == U'2');   // 2027/1
+}
+
 // 万・億・兆の単位まじり (2000000000000000 -> 2000兆、120000000 -> 1億2000万、25000 -> 2万5000)。comma なら単位の中を 3 桁ごとに
 ustr unit_mixed(int64_t v, bool comma) {
     static const std::pair<int64_t, const char32_t*> U[] = {{1000000000000LL, U"兆"}, {100000000LL, U"億"}, {10000LL, U"万"}, {1, U""}};
@@ -1576,7 +1597,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
         if (r[s] < U'0' || r[s] > U'9') { s++; continue; }
         int e = s;
         while (e < n && r[e] >= U'0' && r[e] <= U'9') e++;
-        if (e - s <= 16 && (r[s] != U'0' || e - s == 1)) {
+        if (e - s <= 16 && (r[s] != U'0' || e - s == 1) && !code_number(r, size_t(s), size_t(e))) {
             int64_t v = 0;
             for (int i = s; i < e; i++) v = v * 10 + int64_t(r[i] - U'0');
             // 文の中では打ったままの数字を先に (2000えん -> 2000円)、カンマ・単位まじりを次に。
@@ -3535,7 +3556,7 @@ ustr with_commas_in(const ustr& t) {
         while (j < t.size() && dig(t[j])) j++;
         const ustr run = t.substr(i, j - i);
         const bool edge = (i > 0 && (t[i - 1] == U',' || t[i - 1] == U'.')) || (j < t.size() && (t[j] == U',' || t[j] == U'.' || t[j] == U'年'));
-        if (run.size() >= 4 && !edge) { out += with_commas(run); changed = true; }
+        if (run.size() >= 4 && !edge && !code_number(t, i, j)) { out += with_commas(run); changed = true; }
         else out += run;
         i = j;
     }
@@ -3574,7 +3595,7 @@ ustr kanjize(const ustr& top) {
         const ustr ds = top.substr(i, j - i);
         const char32_t pv = i ? top[i - 1] : 0, nx = j < top.size() ? top[j] : 0;
         const bool skip = ds.size() > 16 || (ds.size() > 1 && dig(ds[0]) == 0) || pv == U'.' || nx == U'.' || pv == U',' || nx == U',' ||
-                          (pv < 0x80 && std::isalpha(int(pv))) || (nx < 0x80 && std::isalpha(int(nx)));
+                          (pv < 0x80 && std::isalpha(int(pv))) || (nx < 0x80 && std::isalpha(int(nx))) || code_number(top, i, j);
         if (skip) out += ds;
         else { ustr d2; for (char32_t c : ds) d2 += char32_t(U'0' + dig(c)); out += num(d2); changed = true; }
         i = j;

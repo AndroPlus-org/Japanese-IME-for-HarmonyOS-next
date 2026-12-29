@@ -1092,6 +1092,15 @@ int main(int argc, char** argv) {
             {u"いってんごばい", u"1.5倍"}, {u"じゅってんごぱーせんと", u"10.5パーセント"}, {u"にじゅってんさん", u"20.3"},
             {u"さんてんいちよん", u"3.14"}, {u"けいざいのはってんご", u"経済の発展後"}, {u"なにいってんの", u"なに言ってんの"}};
         for (auto& x : dec) expect("decimal", top(x.r), x.want);
+        // 電話・郵便番号・年月日・時刻は、桁区切りや漢数字にしない。範囲と式の数はする
+        for (const char16_t* r : {u"090-1234-5678", u"0120", u"123-4567", u"2027/1/7", u"12:30"}) {
+            u16 bad;
+            for (auto& x : cands(r)) if (x.find(u',') != u16::npos || x.find_first_of(u"一二三四五六七八九十百千") != u16::npos) bad = x;
+            expect("code number", bad, u"");
+        }
+        auto range = cands(u"2000-3000えん");
+        if (std::find(range.begin(), range.end(), u16(u"2,000-3,000円")) != range.end()) printf("ok   number range\n");
+        else { printf("FAIL number range\n"); failures++; }
         auto typed = cands(u"2000");
         if (!typed.empty() && typed[0] == u"2000") printf("ok   digits typed stay: %s\n", u8(typed[0]).c_str());
         else { printf("FAIL digits typed stay\n"); failures++; }
