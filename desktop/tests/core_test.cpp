@@ -2567,6 +2567,44 @@ int main(int argc, char** argv) {
     expect("tab: back to the set phrase", c.view().text, u"よろしくお願いします");
     keys(c, "{esc}{esc}");
 
+    // ---- あいさつ・丁寧な言い方の続き。1 位は変えず、その後ろに出す。文の途中でも当てる。作品名 (おはようクジラ) は後ろに回す
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_greet.json", ec);
+        Learning gl(work / "learned_greet.json");
+        Composer p(&conv, &gl, &dict);
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return int(std::find(cs.begin(), cs.end(), x) - cs.begin()); };
+        auto check = [&](const std::string& seq, const u16& top, const u16& want) {
+            keys(p, "{esc}{esc}{esc}" + seq);
+            const bool ok = p.view().cands[0] == top && at(want) >= 1 && at(want) <= 3;
+            printf("%s greeting %s: %s\n", ok ? "ok  " : "FAIL", seq.c_str(), u8(want).c_str());
+            if (!ok) failures++;
+        };
+        check("ohayou", u"おはよう", u"おはようございます");
+        const bool last = at(u"おはようクジラ") >= 9;
+        printf("%s greeting: titles last\n", last ? "ok  " : "FAIL");
+        if (!last) failures++;
+        check("mousiwake", u"申し訳", u"申し訳ありません");
+        check("otesuu", u"お手数", u"お手数をおかけしますが");
+        check("ryoukai", u"了解", u"了解しました");
+        check("tadaima", u"ただいま", u"ただいま戻りました");
+        check("asitahayorosiku", u"明日はよろしく", u"明日はよろしくお願いします");
+        check("sennzituhaarigatou", u"先日はありがとう", u"先日はありがとうございました");
+        keys(p, "{esc}{esc}{esc}asitahayorosikuo{tab}{enter}");
+        expect("greeting in a sentence: tab", p.take_commit(), u"明日はよろしくお願いします");
+        expect("greeting in a sentence: reading", p.reading_of(u"明日はよろしくお願いします"), u"あしたはよろしくおねがいします");
+        keys(p, "ohayou{tab}");
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}ohayou");
+        const bool none = at(u"おはようございます") == int(p.view().cands.size());
+        printf("%s greeting: deleted\n", none ? "ok  " : "FAIL");
+        if (!none) failures++;
+        keys(p, "{esc}{esc}{esc}");
+    }
+
     // ---- スペースで変換した後も、文節が 1 つなら予測を候補に足す (1 位は変えない・打った読みでは覚えない)
     {
         std::error_code ec;

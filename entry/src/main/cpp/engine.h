@@ -152,7 +152,10 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
 // kkc_complete と同じで、prefix の続きが next のどれかで始まる語だけを出す (打ちかけのローマ字で絞る)。
 // next = 続きのかなを 0 区切りで並べたもの (最後にも 0)、nn = その長さ。nn = 0 なら絞らない。
 // left = 左の語の品詞の右 ID (kkc_last_segment_pos の rids。文の途中のとき。0 = 文の頭)。左につながりにくい語ほど後ろになる。
-// costs (null 可、maxout 個) = 語のコスト + 左とのつながりのコスト。小さいほど、よく使われて左に合う
+// costs (null 可、maxout 個) = 語のコスト + 左とのつながりのコスト。小さいほど、よく使われて左に合う。
+// 打った読みがそれだけで感動詞 (おはよう・なるほど) のとき、その表記に名詞が付いた語 (おはようクジラ・なるほど・ザ・ワールド) は
+// ほとんどが作品名なので、KKC_TITLE_COST を足して最後に回す (kkc_complete は回さない)
+enum { KKC_TITLE_COST = 100000 };
 KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
                               int maxout, uint16_t* out, int cap, int32_t* costs);
 
