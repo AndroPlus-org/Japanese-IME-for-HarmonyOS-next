@@ -311,6 +311,7 @@ private:
     void to_idle();
     void log(LogEvent e);
     void update_live();
+    std::vector<u16> greeting_preds(const std::vector<u16>& next) const;   // 決まり文句のうち、1 位の後ろに出すもの
     void list_live();   // 変換の結果 (live_base_) に予測・決まり文句・提案などを足して live_cands_ を作る
     bool live_commit(const Conversion& c);
     bool writable(const u16& reading, const u16& surface) const;

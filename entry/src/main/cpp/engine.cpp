@@ -5829,8 +5829,11 @@ bool ng_predict(const ustr& sf, const std::u16string& pre) {
 }
 }  // namespace
 
+static int complete_words(kkc_engine* e, int left, bool titles_last, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                          int maxout, uint16_t* out, int cap, int32_t* costs);
+
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap) {
-    return kkc_complete_next(e, 0, prefix, np, nullptr, 0, max_extra, maxout, out, cap, nullptr);
+    return complete_words(e, 0, false, prefix, np, nullptr, 0, max_extra, maxout, out, cap, nullptr);
 }
 
 // 読みの残り r (nr 字) が、0 区切りの next (nn 字) のどれかで始まるか
@@ -5853,6 +5856,26 @@ static int left_cost(const Lex& L, int left, int lid) {
 
 KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
                               int maxout, uint16_t* out, int cap, int32_t* costs) {
+    return complete_words(e, left, true, prefix, np, next, nn, max_extra, maxout, out, cap, costs);
+}
+
+// 打った読み (entries の a から b まで) が感動詞として言い切れるなら、その読みの表記 (おはよう・お早う)。短い読みは、ただ同じ字で
+// 始まる語 (はい → 配置) の方が多いので見ない
+static std::vector<std::u16string_view> spoken_forms(const Lex& L, int np, uint32_t a, uint32_t b) {
+    std::vector<std::u16string_view> out;
+    bool spoken = false;
+    for (uint32_t j = a; np >= 4 && j < b; j++) {
+        const Ent en = L.ent(j);
+        if (en.cost >= ENG_COST || proper_noun_lid(en.lid)) continue;
+        spoken = spoken || en.lid == 2591;   // 感動詞 (Mozc の ID)
+        out.emplace_back(reinterpret_cast<const char16_t*>(L.s_blob + en.soff), en.slen);
+    }
+    if (!spoken) out.clear();
+    return out;
+}
+
+static int complete_words(kkc_engine* e, int left, bool titles_last, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                          int maxout, uint16_t* out, int cap, int32_t* costs) {
     if (!e || np <= 0) return 0;
     const Lex& L = e->lex;
     if (left < 0 || left >= int(L.nconn)) left = 0;
@@ -5871,6 +5894,12 @@ KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, i
                 if (en.slen == 1 && L.s_blob[en.soff] == ne && en.cost < best) best = en.cost, ne_lid = en.lid;
             }
     }
+    std::vector<std::u16string_view> spoken;
+    auto title = [&](const Ent& en) {
+        const std::u16string_view s(reinterpret_cast<const char16_t*>(L.s_blob + en.soff), en.slen);
+        const bool noun = en.lid >= 1841 && en.lid <= 2056 && en.rid >= 1841 && en.rid <= 2056;
+        return noun && std::any_of(spoken.begin(), spoken.end(), [&](std::u16string_view w) { return s.size() > w.size() && s.compare(0, w.size(), w) == 0; }) ? int(KKC_TITLE_COST) : 0;
+    };
     struct C { int32_t cost; uint32_t ent; bool shown; };   // shown = next に合う (合わない語も、言いかけの形を見分けるのに要る)
     std::vector<C> found;
     uint16_t rbuf[Lex::MAXR];
@@ -5879,13 +5908,14 @@ KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, i
         int rn;
         const uint16_t* r = (L.ver == 1 || i == lo) ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
         if (rn < np || memcmp(r, prefix, size_t(np) * 2)) break;          // prefix で始まる読みが尽きた
+        if (rn == np && titles_last) spoken = spoken_forms(L, np, L.e_first[i], L.e_first[i + 1]);
         if (rn == np || rn > np + max_extra) continue;                      // 打った読みそのもの・長すぎる読みは除く
         // 順位は語のコスト (よく使う語ほど低い) + 文の頭からその品詞へのつながりのコスト。語のコストは品詞の中での出やすさなので、
         // それだけで並べると、めったに使わない活用形 (悪しかれ・解しろ・信ぜよ) が 明日・会社・審査 より上に来る。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
             if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
-                found.push_back({L.ent(j).cost + left_cost(L, left, L.ent(j).lid), j, starts_with_any(r + np, rn - np, next, nn)});
+                found.push_back({L.ent(j).cost + left_cost(L, left, L.ent(j).lid) + title(L.ent(j)), j, starts_with_any(r + np, rn - np, next, nn)});
     }
     const auto shown_end = std::partition(found.begin(), found.end(), [](const C& c) { return c.shown; });
     std::sort(found.begin(), shown_end, [](const C& a, const C& b) { return a.cost < b.cost; });

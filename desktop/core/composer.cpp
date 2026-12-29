@@ -8,6 +8,8 @@
 #include <ctime>
 
 #include "datetime.h"
+#include "engine.h"
+#include "pc_phrases.h"
 #include "tables.h"
 #include "pos_classes.h"
 #include <memory>
@@ -1636,6 +1638,28 @@ void Composer::update_live() {
     list_live();
 }
 
+// 決まり文句の予測のうち、候補の先頭ではなく 1 位の後ろに出すもの (2 つまで): PC 版だけの行と、先頭に出すにはまだ早い行。
+// 読み全体が決まり文句の頭のとき (おはよう) のほか、文の途中で文節の頭から当たるとき (明日は|よろしくお) も、前の文につないで出す
+std::vector<u16> Composer::greeting_preds(const std::vector<u16>& next) const {
+    constexpr size_t MIN = 4, MAX = 2;
+    std::vector<u16> out;
+    if (kana_.size() < MIN) return out;
+    const auto add = [&](const char16_t* reading, const char16_t* text, size_t at, const u16& head) {
+        const std::u16string_view r = reading, typed = std::u16string_view(kana_).substr(at);
+        if (out.size() < MAX && r.size() > typed.size() && r.compare(0, typed.size(), typed) == 0 && continues_with(u16(r), typed.size(), next))
+            push_unique(out, head + text);
+    };
+    size_t at = 0;
+    u16 head;
+    for (const Phrase& p : group_phrases(live_words_)) {
+        if (kana_.size() < at + MIN || live_top_.compare(0, head.size(), head) != 0) break;
+        each_set_phrase([&](const char16_t* reading, const char16_t* text) { add(reading, text, at, head); });
+        at += p.reading.size();
+        head += p.surface;
+    }
+    return out;
+}
+
 void Composer::list_live() {
     std::vector<u16> cands = live_base_;
     std::vector<u16> fixed_extras;
@@ -1665,13 +1689,17 @@ void Composer::list_live() {
         }
     }
     live_pred_.clear();
+    std::vector<u16> titles;   // あいさつなどに続く作品名 (おはようクジラ)。候補の最後に回す
     live_phrase_ = phrase ? u16(phrase->text) : u16();
     if (kana_.size() >= 2) {
         std::vector<u16> comp;
         if (dict_) for (auto& x : dict_->completions(kana_, 2, next)) push_unique(comp, x);   // 自分で登録した語
         for (auto& x : phrases) push_unique(comp, x);
         if (learning_) for (auto& x : learning_->completions(kana_, 2, next)) push_unique(comp, x);
-        for (auto& x : conv_->complete_next(kana_, next, 4)) push_unique(comp, x);
+        for (auto& x : greeting_preds(next)) push_unique(comp, x);
+        std::vector<int32_t> comp_costs;
+        const std::vector<u16> dict_comp = conv_->complete_next(kana_, next, 4, 6, 0, &comp_costs);
+        for (size_t i = 0; i < dict_comp.size(); i++) (comp_costs[i] < KKC_TITLE_COST ? comp : titles).push_back(dict_comp[i]);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
         // 表記の続かない語は、左の文に合うものだけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
         const std::vector<Phrase> ph = group_phrases(live_words_);
@@ -1689,8 +1717,8 @@ void Composer::list_live() {
                 for (size_t i = live_words_.size(); i-- > 0 && r > 0; r -= std::min(r, live_words_[i].reading.size())) left = i ? live_words_[i - 1].rid : 0;
                 std::vector<int32_t> costs;
                 const std::vector<u16> words = conv_->complete_next(p.reading, next, 8, 6, left, &costs);
-                for (auto& x : words)
-                    if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
+                for (size_t i = 0; i < words.size(); i++)
+                    if (longer(words[i]) && costs[i] < KKC_TITLE_COST && !gone(p.reading, words[i])) push_unique(comp, head + words[i]);
                 // 表記の続かない語 (資料を書くに → 資料を確認) は、左に合うよく使う語だけを 2 つまで。打った字が少ないうちは厳しく、
                 // 2 つ目はさらに厳しく見る (コストの上限は、文 1,142 の途中の 1 打ごとに、当たった語と外れた語を数えて決めた)
                 int limit = 4000 + 1000 * (int(p.reading.size()) - 2 + (next.empty() ? 0 : 1)), shown = 0;
@@ -1714,6 +1742,11 @@ void Composer::list_live() {
             live_pred_.push_back(x);
             inserted++;
         }
+        for (auto& x : titles)
+            if (!contains(cands, x) && !gone(kana_, x)) {
+                cands.push_back(x);
+                live_pred_.push_back(x);
+            }
     }
     if (phrase) {
         u16 t = phrase->text;
