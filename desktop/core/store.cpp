@@ -658,13 +658,13 @@ std::vector<u16> Learning::apply_order(const u16& reading, const std::vector<u16
     return boosted;
 }
 
-std::vector<u16> Learning::completions(const u16& prefix, size_t max) {
+std::vector<u16> Learning::completions(const u16& prefix, size_t max, const std::vector<u16>& next) {
     std::vector<u16> out;
     if (prefix.empty()) return out;
     refresh();
     std::vector<std::pair<u16, int>> all;
     for (auto& e : entries_)
-        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0)
+        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0 && continues_with(e.reading, prefix.size(), next))
             for (auto& c : e.counts) if (c.second >= 4) all.push_back(c);   // 手で 2 回分以上だけ (1 回きりの長い文が続きに出ないように。スマホ版と同じ)
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.second > b.second; });
     for (auto& c : all) {
@@ -869,7 +869,7 @@ std::vector<u16> UserDict::lookup(const u16& reading) const {
     return out;
 }
 
-std::vector<u16> UserDict::completions(const u16& prefix, size_t max) const {
+std::vector<u16> UserDict::completions(const u16& prefix, size_t max, const std::vector<u16>& next) const {
     std::vector<const Entry*> hit;
     const u16 k = reading_key(prefix);
     if (k.empty()) return {};
@@ -877,7 +877,7 @@ std::vector<u16> UserDict::completions(const u16& prefix, size_t max) const {
         const char16_t c = e.reading[0];
         if (c != k[0] && c > 0x3000 && c < 0xFF00) return;   // 打つたびに全部の語を見るので、頭のかなが違う語は写しを作らずに飛ばす
         if (e.reading.size() <= k.size() || e.pos == "abbrev" || e.pos == "kaomoji") return;
-        if (reading_key(e.reading.substr(0, k.size())) == k) hit.push_back(&e);
+        if (reading_key(e.reading.substr(0, k.size())) == k && continues_with(e.reading, k.size(), next)) hit.push_back(&e);
     });
     std::stable_sort(hit.begin(), hit.end(), [](const Entry* a, const Entry* b) { return a->reading.size() < b->reading.size(); });
     std::vector<u16> out;

@@ -5786,12 +5786,13 @@ static bool whole_word(int lid, int rid) {
 }
 
 // 動詞の未然形 (Mozc の ID 577〜860 で、終わりがあ段) と形容詞の語幹・文語の形 (2388〜2590 で、い を足すと言い切る形) か
-static bool unfinished(int lid, const ustr& sf, const std::unordered_set<ustr>& all) {
-    if (lid >= 2388 && lid <= 2590) return all.count(sf + U"い") > 0;
+template <class Listed>
+static bool unfinished(int lid, const ustr& sf, const Listed& listed) {
+    if (lid >= 2388 && lid <= 2590) return listed(sf + U"い");
     if (lid < 577 || lid > 860) return false;
     static const ustr A = U"かがさたなばまらわ", U = U"くぐすつぬぶむるう";
     const size_t k = A.find(sf.back());
-    return k != ustr::npos && all.count(sf.substr(0, sf.size() - 1) + U[k]) > 0;
+    return k != ustr::npos && listed(sf.substr(0, sf.size() - 1) + U[k]);
 }
 
 // 予測で、打っていない性的な語・罵倒の語を足さない (ちゃっとえ → チャットエッチ が出た。ユーザー 2026-11-07)。
@@ -5829,6 +5830,21 @@ bool ng_predict(const ustr& sf, const std::u16string& pre) {
 }  // namespace
 
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap) {
+    return kkc_complete_next(e, prefix, np, nullptr, 0, max_extra, maxout, out, cap);
+}
+
+// 読みの残り r (nr 字) が、0 区切りの next (nn 字) のどれかで始まるか
+static bool starts_with_any(const uint16_t* r, int nr, const uint16_t* next, int nn) {
+    if (nn <= 0) return true;
+    for (int a = 0, b; a < nn; a = b + 1) {
+        for (b = a; b < nn && next[b]; b++) {}
+        if (b > a && b - a <= nr && memcmp(r, next + a, size_t(b - a) * 2) == 0) return true;
+    }
+    return false;
+}
+
+KKC_API int kkc_complete_next(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra, int maxout,
+                              uint16_t* out, int cap) {
     if (!e || np <= 0) return 0;
     const Lex& L = e->lex;
     const std::u16string pre16(reinterpret_cast<const char16_t*>(prefix), size_t(np));
@@ -5846,7 +5862,7 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
                 if (en.slen == 1 && L.s_blob[en.soff] == ne && en.cost < best) best = en.cost, ne_lid = en.lid;
             }
     }
-    struct C { int32_t cost; uint32_t ent; };
+    struct C { int32_t cost; uint32_t ent; bool shown; };   // shown = next に合う (合わない語も、言いかけの形を見分けるのに要る)
     std::vector<C> found;
     uint16_t rbuf[Lex::MAXR];
     for (int i = lo, scanned = 0; i < L.nread && scanned < 50000; i++, scanned++) {
@@ -5860,20 +5876,26 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
             if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
-                found.push_back({L.ent(j).cost + L.conn(0, L.ent(j).lid), j});
+                found.push_back({L.ent(j).cost + L.conn(0, L.ent(j).lid), j, starts_with_any(r + np, rn - np, next, nn)});
     }
-    std::sort(found.begin(), found.end(), [](const C& a, const C& b) { return a.cost < b.cost; });
-    std::unordered_set<ustr> all;   // 候補の表記すべて (言いかけの形を見分けるため)
-    for (const C& c : found) {
-        const Ent en = L.ent(c.ent);
-        all.insert(from16(L.s_blob + en.soff, en.slen));
-    }
+    const auto shown_end = std::partition(found.begin(), found.end(), [](const C& c) { return c.shown; });
+    std::sort(found.begin(), shown_end, [](const C& a, const C& b) { return a.cost < b.cost; });
+    // 表記 w が候補にあるか (言いかけの形を見分けるため。1 打ごとに全部の表記の表を作ると重いので、要るときだけ探す)
+    std::vector<uint16_t> w16;
+    auto listed = [&](const ustr& w) {
+        w16.clear();
+        to16(w, w16);
+        return std::any_of(found.begin(), found.end(), [&](const C& c) {
+            const Ent en = L.ent(c.ent);
+            return en.slen == w16.size() && memcmp(L.s_blob + en.soff, w16.data(), w16.size() * 2) == 0;
+        });
+    };
     std::vector<uint16_t> buf;
     std::unordered_set<ustr> seen;
     int n = 0;
-    for (const C& c : found) {
+    for (auto it = found.begin(); it != shown_end; ++it) {
         if (n >= maxout) break;
-        const Ent en = L.ent(c.ent);
+        const Ent en = L.ent(it->ent);
         ustr sf = from16(L.s_blob + en.soff, en.slen);
         // 言い切れない形を表記の終わりで除く (ありゃ・すみゃ・ありがたかっ・よろしけれ・よろしかろ)
         const char32_t last = sf.back();
@@ -5882,9 +5904,9 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         if (sf.size() >= 3 && sf.compare(sf.size() - 3, 3, U"しから") == 0) continue;   // よろしから・宜しから (未然形)
         // 歩こ・楽しも・住み着こ (後ろに う の付いた 歩こう が候補にあれば、言いかけの形は出さない)。
         // 感動詞・接続詞 (Mozc の ID 2591・2593: おはよ / おはよう) は別の語なので除かない
-        if (en.lid != 2591 && en.lid != 2593 && all.count(sf + U"う")) continue;
+        if (en.lid != 2591 && en.lid != 2593 && listed(sf + U"う")) continue;
         // 使わ・美味し (後ろに ない・そう が要る形) も、言い切る形の 使う・美味しい が候補にあれば出さない
-        if (unfinished(en.lid, sf, all)) continue;
+        if (unfinished(en.lid, sf, listed)) continue;
         if (ng_predict(sf, pre16)) continue;
         if (!seen.insert(sf).second) continue;
         to16(sf, buf);

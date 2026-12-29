@@ -63,7 +63,8 @@ public:
     // 選んだことのある表記を回数の多い順に前へ (他の並びはそのまま)
     std::vector<u16> apply_order(const u16& reading, const std::vector<u16>& cands);
     // 予測: 読みが prefix で始まる、より長い読みで選んだ表記 (選んだ回数の多い順)
-    std::vector<u16> completions(const u16& prefix, size_t max);
+    // next = 続きのかな (Romaji::next_kana)。空なら絞らない
+    std::vector<u16> completions(const u16& prefix, size_t max, const std::vector<u16>& next = {});
     // その読みで選んだ (表記, 回数)。回数 -1 は候補に出さない表記
     std::vector<std::pair<u16, int>> counts(const u16& reading);
     // 文節の読みの表記を置き換える学習。同じ左の文脈で選んだ (SAME_CTX_MIN 回分、別の表記の票を引く)、または
@@ -168,7 +169,7 @@ public:
     std::filesystem::path extra_dir() const { return file_.parent_path() / "userdict.d"; }
     std::vector<u16> lookup(const u16& reading) const;
     // 予測: 読みが prefix で始まる、より長い読みの語 (読みの短い順に max 個)。短縮よみ・顔文字は、読みを打ち切ったときだけ出す語なので除く
-    std::vector<u16> completions(const u16& prefix, size_t max) const;
+    std::vector<u16> completions(const u16& prefix, size_t max, const std::vector<u16>& next = {}) const;
     // 登録。うまく登録できなければ理由 (UTF-8)。できたら空
     // trim_surface = false なら、表記の前後の空白を残す (読みは前後を除く)
     std::string add(const u16& reading, const u16& word, const std::string& pos, const std::string& group, const std::string& pack = "", bool trim_surface = true);

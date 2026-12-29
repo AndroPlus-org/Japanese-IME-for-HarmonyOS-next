@@ -69,6 +69,18 @@ bool Romaji::accepts(char16_t key) const {
     return prefixes_.count(buffer_ + key) > 0;
 }
 
+std::vector<u16> Romaji::next_kana() const {
+    std::vector<u16> out;
+    if (buffer_.empty()) return out;
+    for (auto& [k, v] : table_)
+        if (k.compare(0, buffer_.size(), buffer_) == 0) out.push_back(v);
+    if (bare_) return out;
+    if (buffer_ == u"n") out.push_back(u"ん");
+    else if (buffer_.size() == 1 && has(CONSONANTS, buffer_[0]))   // 子音を重ねると「っ」
+        for (size_t i = 0, n = out.size(); i < n; i++) out.push_back(u"っ" + out[i]);
+    return out;
+}
+
 Romaji::Result Romaji::process(char16_t key) {
     if (key >= u'A' && key <= u'Z') key = char16_t(key + 32);
     buffer_.push_back(key);
