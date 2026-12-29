@@ -1666,8 +1666,8 @@ void Composer::update_live() {
 // ---- 英語の予測 (Git → GitHub)。フォークだけの機能
 
 // typed で始まる英単語: よく選ぶ語 (手で 2 回から)・ユーザー辞書の語・表の語 (よく使う順)。消した候補 (Ctrl+Delete) は出さない
-// small = 小文字だけで打っている: 表の語のうち、全部ローマ字として読めるもの (kawaii・ARASHI) は日本語なので出さない。top_lines は表の上から見る行の数
-std::vector<u16> Composer::find_english(const u16& typed, size_t max, bool small, size_t top_lines) {
+// lower_only = 小文字だけで打っている: 表の語のうち、全部ローマ字として読めるもの (kawaii・ARASHI) は日本語なので出さない。top_lines は表の上から見る行の数
+std::vector<u16> Composer::find_english(const u16& typed, size_t max, bool lower_only, size_t top_lines) {
     const u16 key = english::lower(typed);
     std::vector<u16> out;
     auto put = [&](const u16& w) {
@@ -1680,8 +1680,8 @@ std::vector<u16> Composer::find_english(const u16& typed, size_t max, bool small
     };
     if (learning_) for (auto& w : learning_->completions(key, max)) put(w);
     if (dict_) for (auto& e : dict_->latin_words()) if (e.first.compare(0, key.size(), key) == 0) put(e.second);
-    for (auto& w : english_->find(key, small ? 16 : max + 4, top_lines)) {
-        if (small && !camel(w) && reads_as_kana(english::lower(w))) continue;   // YouTube は大文字が混ざるので出す
+    for (auto& w : english_->find(key, lower_only ? 16 : max + 4, top_lines)) {
+        if (lower_only && !camel(w) && reads_as_kana(english::lower(w))) continue;   // YouTube は大文字が混ざるので出す
         put(w);
     }
     return out;

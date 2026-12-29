@@ -390,7 +390,7 @@ private:
     // 打っている間の候補に足した英語の予測: 候補の文字列と、その中の英単語 (今日はGitHub・GitHub)
     std::vector<u16> live_eng_, live_eng_words_;
     void add_english();                                              // 今の打ちかけに合わせて live_eng_ を入れ直す
-    std::vector<u16> find_english(const u16& typed, size_t max, bool small, size_t top_lines = 0);   // 覚えた語・ユーザー辞書・表の順
+    std::vector<u16> find_english(const u16& typed, size_t max, bool lower_only, size_t top_lines = 0);   // 覚えた語・ユーザー辞書・表の順
     bool romaji_only(const u16& keys, u16* rest = nullptr) const;
     bool reads_as_kana(const u16& keys) const;
     bool english_split(size_t start, u16& before) const;             // 英単語を打ち始めたキーの位置より前の、変換した形
