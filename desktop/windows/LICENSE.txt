@@ -11,6 +11,9 @@ MIT。FineWeb-2 (HuggingFaceFW/fineweb-2、jpn_Jpan) の文から数えたもの
   FineWeb-2: ODC-By 1.0 https://opendatacommons.org/licenses/by/1-0/ (元の Common Crawl の利用規約にも従います)
 文を語に分けるのに SudachiPy と SudachiDict (Works Applications、Apache License 2.0) を使いました。
 
+■ 英語の予測の語の一覧 (english_words.tsv)
+MIT。FineWeb-2 (上と同じもの、ODC-By 1.0) の日本語の行に出てくる英単語を、出てくるサイトの多い順に並べたものです。
+
 ■ shuntorge (AI 変換の辞書)
 Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.bin) 全体は CC BY-SA 4.0 です。
 独自の部分は MIT。以下を含みます。

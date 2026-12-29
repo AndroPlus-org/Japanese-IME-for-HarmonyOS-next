@@ -60,6 +60,8 @@ rem キー配列の表 (desktop\layouts\*.tsv -> layout_<名前>.tsv。インス
 for %%f in ("%ROOT%\desktop\layouts\*.tsv") do copy /Y "%%f" "%DIST%\layout_%%~nxf" >nul
 rem 候補の意味の表 (作り方は tools\make_meanings.py)
 xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
+rem 英語の予測の語の一覧 (作り方は tools\english_words)
+xcopy /D /Y /Q "%ROOT%\desktop\data\english_words.tsv" "%DIST%\" >nul
 echo built: %DIST%
 exit /b 0
 
