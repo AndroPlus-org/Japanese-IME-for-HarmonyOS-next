@@ -734,6 +734,15 @@ bool Composer::press_input(const KeyEvent& ev) {
             return true;
         case Key::Down:
         case Key::Tab:   // 打っている間の候補を選び始める。予測 (読みの続く語) があればそこから (MS-IME と同じ)
+            // 予測は打ちかけのローマ字を含まない読みのもの。ここで読みに流し込むと予測が消え、すまーと + f が スマートf になる
+            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty()) {
+                update_live();
+                if (!live_pred_.empty() || !live_phrase_.empty()) {
+                    const size_t n = romaji_.pending().size();
+                    if (raw_valid_ && raw_.size() >= n) raw_.resize(raw_.size() - n);
+                    romaji_.reset();
+                }
+            }
             flush_romaji();
             update_live();
             if (!live_cands_.empty()) {

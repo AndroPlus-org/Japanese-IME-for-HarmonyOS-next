@@ -2743,6 +2743,11 @@ int main(int argc, char** argv) {
         expect("sentence prediction: commit", p.take_commit(), u"新しいスマートフォン");
         keys(p, "atarasiisuma-to");
         check("sentence prediction: not learned", !p.view().cands.empty() && p.view().cands[0] == u"新しいスマート");
+        // 子音まで打ったところで Tab を押しても、出ている予測を選ぶ
+        keys(p, "f{tab}");
+        expect("sentence prediction: tab with a pending consonant", p.view().text, u"新しいスマートフォン");
+        keys(p, "{esc}");
+        expect("sentence prediction: tab with a pending consonant, back", p.view().text, u"あたらしいすまーと");
         keys(p, "wo");
         check("sentence prediction: none after a particle", !has(u"新しいスマートフォンを") && !has(u"新しいスマートフォン"));
         keys(p, "{esc}{esc}{esc}");
