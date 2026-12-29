@@ -1359,6 +1359,21 @@ int main(int argc, char** argv) {
         expect("complete いんたー: top", inter.empty() ? u"" : inter[0], u"インターネット");
         const auto fork = conv.complete(u"ふぉーく", 1);
         expect("complete ふぉーく: top", fork.empty() ? u"" : fork[0], u"フォークリフト");
+        // めったに使わない活用形が、よく使う語より上に来ない
+        auto top4 = [&](const u16& prefix, const u16& word, bool want) {
+            const auto r = conv.complete(prefix, 4);
+            const bool ok = (std::find(r.begin(), r.end(), word) != r.end()) == want;
+            printf("%s complete top 4 %s: %s %s\n", ok ? "ok  " : "FAIL", u8(prefix).c_str(), u8(word).c_str(), want ? "in" : "not in");
+            if (!ok) failures++;
+        };
+        top4(u"しん", u"信ぜよ", false);
+        top4(u"しん", u"信頼", true);
+        top4(u"かいし", u"解しろ", false);
+        top4(u"かいし", u"回収", true);
+        top4(u"さい", u"サイズ", true);
+        top4(u"すま", u"スマタ", false);
+        const auto asi = conv.complete(u"あし", 1);
+        expect("complete あし: top", asi.empty() ? u"" : asi[0], u"明日");
         check(u"よろし", u"よろしけれ", false);
         check(u"ありが", u"ありがたかっ", false);
     }
