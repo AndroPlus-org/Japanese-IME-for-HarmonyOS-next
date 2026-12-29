@@ -2623,6 +2623,73 @@ int main(int argc, char** argv) {
         keys(p, "{esc}{esc}{esc}");
     }
 
+    // ---- 打ちかけの子音で予測を絞る (さい + k → 最近…。サイト は外す)。変換はやり直さない
+    {
+        std::error_code ec;
+        for (auto* f : {"learned_pred_next.json", "userdict_pred_next.json"}) fs::remove(work / f, ec);
+        Learning pl(work / "learned_pred_next.json");
+        pl.record(u"さいがいたいさく", u"災害対策", 4);
+        UserDict ud(work / "userdict_pred_next.json");
+        ud.add(u"さいたにさん", u"才谷さん", "noun", "");
+        Composer p(&conv, &pl, &ud);
+        auto has = [&](const u16& x) { const auto& cs = p.view().cands; return std::find(cs.begin(), cs.end(), x) != cs.end(); };
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "sai");
+        const u16 top = p.view().cands[0];
+        check("next consonant: not typed yet", has(u"災害対策") && has(u"才谷さん"));
+        keys(p, "k");
+        check("next consonant: k", has(u"最近") && !has(u"サイト") && !has(u"災害対策") && !has(u"才谷さん") && p.view().cands[0] == top);
+        keys(p, "{bs}g");
+        check("next consonant: g (learned word)", has(u"災害対策") && !has(u"最近") && !has(u"才谷さん"));
+        keys(p, "{bs}t");
+        check("next consonant: t (user dictionary)", has(u"才谷さん") && !has(u"災害対策"));
+        keys(p, "{bs}");
+        check("next consonant: erased", has(u"災害対策") && has(u"才谷さん"));
+        keys(p, "k{tab}");
+        const u16 picked = p.view().text;
+        check("next consonant: tab picks a narrowed word", picked.substr(0, 1) == u"最" && picked != u"最後");
+        keys(p, "{esc}");
+        expect("next consonant: tab, back", p.view().text, u"さい");
+        keys(p, "q");
+        check("next consonant: nothing fits", !has(u"災害対策") && !has(u"才谷さん") && !has(u"最近") && p.view().cands[0] == top);
+        keys(p, "{esc}{esc}kannky");
+        check("next consonant: ky", has(u"環境") && !has(u"関係"));
+        keys(p, "{esc}{esc}sinnbun");
+        check("next consonant: n", has(u"新聞紙") && !has(u"神仏"));
+        keys(p, "{esc}{esc}zikk");
+        check("next consonant: double", has(u"実行") && !has(u"実際"));
+        keys(p, "{esc}{esc}yorosikuon");
+        check("next consonant: set phrase", p.view().cands[0] == u"よろしくお願いします");
+        keys(p, "{bs}k");
+        check("next consonant: set phrase does not fit", !has(u"よろしくお願いします"));
+        keys(p, "{esc}{esc}atarasiisuma-tof");
+        check("next consonant: in a sentence", has(u"新しいスマートフォン") && !has(u"新しいスマートウォッチ"));
+        keys(p, "{esc}{esc}{esc}");
+        p.options.live_display = p.options.live_wait = true;   // 手が止まるのを待つ設定でも、待った後は絞ったもの
+        keys(p, "sai");
+        p.flush_live();
+        keys(p, "k");
+        p.flush_live();
+        check("next consonant: live_wait", has(u"最近") && !has(u"サイト") && p.view().text == top + u"k");
+        keys(p, "{esc}{esc}{esc}");
+        Romaji r;
+        auto next = [&](const u16& typed, const u16& kana) {
+            r.reset();
+            for (char16_t ch : typed) r.process(ch);
+            const auto v = r.next_kana();
+            return std::find(v.begin(), v.end(), kana) != v.end();
+        };
+        check("next kana", next(u"k", u"か") && next(u"k", u"っか") && !next(u"k", u"さ") && next(u"n", u"ん") && next(u"n", u"な") && !next(u"n", u"っな") &&
+                               next(u"sh", u"しゃ") && !next(u"sh", u"さ") && next(u"x", u"ぁ") && next(u"lt", u"っ") && r.next_kana().size() > 0);
+        r.add_pair(u"k@", u"ぬ");   // 足した綴り
+        check("next kana: added spelling", next(u"k", u"ぬ"));
+        r.reset();
+        check("next kana: nothing pending", r.next_kana().empty());
+    }
+
     // ---- ユーザー辞書に登録した語も予測に出す (短縮よみは打ち切ったときだけ)
     {
         std::error_code ec;

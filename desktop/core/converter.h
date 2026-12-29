@@ -107,6 +107,8 @@ public:
     bool has_word(const u16& reading, const u16& surface) const;   // 読み・表記の語が辞書にあるか   // 綴り (小文字) の辞書の英字の語の表記 (無ければ空)
     // 予測: 読みが prefix で始まる辞書の語
     std::vector<u16> complete(const u16& prefix, int max, int max_extra = 6);
+    // next = 続きのかな (Romaji::next_kana)。空なら絞らない
+    std::vector<u16> complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra = 6);
     // ユーザー辞書の語を網に入れ直す (前の分は消す)
     int set_user_words(const std::vector<UserDict::Form>& forms, int bonus = 800);
     // AI学習 (設定、既定オフ): 確定した文から、変換の点に上乗せする小さいモデルを育てる (engine.h の kkc_romance_*)。

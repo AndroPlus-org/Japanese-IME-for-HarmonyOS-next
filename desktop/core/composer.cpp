@@ -779,16 +779,15 @@ bool Composer::press_input(const KeyEvent& ev) {
         case Key::Down:
         case Key::Tab:   // 打っている間の候補を選び始める。予測 (読みの続く語) があればそこから (MS-IME と同じ)
             // 予測は打ちかけのローマ字を含まない読みのもの。ここで読みに流し込むと予測が消え、すまーと + f が スマートf になる
-            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty()) {
+            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty()) update_live();
+            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty() && (!live_pred_.empty() || !live_phrase_.empty())) {
+                const size_t n = romaji_.pending().size();
+                if (raw_valid_ && raw_.size() >= n) raw_.resize(raw_.size() - n);
+                romaji_.reset();   // 候補は子音で絞ったままのもの (見えていた一覧) から選ぶ
+            } else {
+                flush_romaji();
                 update_live();
-                if (!live_pred_.empty() || !live_phrase_.empty()) {
-                    const size_t n = romaji_.pending().size();
-                    if (raw_valid_ && raw_.size() >= n) raw_.resize(raw_.size() - n);
-                    romaji_.reset();
-                }
             }
-            flush_romaji();
-            update_live();
             if (!live_cands_.empty()) {
                 int sel = 0;
                 pred_tab_.clear();
@@ -1481,7 +1480,10 @@ void Composer::update_live() {
         return;
     }
     u16 key = live_key_now();
-    if (key == live_key_) return;
+    if (key == live_key_) {
+        if (romaji_.pending() != live_pend_) list_live();
+        return;
+    }
     auto perf_t = std::chrono::steady_clock::now();
     auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
         const auto now = std::chrono::steady_clock::now();
@@ -1613,7 +1615,6 @@ void Composer::update_live() {
     }
     sort_sugg_flow();
     std::vector<u16> cands = c.cands;
-    std::vector<u16> fixed_extras;
     if (unknown_.enabled()) {
         size_t at = std::min<size_t>(1, cands.size());
         for (auto& x : unknown_.candidates(kana_))
@@ -1635,7 +1636,19 @@ void Composer::update_live() {
         if (abbrev_top(dict_->entries()) || abbrev_top(dict_->extra_entries()))   // 追加の辞書 (userdict.d) の短縮よみも
             std::rotate(cands.begin(), cands.begin() + 1, cands.begin() + 2);
     }
+    live_base_ = std::move(cands);
+    live_raw_ = raw_valid_ && frozen_.empty() ? raw_ : u16();
+    list_live();
+}
+
+void Composer::list_live() {
+    std::vector<u16> cands = live_base_;
+    std::vector<u16> fixed_extras;
     live_top_ = cands.empty() ? kana_ : cands[0];
+    // 打ちかけの子音があれば、次のかながそれに合う語だけを予測に出す (さい + k → さいか…・さいき…)。
+    // 合う語が無ければ何も出さない (打った字と食い違う語が残っても選べない)
+    live_pend_ = romaji_.pending();
+    const std::vector<u16> next = caret_ == kana_.size() ? romaji_.next_kana() : std::vector<u16>();
     // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで
     // 消した予測は、読みを続けて打っても・打ち直して短い読みになっても出さない (消した記録の読みは、消したときまでに打った分)
     std::vector<std::pair<u16, u16>> removed;
@@ -1650,6 +1663,7 @@ void Composer::update_live() {
     std::vector<u16> phrases;   // 2 つ目からの決まり文句 (お疲れ様でした の次の お疲れ様です)。読みの続く語と一緒に並べる
     for (auto& p : PREDICTIVE_PHRASES) {
         u16 r = p.reading;
+        if (kana_.size() < r.size() && !continues_with(r, kana_.size(), next)) continue;
         if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0 && !gone(kana_, p.text)) {
             if (phrase) phrases.push_back(p.text);
             else phrase = &p;
@@ -1659,10 +1673,10 @@ void Composer::update_live() {
     live_phrase_ = phrase ? u16(phrase->text) : u16();
     if (kana_.size() >= 2) {
         std::vector<u16> comp;
-        if (dict_) for (auto& x : dict_->completions(kana_, 2)) push_unique(comp, x);   // 自分で登録した語
+        if (dict_) for (auto& x : dict_->completions(kana_, 2, next)) push_unique(comp, x);   // 自分で登録した語
         for (auto& x : phrases) push_unique(comp, x);
-        if (learning_) for (auto& x : learning_->completions(kana_, 2)) push_unique(comp, x);
-        for (auto& x : conv_->complete(kana_, 4)) push_unique(comp, x);
+        if (learning_) for (auto& x : learning_->completions(kana_, 2, next)) push_unique(comp, x);
+        for (auto& x : conv_->complete_next(kana_, next, 4)) push_unique(comp, x);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
         // 表記まで続く語だけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
         const std::vector<Phrase> ph = group_phrases(live_words_);
@@ -1671,8 +1685,8 @@ void Composer::update_live() {
             const size_t n = p.surface.size();
             if (p.reading.size() >= 3 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
                 std::vector<u16> tail_comp;
-                if (learning_) tail_comp = learning_->completions(p.reading, 2);
-                for (auto& x : conv_->complete(p.reading, 8)) push_unique(tail_comp, x);
+                if (learning_) tail_comp = learning_->completions(p.reading, 2, next);
+                for (auto& x : conv_->complete_next(p.reading, next, 8)) push_unique(tail_comp, x);
                 for (auto& x : tail_comp)
                     if (x.size() > n && x.compare(0, n, p.surface) == 0 && !gone(p.reading, x))
                         push_unique(comp, live_top_.substr(0, live_top_.size() - n) + x);
@@ -1717,8 +1731,7 @@ void Composer::update_live() {
     add_datetime(kana_, cands);   // 日付・時刻の候補は最後の方に (きょう→今日 は 1 位のまま)
     // ユーザー辞書の英字の語: 打ったキー (小文字・空白なし) が綴りと同じなら 2 番目に (sakura → さくら・Sakura。2026-10-23)。
     // 綴りが全部かなに読めると (sakura・shuntilettuce) 英字の辺ができないので、ここで出す
-    if (dict_ && raw_valid_ && !raw_.empty() && frozen_.empty())
-        add_latin_hint(kana_, raw_, u16(), cands, fixed_extras, false);
+    add_latin_hint(kana_, live_raw_, u16(), cands, fixed_extras, false);
     live_quasi_.clear();
     if (unknown_.enabled()) {
         live_quasi_ = unknown_.quasi_candidates(kana_);

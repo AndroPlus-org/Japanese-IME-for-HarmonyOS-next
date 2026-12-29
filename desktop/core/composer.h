@@ -302,6 +302,7 @@ private:
     void to_idle();
     void log(LogEvent e);
     void update_live();
+    void list_live();   // 変換の結果 (live_base_) に予測・決まり文句・提案などを足して live_cands_ を作る
     bool live_commit(const Conversion& c);
     bool writable(const u16& reading, const u16& surface) const;
     void commit_shown();
@@ -371,6 +372,9 @@ private:
     u16 live_read_;                      // live_top_ を作ったときの読み (待っている間はここまでを変換した形で見せる)
     bool live_pending_ = false;
     std::vector<u16> live_cands_;
+    std::vector<u16> live_base_;         // 予測などを足す前の候補。打ちかけの子音だけが増えたときは、ここから予測だけ作り直す
+    u16 live_raw_;                       // live_base_ を作ったときに打っていたキー (英字の語の候補に使う。使えないときは空)
+    u16 live_pend_;                      // live_cands_ の予測を絞った打ちかけのローマ字
     std::vector<u16> live_quasi_;
     std::vector<std::vector<TreeWord>> live_paths_;   // 打っている間の変換の経路 (kana_ の全体を変換したときだけ)
     std::vector<u16> live_sugg_;          // 提案 (Conversion::sugg。打っている間の変換のもの)

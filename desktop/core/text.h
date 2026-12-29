@@ -1,6 +1,7 @@
 // 文字の変換 (UTF-8 と UTF-16、ひらがな・カタカナ・半角カナ・全角英数)。PC 版 (Windows・Linux) で共通
 #pragma once
 #include <string>
+#include <vector>
 
 namespace shunti {
 
@@ -14,6 +15,13 @@ inline bool is_kata(char16_t c) { return c >= 0x30A1 && c <= 0x30F6; }
 // かな漢字変換の読みになる字 (ひらがなと長音)
 inline bool is_reading_char(char16_t c) { return is_hira(c) || c == 0x30FC || c == 0x3094; }
 inline bool is_ascii_alnum(char16_t c) { return (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z'); }
+
+// 読み r の at 字目からが next のどれかで始まるか (next が空なら絞らない)
+inline bool continues_with(const u16& r, size_t at, const std::vector<u16>& next) {
+    if (next.empty()) return true;
+    for (auto& x : next) if (r.compare(at, x.size(), x) == 0) return true;
+    return false;
+}
 
 u16 to_katakana(const u16& s);
 u16 to_hiragana(const u16& s);

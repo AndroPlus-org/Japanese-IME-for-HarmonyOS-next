@@ -756,10 +756,16 @@ void Converter::set_suggest(bool on) {
 }
 
 std::vector<u16> Converter::complete(const u16& prefix, int max, int max_extra) {
+    return complete_next(prefix, {}, max, max_extra);
+}
+
+std::vector<u16> Converter::complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra) {
     std::vector<u16> out;
     if (!e_ || prefix.empty()) return out;
     std::vector<uint16_t> buf(size_t(max) * 64 + 64);
-    int n = kkc_complete(e_, p16(prefix), int(prefix.size()), max_extra, max, buf.data(), int(buf.size()));
+    u16 nx;
+    for (auto& x : next) (nx += x).push_back(0);
+    int n = kkc_complete_next(e_, p16(prefix), int(prefix.size()), p16(nx), int(nx.size()), max_extra, max, buf.data(), int(buf.size()));
     for (size_t i = 0, st = 0; n > 0 && int(out.size()) < n && i < buf.size(); i++) {
         if (buf[i] == 0) { out.emplace_back(reinterpret_cast<const char16_t*>(buf.data() + st), i - st); st = i + 1; }
     }
