@@ -32,6 +32,13 @@ bool is_digit(char16_t c) { return c >= u'0' && c <= u'9'; }
 bool is_upper(char16_t c) { return c >= u'A' && c <= u'Z'; }
 bool is_lower(char16_t c) { return c >= u'a' && c <= u'z'; }
 
+// 数字のすぐ後の記号 (03-1234・1,000・3.14・12:30・9/27) は、句読点・長音・中黒にせず前の数字と同じ幅で入れる。数の続きでなければ 0
+bool is_digit_full(char16_t c) { return c >= u'０' && c <= u'９'; }
+char16_t number_mark(char16_t prev, char16_t c) {
+    if (u16(u"-,.:/").find(c) == u16::npos) return 0;
+    return is_digit(prev) ? c : is_digit_full(prev) ? char16_t(c + 0xFEE0) : 0;
+}
+
 u16 tail(const u16& s, size_t n) { return s.size() > n ? s.substr(s.size() - n) : s; }
 
 bool contains(const std::vector<u16>& v, const u16& s) { return std::find(v.begin(), v.end(), s) != v.end(); }
@@ -599,8 +606,8 @@ void Composer::type_char(char16_t c, bool raw) {
         insert(u16(1, c));
         return;
     }
-    if (romaji_.pending().empty() && is_digit(prev) && (c == u'-' || c == u',' || c == u'.' || c == u':' || c == u'/')) {
-        insert(u16(1, c));                                  // 数の続きの記号 (03-1234・1,000・3.14・12:30・9/27)
+    if (const char16_t m = number_mark(prev, c); m && romaji_.pending().empty()) {
+        insert(u16(1, m));
         return;
     }
     // - を半角にしていれば、ローマ字の長音 (ー) にせずそのまま (詳細設定の記号の全角/半角)
@@ -674,6 +681,7 @@ void Composer::commit_at_punct() {
     if (state_ != State::Input || kana_.empty() || caret_ != kana_.size() || !romaji_.pending().empty()) return;
     // 感嘆符・疑問符でも文を切る (ユーザー 2026-11-03)。数字の後の . などは句読点にならないので続ける
     if (u16(u"、。，．！？!?").find(kana_.back()) == u16::npos) return;
+    if (kana_.size() >= 2 && is_digit_full(kana_[kana_.size() - 2]) && u16(u"，．").find(kana_.back()) != u16::npos) return;
     if (options.live_display || options.space_literal) update_live();
     if (!live_shown()) {
         convert_all();
@@ -2243,17 +2251,19 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
             emit(u16(1, key), k);
             continue;
         }
+        if (const char16_t m = number_mark(sim.empty() ? 0 : sim.back(), key); m && rom.pending().empty()) {
+            emit(u16(1, m), ++k);
+            continue;
+        }
         const char16_t lk = key >= u'A' && key <= u'Z' ? char16_t(key + 32) : key;
         const bool romaji_key = (lk >= u'a' && lk <= u'z') || lk == u'-' || lk == u'\'' || rom.is_prefix(u16(1, lk));   // ; : は AZIK の綴り
         if (!romaji_key) {
             emit(rom.flush(), k);
             k++;
             // 記号は type_char と同じ字にする (_ → ＿・. → 。・# → ＃)。打ったままの字だと読みと合わず、キーの並びを渡せなかった
-            // (user_id が英字の語に当たらなかった。12/06)。数字の後の記号 (3.14) と半角にした記号は打ったまま
-            const char16_t prev = sim.empty() ? 0 : sim.back();
+            // (user_id が英字の語に当たらなかった。12/06)。半角にした記号は打ったまま
             u16 o(1, key);
-            if (key > 0x20 && key < 0x7F && !is_digit(key) && !(is_digit(prev) && u16(u"-,.:/").find(key) != u16::npos) &&
-                options.half_symbols.find(key) == u16::npos) {
+            if (key > 0x20 && key < 0x7F && !is_digit(key) && options.half_symbols.find(key) == u16::npos) {
                 if (key == u',') o = options.punct == 1 || options.punct == 3 ? u"，" : u"、";
                 else if (key == u'.') o = options.punct == 1 || options.punct == 2 ? u"．" : u"。";
                 else if (!is_lower(key) && !is_upper(key)) o = u16(1, japanese_symbol(key));
