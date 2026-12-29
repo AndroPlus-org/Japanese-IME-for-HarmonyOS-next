@@ -303,6 +303,7 @@ private:
     void after_pick(int old);
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
     bool is_completion(const u16& reading, const u16& surface) const;
+    bool completed_ = false;   // 今の確定に予測で選んだ語が入っている (打った読みは表記の読みではない)
     void commit_all();
     void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
     void commit_text(const u16& t);
