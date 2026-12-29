@@ -5057,11 +5057,14 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
     }
     // 数字の後の「度」は ℃ の形も候補に (ななじゅうどで -> 70度で の直後に 70℃で。ユーザー 2026-10-14)
     for (size_t i = 0; i < res.size() && i < 3; i++) {
-        const ustr& c = res[i];
-        size_t p = c.find(U'度');
-        if (p == ustr::npos || p == 0 || !((c[p - 1] >= U'0' && c[p - 1] <= U'9') || (c[p - 1] >= 0xFF10 && c[p - 1] <= 0xFF19))) continue;
-        ustr v = c;
-        v[p] = U'℃';
+        ustr v = res[i];
+        // 数字の後でない 度 (温度・今度) は飛ばして探す。3度目 は回数なので替えない
+        for (size_t p = 1; p < v.size(); p++) {
+            const char32_t d = v[p - 1];
+            const bool digit = (d >= U'0' && d <= U'9') || (d >= 0xFF10 && d <= 0xFF19);
+            if (v[p] == U'度' && digit && (p + 1 == v.size() || v[p + 1] != U'目')) v[p] = U'℃';
+        }
+        if (v == res[i]) continue;
         if (std::find(res.begin(), res.end(), v) == res.end()) res.insert(res.begin() + long(i) + 1, v);
         break;
     }
