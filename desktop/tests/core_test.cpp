@@ -3274,6 +3274,12 @@ int main(int argc, char** argv) {
             if (got == u"Minecraft" || got == u"minecraft") printf("ok   latin after backspace: %s\n", u8(got).c_str());
             else { printf("FAIL latin after backspace: got [%s]\n", u8(got).c_str()); failures++; }
         }
+        for (const char* k : {"siryou.githubka{bs}wo{enter}", "siryou,youtubea{bs}wo{enter}"}) {   // 前に句読点を打っていても同じ
+            keys(s, k);
+            const u16 got = s.take_commit();
+            if (got.find(u"GitHubを") != u16::npos || got.find(u"githubを") != u16::npos || got.find(u"YouTubeを") != u16::npos) printf("ok   latin after punct and backspace: %s\n", u8(got).c_str());
+            else { printf("FAIL latin after punct and backspace: got [%s]\n", u8(got).c_str()); failures++; }
+        }
         keys(s, "yorosikuonegaisimasu{enter}");
         u16 base = s.take_commit();
         keys(s, "yorisikuonegaisimasu{enter}");
