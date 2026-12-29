@@ -1360,13 +1360,6 @@ bool UserDict::save() {
     return true;
 }
 
-UserDict::Replace UserDict::edit_all(const std::function<void(std::vector<Entry>&)>& edit, uint32_t expected) {
-    refresh();
-    if (version_ != expected) return Replace::Changed;
-    edit(entries_);
-    return save() ? Replace::Ok : Replace::Failed;
-}
-
 std::vector<UserDict::Form> UserDict::engine_forms() const {
     std::vector<Form> out;
     each([&](const Entry& e) {

@@ -38,32 +38,19 @@ public:
     }
 
     // 大きい配列を、全部は持たずに 1 つずつ読む (10 万語の辞書を丸ごと Value にすると 100MB を超える)。
-    // each_item は要素ごとに f(Value&)、each_member は名前ごとに f(名前) を呼ぶ (f の中で value_here か each_item を呼んで値を読む)。
-    // 形が違えば false。最後に at_end() で、後ろに余計な物が無いことを確かめる
+    // each_item は要素ごとに f(Value&) を呼ぶ。形が違えば false。最後に at_end() で、後ろに余計な物が無いことを確かめる
     template <class F> bool each_item(F f) {
         if (!open('[')) return false;
         if (close(']')) return true;
         for (;;) {
             Value x;
-            if (!value_here(x)) return false;
+            ws();
+            if (!value(x)) return false;
             f(x);
             if (close(']')) return true;
             if (!open(',')) return false;
         }
     }
-    template <class F> bool each_member(F f) {
-        if (!open('{')) return false;
-        if (close('}')) return true;
-        for (;;) {
-            std::string k;
-            ws();
-            if (!string(k) || !open(':') || !f(k)) return false;
-            if (close('}')) return true;
-            if (!open(',')) return false;
-        }
-    }
-    bool value_here(Value& v) { ws(); return value(v); }
-    bool array_here() { ws(); return i_ < s_.size() && s_[i_] == '['; }
     bool at_end() { ws(); return i_ == s_.size(); }
 
 private:
