@@ -4085,6 +4085,20 @@ int main(int argc, char** argv) {
                 }
                 if (bad) { printf("FAIL rare kana %d\n", bad); failures++; } else printf("ok   rare kana\n");
             }
+            // 短い読みの候補に、打ったとおりの読みでない語 (打ち間違いの直し) を混ぜない
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } st[] = {
+                    {u"かれ", u"され", false}, {u"よむ", u"よう", false}, {u"まど", u"など", false}, {u"なに", u"ない", false}, {u"あに", u"ない", false},
+                    {u"よむ", u"詠む", true}, {u"まど", u"マド", true},
+                };
+                int bad = 0;
+                for (auto& x : st) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s == x.word;
+                    if (has != x.want) { printf("     short reading %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL short reading %d\n", bad); failures++; } else printf("ok   short reading\n");
+            }
             struct OrderCase {
                 const char* name;
                 const char16_t* reading;

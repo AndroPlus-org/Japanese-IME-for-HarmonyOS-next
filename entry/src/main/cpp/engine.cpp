@@ -4773,12 +4773,15 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
             // 辞書の順は、読み全体で 1 語の語 (Mozc の単語の候補) を、文頭・文末とのつなぎを足したコストの順に先に。
             // 語のつなぎ (は死・は歯) はその後ろ
             std::vector<std::pair<int, ustr>> whole;
-            for (const Edge& ed : E)
+            // 打ち間違いのエッジは使わない (打ったとおりの読みでない語 (かれ の され・よむ の よう) が 4 位に並んでいた。直しは提案に出す)
+            std::vector<Edge> Ed;
+            for (const Edge& ed : E) if (ed.kind != K_TYPO) Ed.push_back(ed);
+            for (const Edge& ed : Ed)
                 if (ed.s == 0 && ed.e == n)
                     whole.push_back({e->lex.conn(0, ed.lid) + ed.cost + e->lex.conn(ed.rid, 0), ed.surf});
             std::stable_sort(whole.begin(), whole.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             std::vector<ustr> dict, merged;
-            nbest(e->lex, E, n, nullptr, 1.0, 1.0, 10, maxout, dict);
+            nbest(e->lex, Ed, n, nullptr, 1.0, 1.0, 10, maxout, dict);
             std::unordered_set<ustr> seen;
             auto add = [&](const ustr& s) { if (int(merged.size()) < maxout && seen.insert(s).second) merged.push_back(s); };
             for (size_t i = 0; i < res.size() && int(i) < SHORT_KEEP_MODEL; i++) add(res[i]);
