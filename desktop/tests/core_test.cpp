@@ -1374,6 +1374,10 @@ int main(int argc, char** argv) {
         top4(u"すま", u"スマタ", false);
         const auto asi = conv.complete(u"あし", 1);
         expect("complete あし: top", asi.empty() ? u"" : asi[0], u"明日");
+        check(u"つか", u"使わ", false);
+        check(u"つか", u"使う", true);
+        check(u"おい", u"美味し", false);
+        check(u"おい", u"美味しい", true);
         check(u"よろし", u"よろしけれ", false);
         check(u"ありが", u"ありがたかっ", false);
     }

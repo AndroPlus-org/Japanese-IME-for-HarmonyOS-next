@@ -5545,6 +5545,15 @@ static bool whole_word(int lid, int rid) {
     return (rid >= 1841 && rid <= 2056 && !(rid >= 1920 && rid <= 1929)) || (rid >= 2659 && rid <= 2671);
 }
 
+// 動詞の未然形 (Mozc の ID 577〜860 で、終わりがあ段) と形容詞の語幹・文語の形 (2388〜2590 で、い を足すと言い切る形) か
+static bool unfinished(int lid, const ustr& sf, const std::unordered_set<ustr>& all) {
+    if (lid >= 2388 && lid <= 2590) return all.count(sf + U"い") > 0;
+    if (lid < 577 || lid > 860) return false;
+    static const ustr A = U"かがさたなばまらわ", U = U"くぐすつぬぶむるう";
+    const size_t k = A.find(sf.back());
+    return k != ustr::npos && all.count(sf.substr(0, sf.size() - 1) + U[k]) > 0;
+}
+
 // 予測で、打っていない性的な語・罵倒の語を足さない (ちゃっとえ → チャットエッチ が出た。ユーザー 2026-11-07)。
 // 表記にこの字列を含む語は、その読みを打っているとき (えっち まで打った) だけ出す。変換そのものには関わらない
 namespace {
@@ -5634,6 +5643,8 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         // 歩こ・楽しも・住み着こ (後ろに う の付いた 歩こう が候補にあれば、言いかけの形は出さない)。
         // 感動詞・接続詞 (Mozc の ID 2591・2593: おはよ / おはよう) は別の語なので除かない
         if (en.lid != 2591 && en.lid != 2593 && all.count(sf + U"う")) continue;
+        // 使わ・美味し (後ろに ない・そう が要る形) も、言い切る形の 使う・美味しい が候補にあれば出さない
+        if (unfinished(en.lid, sf, all)) continue;
         if (ng_predict(sf, pre16)) continue;
         if (!seen.insert(sf).second) continue;
         to16(sf, buf);
