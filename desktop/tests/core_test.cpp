@@ -1786,6 +1786,13 @@ int main(int argc, char** argv) {
     c.options.caps_alpha = false;
     keys(c, "03-1234{enter}");
     expect("digits", c.take_commit(), u"03-1234");
+    c.options.digits_fullwidth = true;   // 数字を全角で入れる設定でも、数の続きの記号は句読点・長音・中黒にしない
+    for (auto& [k, want] : {std::pair{"1,000", u"１，０００"}, std::pair{"3.14", u"３．１４"}, std::pair{"12:30", u"１２：３０"},
+                            std::pair{"9/27", u"９／２７"}, std::pair{"03-1234-5678", u"０３－１２３４－５６７８"}, std::pair{"1,ni.", u"１、に。"}, std::pair{"100.", u"１００。"}, std::pair{"3.1{bs}{bs}5", u"３５"}}) {
+        keys(c, std::string(k) + "{enter}");
+        expect("full digits mark", c.take_commit(), want);
+    }
+    c.options.digits_fullwidth = false;
     keys(c, "hai,sou.{enter}");
     expect("punct", c.take_commit(), u"はい、そう。");
     keys(c, "{sp}");
