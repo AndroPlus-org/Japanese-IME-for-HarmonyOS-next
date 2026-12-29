@@ -1414,6 +1414,7 @@ void Composer::select_candidate(int index) {
         unknown_observe_tail(kana_, c);
         unknown_save();
         if (flow && !quiet() && contains(sugg_set_, c)) flow->record_suggest(c);
+        completed_ = is_completion(kana_, c);
         commit_text(frozen_surface() + c);
         to_idle();
         rebuild_view();
@@ -2782,6 +2783,7 @@ void Composer::commit_all() {
         t += s.surface;
         reading += s.reading;
         segs.push_back(s.surface);
+        completed_ |= is_completion(s.reading, s.surface);
         if (s.changed) {
             changed++;
             if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
@@ -2903,10 +2905,11 @@ void Composer::commit_text(const u16& t0) {
         learning_->note_commit(frozen_reading() + kana_, t, ctx_);
     // AI学習 (設定でオンのときだけ Converter が学ぶ)。パスワードの欄・学習を止めている間は学ばない
     if (conv_ && !quiet() && !t.empty() && !kana_.empty() && t != kana_) conv_->ai_learn(ctx_, frozen_reading() + kana_, t);
-    if (!t.empty() && !kana_.empty() && !quiet()) {   // 再変換のための (表記, 読み)
+    if (!t.empty() && !kana_.empty() && !quiet() && !completed_) {   // 再変換のための (表記, 読み)。予測で選んだ語は辞書から読みを引く
         recent_.push_back({t, frozen_reading() + kana_});
         if (recent_.size() > 200) recent_.erase(recent_.begin());
     }
+    completed_ = false;
     if (flow && !quiet()) {
         flow->feed(t);
         post_ = flow->predict();

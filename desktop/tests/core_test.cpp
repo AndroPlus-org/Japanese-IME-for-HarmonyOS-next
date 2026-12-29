@@ -2600,6 +2600,7 @@ int main(int argc, char** argv) {
         expect("sentence prediction: tab", p.view().text, u"新しいスマートフォン");
         keys(p, "{enter}");
         expect("sentence prediction: commit", p.take_commit(), u"新しいスマートフォン");
+        expect("sentence prediction: reading for reconversion", p.reading_of(u"新しいスマートフォン"), u"あたらしいすまーとふぉん");
         keys(p, "atarasiisuma-to");
         check("sentence prediction: not learned", !p.view().cands.empty() && p.view().cands[0] == u"新しいスマート");
         // 子音まで打ったところで Tab を押しても、出ている予測を選ぶ
