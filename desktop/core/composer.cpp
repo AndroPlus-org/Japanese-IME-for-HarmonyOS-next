@@ -1122,7 +1122,9 @@ u16 Composer::sugg_note(const u16& x) const {
     if (contains(date_cands_, x)) return u"日付";
     if (!contains(sugg_set_, x)) return u16();
     int k = 0;
-    for (size_t i = 0; i < live_sugg_.size(); i++) if (live_sugg_[i] == x) { k = live_sugg_kinds_[i]; break; }
+    bool found = false;
+    for (size_t i = 0; i < live_sugg_.size(); i++) if (live_sugg_[i] == x) { k = live_sugg_kinds_[i]; found = true; break; }
+    if (!found) return u16();   // 数字の書き換え (二千・③)
     if (k == 2) return u"日付";
     if (k == 3) return u"住所";
     if (k == 4) return u"英語";
@@ -1138,8 +1140,17 @@ u16 Composer::sugg_note(const u16& x) const {
 
 void Composer::add_datetime(const u16& reading, std::vector<u16>& list, const u16& suffix, bool mark_existing) {
     std::vector<u16> ds = datetime_predict(reading, std::time(nullptr));
+    const std::vector<u16> nums = number_forms(reading);   // 数字の書き換え (二千・2,000・③) は日付ではない
     for (auto& d : ds) {
-        const u16 x = d + suffix;
+        const bool number = contains(nums, d);
+        u16 x = d + suffix;
+        if (number && !suffix.empty() && d.back() == u'年') {   // 2026 の和暦は、後ろが 年 のときだけ (2026円 -> 令和8年円 にしない)
+            if (suffix[0] != u'年') continue;
+            x = d + suffix.substr(1);
+        } else if (number && d.back() != u'年') {
+            if (!contains(list, x)) { list.push_back(x); sugg_set_.push_back(x); }
+            continue;
+        }
         if (contains(list, x)) {
             if (!mark_existing) continue;
             if (!contains(date_cands_, x)) date_cands_.push_back(x);

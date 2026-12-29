@@ -1681,6 +1681,25 @@ int main(int argc, char** argv) {
     keys(c, "kyou{down}{down}{down}{enter}");
     expect("suggestion via cands", c.take_commit(), first_sugg);
 
+    // ---- 数字の書き換え: 和暦を年でない数に付けない (2026円 -> 令和8年円)。日付の札も付けない
+    {
+        struct { const char *k; const char16_t *want, *bad; } cases[] = {
+            {"2026enn{sp}", u"二千二十六円", u"令和8年円"},
+            {"2000ninn{sp}", u"二千人", u"平成12年人"},
+            {"2026nenn{sp}", u"令和8年", u"令和8年年"},
+        };
+        for (auto& x : cases) {
+            keys(c, x.k);
+            const View& v = c.view();
+            const size_t at = size_t(std::find(v.cands.begin(), v.cands.end(), u16(x.want)) - v.cands.begin());
+            const bool found = at < v.cands.size(), bad = std::find(v.cands.begin(), v.cands.end(), u16(x.bad)) != v.cands.end();
+            const bool dated = found && u16(x.want).find(u"令和") == u16::npos && at < v.cand_notes.size() && !v.cand_notes[at].empty();
+            if (found && !bad && !dated) printf("ok   number forms %s\n", x.k);
+            else { printf("FAIL number forms %s: found %d bad %d dated %d\n", x.k, found, bad, dated); failures++; }
+            keys(c, "{esc}{esc}");
+        }
+    }
+
     // ---- 候補の続き: 最後のページまで進むと読み足す (30 件で切れない)
     keys(c, "kou{sp}");
     for (int i = 0; i < 6; i++) keys(c, "{pgdn}");
