@@ -1339,6 +1339,23 @@ int main(int argc, char** argv) {
         auto d = first_two("iti{sp}", u"①");
         if (b.first <= 0 || d.first == 0) { printf("FAIL circled not top\n"); failures++; } else printf("ok   circled not top\n");
     }
+    // ---- 数字の後の 度 は ℃ も候補に。3度目 は回数なので出さない・前に 温度 や 今度 があっても出す
+    {
+        struct { const char* k; const char16_t* cand; bool want; } t[] = {
+            {"sanndomenotyousenn", u"3℃目の挑戦", false}, {"sanndomenosyoujiki", u"3℃目の正直", false},
+            {"nanazyuudode", u"70℃で", true}, {"onndohanizyuudo", u"温度は20℃", true}, {"konndohanizyuudo", u"今度は20℃", true},
+        };
+        int bad = 0;
+        for (auto& x : t) {
+            keys(c, x.k);
+            bool has = false;
+            for (auto& s : c.view().cands) has = has || s == x.cand;
+            if (has != x.want) { printf("     celsius %s: %s %s\n", x.k, u8(x.cand).c_str(), has ? "shown" : "missing"); bad++; }
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+        }
+        if (bad) { printf("FAIL celsius %d\n", bad); failures++; } else printf("ok   celsius\n");
+    }
     // ---- 漢数字の入った 1 語 (六本木・三回忌・二人三脚) は算用数字にしない。算用数字の形は、人名・地名のほかは 2 位に
     {
         struct { const char* k; const char16_t* top; const char16_t* second; } t[] = {
