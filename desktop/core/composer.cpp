@@ -1812,6 +1812,20 @@ bool Composer::writable(const u16& reading, const u16& surface) const {
     return conv_ && (!conv_->path_pos(reading, surface).empty() || surface == to_halfwidth_kana(reading));
 }
 
+// 人名 (Mozc の ID: 人名 1921・名 1922・姓 1923)
+static bool is_name(const Word& w) { return w.lid >= 1921 && w.lid <= 1923; }
+
+// 名前の書き方は人で決まっていて、後ろに付く語 (さん・は・に) では変わらない。文節の読み (さいとうさんに) で選んだことが
+// 無くても、名前だけ (さいとう → 齋藤) で選んだ表記にする。名前どうしのときだけ替える
+u16 Composer::learned_name(const Word& w, const u16& left) const {
+    if (!learning_ || !is_name(w)) return u16();
+    const u16 t = learning_->top(w.reading, left, w.lid);
+    if (t.empty() || t == w.surface || !writable(w.reading, t)) return u16();
+    Word n = w;
+    n.lid = learning_->lid_of(w.reading, t);
+    return is_name(n) ? t : u16();
+}
+
 void Composer::apply_learned_words(Conversion& c, const u16& ctx) {
     if (!learning_ || c.cands.empty() || c.words.empty()) return;
     std::vector<Word> out;
@@ -1833,6 +1847,12 @@ void Composer::apply_learned_words(Conversion& c, const u16& ctx) {
             changed = true;
         } else {
             out.insert(out.end(), c.words.begin() + long(first), c.words.begin() + long(i));
+            const u16 name = t.empty() ? learned_name(c.words[first], left) : u16();
+            if (!name.empty()) {
+                p.surface.replace(0, c.words[first].surface.size(), name);
+                out[out.size() - (i - first)].surface = name;
+                changed = true;
+            }
         }
         const u16& s = t.empty() ? p.surface : t;
         left += s;
@@ -2275,6 +2295,7 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
     u16 left = ctx;
     size_t wi = 0;
     for (auto& p : group_phrases(words)) {
+        const size_t first = wi;
         const int plid = wi < words.size() ? words[wi].lid : -1;
         for (size_t r = 0; r < p.reading.size() && wi < words.size(); r += words[wi++].reading.size()) {}
         Seg s{p.reading, greeting_fix(p.reading, p.surface)};
@@ -2286,6 +2307,8 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
         if (learning_) {
             u16 t = learning_->top(p.reading, left, plid);
             if (!t.empty() && t != s.surface && writable(p.reading, t)) s.surface = t;   // 読みから書けない記録は当てない
+            const u16 name = t.empty() && first < words.size() ? learned_name(words[first], left) : u16();
+            if (!name.empty() && s.surface.compare(0, words[first].surface.size(), words[first].surface) == 0) s.surface.replace(0, words[first].surface.size(), name);
         }
         left += s.surface;
         out.push_back(std::move(s));
@@ -2716,6 +2739,16 @@ void Composer::confirm_learned(const u16& reading, const u16& surface, const u16
         new_learn_.push_back(learning_->confirm(reading, surface, left, lid));
 }
 
+// 読みの位置 r0 から len 字の文節が 名前 + 付属語 (齋藤さん) なら、名前だけも数える (picked = 選び直した)
+void Composer::learn_name(const std::vector<Word>& ws, size_t r0, size_t len, const u16& left, bool picked) {
+    size_t r = 0, i = 0;
+    while (i < ws.size() && r < r0) r += ws[i++].reading.size();
+    if (i >= ws.size() || r != r0 || !is_name(ws[i]) || ws[i].reading.size() >= len) return;
+    const Word& w = ws[i];
+    if (picked) new_learn_.push_back(learning_->record(w.reading, w.surface, 2, left, w.lid));
+    else confirm_learned(w.reading, w.surface, left, w.lid);
+}
+
 u16 Composer::confirm_frozen() {
     u16 left = ctx_;
     for (auto& s : frozen_) {
@@ -2737,6 +2770,7 @@ void Composer::confirm_live(const u16& top) {
     size_t r0 = 0;
     for (auto& p : ph) {
         confirm_learned(p.reading, p.surface, left, head_lid(live_words_, r0));
+        learn_name(live_words_, r0, p.reading.size(), left, false);
         left += p.surface;
         r0 += p.reading.size();
     }
@@ -2756,16 +2790,21 @@ void Composer::commit_all() {
     for (auto& s : segs_) {
         const u16 left = ctx_ + t;
         const int lid = pw.empty() ? -1 : head_lid(pw, reading.size());
+        const size_t r0 = reading.size();
         t += s.surface;
         reading += s.reading;
         segs.push_back(s.surface);
         if (s.changed) {
             changed++;
-            if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
+            if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) {
+                new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
+                learn_name(pw, r0, s.reading.size(), left, true);
+            }
             if (flow && !quiet() && contains(s.sugg_set, s.surface)) flow->record_suggest(s.surface);
             log({"bseg", s.reading, s.surface, u16(), s.cands, s.sel});
         } else {
             confirm_learned(s.reading, s.surface, left, lid, &s.sugg_set);
+            learn_name(pw, r0, s.reading.size(), left, false);
         }
         if (unknown_eligible(s.reading, s.surface) && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) &&
             !is_completion(s.reading, s.surface))
