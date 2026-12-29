@@ -84,6 +84,7 @@ struct Session {
         c->set_rephrase(&k.synonyms, &k.proof);
         c->set_homophones(&k.homophones);
         c->set_meanings(&k.meanings);
+        c->set_english(&k.english);
         c->set_app(app);
         c->flow = &k.flow;
         c->set_context_provider([this] { return left_ctx; });

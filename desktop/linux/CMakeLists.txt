@@ -55,6 +55,8 @@ foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synony
     message(WARNING "${f} がありません (python tools/fetch_ai_assets.py で取得してください)。変換はできません")
   endif()
 endforeach()
+# 英語の予測の語の一覧
+install(FILES ${ROOT}/desktop/data/english_words.tsv DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
 # 軽量・高精度の変換モデル (設定で選ぶ。無ければ標準だけ)
 foreach(f kkc_model_light.bin)
   if(EXISTS ${ROOT}/models/${f})
