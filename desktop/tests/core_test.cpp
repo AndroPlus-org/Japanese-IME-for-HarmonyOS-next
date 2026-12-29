@@ -1796,9 +1796,9 @@ int main(int argc, char** argv) {
             orig.erase(orig.begin(), orig.begin() + long(cut));
             const auto alts = qwerty_layout().typo_variants(units);
             alt_readings(orig, alts, true, rom, all.substr(kana), off - kana, part);
-            const bool small = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
-            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && small ? "ok  " : "FAIL", full.size(), n - cut, n);
-            if (part != full || full.empty() || !small) failures++;
+            const bool few = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
+            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && few ? "ok  " : "FAIL", full.size(), n - cut, n);
+            if (part != full || full.empty() || !few) failures++;
         }
     }
 
@@ -3202,8 +3202,8 @@ int main(int argc, char** argv) {
         };
         auto type = [&](const std::string& k) { p.cancel(); p.take_commit(); p.reset_history(); keys(p, k); };   // 左の文脈なしで打つ
         auto learned = [&](const u16& r, const u16& x) {   // 読み r の語として覚えているか
-            const auto near = pl.completions(r.substr(0, r.size() - 1), 2), past = pl.completions(r, 2);
-            return std::find(near.begin(), near.end(), x) != near.end() && std::find(past.begin(), past.end(), x) == past.end();
+            const auto close = pl.completions(r.substr(0, r.size() - 1), 2), past = pl.completions(r, 2);
+            return std::find(close.begin(), close.end(), x) != close.end() && std::find(past.begin(), past.end(), x) == past.end();
         };
         auto votes = [&](const u16& r) { return learned(r, r == u"さいきん" ? u"最近" : u"確認"); };
         type("sai");
