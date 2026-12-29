@@ -9,7 +9,6 @@
 
 #include "input_log.h"
 #include "../core/datetime.h"
-#include "engine.h"
 
 namespace shunti {
 namespace win {
@@ -123,9 +122,6 @@ Core::Core()
     }
     settings.refresh();
     use_model(settings.get().model, settings.get().dict);
-    // 同じ読みの語を前後の文字列から選び直す表 (辞書と同じフォルダ。無ければ選び直さない)。閉じない
-    size_t cs = 0;
-    if (const void* cw = map_file(dir_ / L"kkc_context.bin", cs); cw && !kkc_set_context_words(cw, cs)) UnmapViewOfFile(cw);
     // エンジンの作業用のスレッドを持つので、プロセスが終わるまで DLL を外さない
     HMODULE self;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
