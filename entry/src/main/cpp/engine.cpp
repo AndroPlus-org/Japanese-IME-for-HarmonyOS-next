@@ -4763,6 +4763,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                         e->typo_margin >= e->typo_promote * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
+                        e->last_segs = tsegs;   // 語の区切りも直した道のもの (打ったままの道の区切りで表記を切ると、読みと表記がずれる)
                         // 1 位にした直しは種類 8 で知らせる (呼ぶ側が “ ” で囲んで、直した形だと分かるように。提案の帯には出さない)
                         e->suggest.push_back({KKC_SUGGEST_TYPO_TOP, ty[0]});
                     } else {

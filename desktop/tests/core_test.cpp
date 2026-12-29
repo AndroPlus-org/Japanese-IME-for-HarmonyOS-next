@@ -1753,6 +1753,22 @@ int main(int argc, char** argv) {
         keys(s, "{esc}");
     }
 
+    {   // 直した文の前の方をライブ変換で固定しても、字が欠けたり重なったりしない
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        s.options.live_display = true;
+        s.set_keep(8);
+        const std::pair<const char*, const char16_t*> cases[] = {
+            {"okaasannmiokorarechatta.nemurenakutehitsujiwokazoeta", u"お母さんに怒られちゃった。"},   // お母さん見怒られちゃった になっていた
+            {"mitsumorihowosakuseishimashitanodeookurishimasu", u"見積書を作成しましたので"},         // 見積保を
+            {"shuudennwonogashitesgimatta.kabukagakyuurakushita", u"終電を逃してしまった。"},          // 逃してs決まった
+        };
+        for (auto& [k, want] : cases) {
+            keys(s, std::string(k) + "{enter}");
+            expect("live freeze after typo", s.take_commit().substr(0, u16(want).size()), want);
+            s.reset_history();
+        }
+    }
     {   // キー配列の打ち間違いの直し (2026-11-15): 物理キーの 1 打を直した並びを、同じ配列で読みに直して変換に渡す。
         // Dvorak で隣の物理キーを打った (ふつうのローマ字の直しは QWERTY の隣を見るので直せない)
         fs::path ldir = fs::path(argv[1]).parent_path() / ".." / ".." / ".." / ".." / ".." / "desktop" / "layouts";
