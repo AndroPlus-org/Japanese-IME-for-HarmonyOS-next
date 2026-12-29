@@ -1131,6 +1131,39 @@ int main(int argc, char** argv) {
         if (!typed.empty() && typed[0] == u"2000") printf("ok   digits typed stay: %s\n", u8(typed[0]).c_str());
         else { printf("FAIL digits typed stay\n"); failures++; }
     }
+    {   // N か月後・N 年後の日がその月に無いときは月末 (5/31 の 1 か月前は 4/30 で、5/1 ではない)
+        auto set_now = [](const std::string& v) {
+#ifdef _WIN32
+            _putenv_s("KKC_NOW", v.c_str());
+#else
+            if (v.empty()) unsetenv("KKC_NOW"); else setenv("KKC_NOW", v.c_str(), 1);
+#endif
+        };
+        auto dates = [&](int y, int m, int d, const char16_t* r) {
+            std::tm t{};
+            t.tm_year = y - 1900; t.tm_mon = m - 1; t.tm_mday = d; t.tm_hour = 10; t.tm_isdst = -1;
+            set_now(std::to_string((long long)std::mktime(&t)));
+            Conversion cv = conv.convert(u"", r, 30);
+            set_now("");
+            cv.cands.insert(cv.cands.end(), cv.sugg.begin(), cv.sugg.end());
+            return cv.cands;
+        };
+        struct { int y, m, d; const char16_t *r, *want, *bad; } cases[] = {
+            {2026, 5, 31, u"いっかげつまえ", u"2026年4月30日", u"2026年5月1日"},
+            {2026, 1, 31, u"いっかげつご", u"2026年2月28日", u"2026年3月3日"},
+            {2026, 12, 29, u"にかげつご", u"2027年2月28日", u"2027年3月1日"},
+            {2028, 2, 29, u"いちねんご", u"2029年2月28日", u"2029年3月1日"},
+            {2026, 5, 15, u"いっかげつまえ", u"2026年4月15日", u"2026年5月15日"},
+            {2026, 1, 10, u"らいげつにじゅうはちにち", u"2026年2月28日", u"2026年3月28日"},
+            {2026, 1, 10, u"らいげつさんじゅうにち", u"", u"2026年3月2日"},
+        };
+        for (auto& x : cases) {
+            const auto v = dates(x.y, x.m, x.d, x.r);
+            auto has = [&](const char16_t* s) { return std::find(v.begin(), v.end(), u16(s)) != v.end(); };
+            if ((!*x.want || has(x.want)) && !has(x.bad)) printf("ok   month end %d/%d %s\n", x.m, x.d, u8(u16(x.r)).c_str());
+            else { printf("FAIL month end %d/%d %s\n", x.m, x.d, u8(u16(x.r)).c_str()); failures++; }
+        }
+    }
     {   // 時間を指定して学習を戻す: 控えの時刻より新しい分だけ、元の値へ (2026-10-30)
         const std::filesystem::path d = work / "forget";
         std::error_code ec;

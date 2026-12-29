@@ -3882,6 +3882,16 @@ std::vector<ustr> date_candidates(const ustr& r) {
         }
         return false;
     };
+    // 月を足した日。その月に無い日は月末に (5/31 の 1 か月前 -> 4/30。mktime に任せると 5/1 になり、月まで変わる)
+    auto add_months = [&](int months) {
+        const std::tm t0 = local(now);
+        std::tm t = t0;
+        t.tm_mon += months;
+        t.tm_hour = 12;
+        time_t tt = std::mktime(&t);
+        if (t.tm_mday != t0.tm_mday) tt -= time_t(t.tm_mday) * 86400;
+        return tt;
+    };
     auto put_date = [&](time_t t) {
         const std::tm tm = local(t);
         const int y = tm.tm_year + 1900, m = tm.tm_mon + 1, dd = tm.tm_mday;
@@ -3989,10 +3999,7 @@ std::vector<ustr> date_candidates(const ustr& r) {
         int64_t v;
         if ((ends_with(body, U"かげつ") || ends_with(body, U"かげつかん")) && numof(body.substr(0, body.find(U"かげつ")), v) && v >= 1 && v <= 36) {
             // らいげつ と同じく月で (さんかげつご -> 1月・2027年1月)。日まで要るとき用に日付も後ろに
-            std::tm t = local(now);
-            t.tm_mon += int(v) * suf.second;
-            t.tm_hour = 12;
-            const time_t tt = std::mktime(&t);
+            const time_t tt = add_months(int(v) * suf.second);
             const std::tm u = local(tt);
             out.push_back(num(u.tm_mon + 1) + U"月");
             out.push_back(num(u.tm_year + 1900) + U"年" + num(u.tm_mon + 1) + U"月");
@@ -4001,10 +4008,7 @@ std::vector<ustr> date_candidates(const ustr& r) {
         }
         if (ends_with(body, U"ねん") && numof(body.substr(0, body.size() - 2), v) && v >= 1 && v <= 30) {
             // らいねん と同じく年で (いちねんご -> 2027年・令和9年)。日付も後ろに
-            std::tm t = local(now);
-            t.tm_year += int(v) * suf.second;
-            t.tm_hour = 12;
-            const time_t tt = std::mktime(&t);
+            const time_t tt = add_months(int(v) * 12 * suf.second);
             const int Y = local(tt).tm_year + 1900;
             out.push_back(num(Y) + U"年");
             if (Y >= 2019) out.push_back(U"令和" + (Y == 2019 ? ustr(U"元") : num(Y - 2018)) + U"年");
@@ -4035,7 +4039,9 @@ std::vector<ustr> date_candidates(const ustr& r) {
             t.tm_mon += mo.second;
             t.tm_mday = d;
             t.tm_hour = 12;
-            put_date(std::mktime(&t));
+            const time_t tt = std::mktime(&t);
+            if (t.tm_mday != d) return out;   // その月に無い日 (来月 31 日)
+            put_date(tt);
             return out;
         }
     }
