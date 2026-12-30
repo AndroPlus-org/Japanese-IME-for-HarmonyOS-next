@@ -206,6 +206,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val part = SplitKeys.part(this, settings, screenW * settings.widthPercent / 100)   // 左右に分けるときの片側の幅
         kb.split = part
         qw.split = part
+        qw.symbols = with(KeySymbols) { settings.keySymbols }
         gd.split = part
         val frame = FrameLayout(this).apply {
             addView(kb)
@@ -482,6 +483,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         engine?.setSuggest(settings.separateSuggest)
         engine?.allowSlurs = settings.allowSlurs
         ai?.setAiLearn(aiLearnPath())   // 設定で変えた・学習のリセットで消された
+        qwerty?.symbols = with(KeySymbols) { settings.keySymbols }
         qwerty?.glide = settings.glideEnabled   // グライド入力 (設定で変えた)
         if (settings.glideEnabled) ai?.glidePrepare(0)
         Suppressed.load(this)   // 設定の画面で戻した候補を読み直す

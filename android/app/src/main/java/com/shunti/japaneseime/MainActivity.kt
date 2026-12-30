@@ -163,6 +163,8 @@ class MainActivity : Activity() {
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
 
+        with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
+        col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))
         col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
         col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
 

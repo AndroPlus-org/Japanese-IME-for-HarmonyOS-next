@@ -120,7 +120,7 @@ dependencies {
 }
 
 // ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
-val forkBuild = 2   // 上流の同じ版から作り直すたびに 1 つ増やす
+val forkBuild = 3   // 上流の同じ版から作り直すたびに 1 つ増やす
 android {
     defaultConfig {
         applicationId = "com.androplus.japaneseime"
