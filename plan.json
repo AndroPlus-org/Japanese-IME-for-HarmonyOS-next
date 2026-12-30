@@ -66,9 +66,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/19-next-phrases",
       "sha": "c85892e071f0800612ec57ead260c82bacaa1faa"
+    },
+    {
+      "number": 129,
+      "title": "Android: 設定をカテゴリに分け、広い画面では左右 2 つの欄に並べる",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/129",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/20-settings-pages",
+      "sha": "0b0e9eb09ed587de15feecae4844858e4ee4eecd"
     }
   ],
   "conflicts": [],
   "content_key": "4a92882ccd05f6f85eb00ef7270ce4006fc453b2ae6dc8c9d1a875d4cc5c3903",
-  "android_key": "21b119ab204e6fda2714c92e540440e7659f16e00c4685ae4b7da218ad72df5d"
+  "android_key": "73ac97976f0d315586b8d12f4b0f680ef6325246af9b2f290b2830541b687965"
 }
