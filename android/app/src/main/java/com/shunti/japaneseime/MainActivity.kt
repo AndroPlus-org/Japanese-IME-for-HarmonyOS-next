@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var step2: TextView
     private lateinit var pages: SettingsPages
     private lateinit var dictAdd: View
+    private lateinit var smsStatus: TextView
     private lateinit var dictReading: EditText
     private lateinit var dictList: LinearLayout
     /** 辞書の一覧で見ているパック: null = すべて、"" = 未収録、それ以外 = そのパック (PC 版の設定と同じ見方。2026-12-26) */
@@ -125,11 +126,12 @@ class MainActivity : Activity() {
         updateSteps()
         refreshSuppressed()   // キーボードで消した候補を読み直す
         pages.refresh()       // キーボードの ⚙ で変えた設定
+        showSmsStatus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) { updateSteps(); pages.refresh() }   // キーボードの選択の画面から戻ったとき
+        if (hasFocus) { updateSteps(); pages.refresh(); showSmsStatus() }   // キーボードの選択の画面から戻ったとき
     }
 
     private fun px(v: Int) = (v * dp).toInt()
@@ -197,8 +199,10 @@ class MainActivity : Activity() {
             col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
             col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
         }
-        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it }, lp(top = 8))
-        col.addView(text("数字や電話番号の欄を押してから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
+        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; showSmsStatus() }, lp(top = 8))
+        col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
+        smsStatus = text("", 12f, secondary = true)
+        col.addView(smsStatus)
         into(Part.GLIDE)
         with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
         col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))
@@ -662,6 +666,12 @@ class MainActivity : Activity() {
                     refreshDict()
                 }
             }.setNegativeButton("キャンセル", null).show()
+    }
+
+    private fun showSmsStatus() {
+        if (!::smsStatus.isInitialized) return
+        smsStatus.text = "最後の待ち受け: " + settings.smsStatus.ifEmpty { "まだありません" }
+        smsStatus.visibility = if (settings.smsCode) View.VISIBLE else View.GONE
     }
 
     /** キーボードを有効にして、選んでいるか */
