@@ -28,11 +28,11 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
     private val main = Handler(Looper.getMainLooper())
     private var since = 0L          // 待ってもらい始めた時刻 (0 = 待っていない)
     private var consent: Intent? = null   // 届いた SMS の、確認の画面
-    private var field = false       // いまの欄に札を出してよいか
+    private var showable = false     // いまの欄に札を出してよいか
 
     /** 帯に出す札。無ければ null */
     val label: String? get() = when {
-        !field -> null
+        !showable -> null
         code != null -> "コード $code"
         consent != null -> "認証コードを入れる"
         else -> null
@@ -59,12 +59,12 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
     fun onField(info: EditorInfo?, on: Boolean, insert: (String) -> Unit) {
         val names = listOf(info?.hintText, info?.label, info?.fieldName)
         val wait = on && info != null && looksLikeCode(info.inputType, names)
-        field = wait && !isPhoneNumber(names)   // 電話番号の欄では待つだけ (番号の欄にコードを入れない)
+        showable = wait && !isPhoneNumber(names)   // 電話番号の欄では待つだけ (番号の欄にコードを入れない)
         if (!on) { stop(); code = null; return }
         val got = code
         if (got != null && SystemClock.elapsedRealtime() - codeAt > KEEP_MS) code = null
         // 許可してもらって、元の欄に戻ってきた
-        else if (got != null && field && info?.packageName == target) { code = null; insert(got) }
+        else if (got != null && showable && info?.packageName == target) { code = null; insert(got) }
         if (wait && consent == null && (since == 0L || SystemClock.elapsedRealtime() - since > WAIT_MS - RENEW_MS)) listen()
     }
 

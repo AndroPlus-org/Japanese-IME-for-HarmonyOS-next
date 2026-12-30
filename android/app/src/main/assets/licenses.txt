@@ -320,5 +320,5 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 Google Play services client libraries (play-services-auth-api-phone ほか)
 SMS の認証コードを入れる機能 (この非公式版だけの機能) で使います。
 Android Software Development Kit License: https://developer.android.com/studio/terms.html
-AndroidX・Kotlin・kotlinx.coroutines: Apache License 2.0
+AndroidX: Apache License 2.0
 https://www.apache.org/licenses/LICENSE-2.0
