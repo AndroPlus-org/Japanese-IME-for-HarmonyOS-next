@@ -2526,6 +2526,29 @@ int main(int argc, char** argv) {
         check("commit front escape", c.composing() && !c.converting() && c.view().typed.find(u"きょう") == u16::npos, to_utf8(c.view().typed));
         c.cancel();
 
+        // 間違っていそうな文節から直す: 「夏の思い出を絵日記に書いた」は、合っている「夏の」ではなく「書いた」から変わる
+        {
+            auto after = [&](int spaces) {
+                type(c, "natsunoomoidewoenikkinikaita.");
+                for (int i = 0; i < spaces; i++) key(c, Key::Space);
+                return c.view().text;
+            };
+            const u16 top = after(1);
+            const size_t f_off = size_t(std::find_if(c.view().spans.begin(), c.view().spans.end(), [](const Span& s) { return s.kind == SpanKind::Focused; }) - c.view().spans.begin());
+            c.cancel(); c.cancel();
+            Composer::doubtful_first = true;
+            const u16 same = after(1);
+            const size_t f_on = size_t(std::find_if(c.view().spans.begin(), c.view().spans.end(), [](const Span& s) { return s.kind == SpanKind::Focused; }) - c.view().spans.begin());
+            check("doubtful: the first answer is the same", same == top && f_off == 0 && f_on > 0, to_utf8(same));
+            key(c, Key::CommitSeg);
+            check("doubtful: partial commit still takes the first phrase", c.take_commit() == u"夏の");
+            c.cancel(); c.cancel();
+            const u16 fixed = after(2);
+            check("doubtful: the next space fixes the doubtful phrase", fixed == u"夏の思い出を絵日記に描いた。", to_utf8(fixed));
+            c.cancel(); c.cancel();
+            Composer::doubtful_first = false;
+        }
+
         // 1 つずつ最後まで
         const u16 all3 = start();
         u16 sum;
