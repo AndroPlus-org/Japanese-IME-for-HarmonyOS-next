@@ -37,8 +37,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         const val AI_LEARN_FILE = "ai_learn.bin"   // AI学習で育てた中身 (filesDir の中。学習のリセットで消す)
         private const val EXTRA_SENSITIVE = "android.content.extra.IS_SENSITIVE"   // ClipDescription.EXTRA_IS_SENSITIVE (API 33)
         private const val MIC_MARK = "\u0001mic\u0001"   // 声の入力のマイクのチップ (絵文字は使わず、ic_mic を描く)
-        // 設定の画面がもう開いていても、頼んだページへ移る (NEW_TASK だけだと、前に出るだけで伝わらない)
-        private const val OPEN_FLAGS = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         private const val CLIP_PREFIX = "\u0001clip\u0001"   // 候補の帯の中で、貼り付けのチップを見分ける印 (表示はしない)
     }
 
@@ -57,13 +55,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var viewSig = ""   // 画面の作りに効く設定。変わったら作り直す
 
     private var bar: LinearLayout? = null
-    private val fill by lazy { if (android.os.Build.VERSION.SDK_INT >= 30) InlineFill(this) { render() } else null }
-    private var fillStrip: View? = null
-    private val sms by lazy { SmsCode(this) { render() } }
-    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var micSlot: TextView? = null   // 右端のマイク (設定「マイクを候補バーの右端に置く」。⚙ の左に固定。issue #93)
     // 提案の行 (候補の帯の上。提案があるときだけ出す)
     private var suggBox: FrameLayout? = null
+    private val sms by lazy { SmsCode(this) { render() } }   // SMS の認証コード (フォークだけの機能)
+    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var suggRow: LinearLayout? = null
     private var suggKey = ""
     private val suggShow = Runnable { showSuggestions() }
@@ -102,7 +98,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         tables = Tables.load(assets)
         learning = Learning.get(this)
         SentenceFlow.init(this)
-        NextPhrases.load(assets)
         settings = Settings(this)
         UnknownWordsStore.get(this)
         UnknownWordLearner.learn = settings.learnUnknownWords
@@ -181,7 +176,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun sig() = listOf(
         settings.isDark(this), settings.heightPercent, settings.flickHints, settings.toggleInput, settings.candRows, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
         settings.oneHanded, settings.floating, resources.configuration.orientation,
-        SplitKeys.on(this, settings), resources.configuration.screenWidthDp,   // 折りたたみスマホの開け閉め
         // アプリの画面で変えたら、次にキーボードを出したときに作り直す (配列・マイクの位置が前のままだった。2026-12-30)
         settings.kanaLayout, settings.alphaLayout, settings.voiceEnabled, settings.micRight,
     ).joinToString("/")
@@ -210,11 +204,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = theme; it.totalH = kbH }
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }
-        val part = SplitKeys.part(this, settings, screenW * settings.widthPercent / 100)   // 左右に分けるときの片側の幅
-        kb.split = part
-        qw.split = part
-        qw.symbols = with(KeySymbols) { settings.keySymbols }
-        gd.split = part
         val frame = FrameLayout(this).apply {
             addView(kb)
             addView(qw)
@@ -262,17 +251,9 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             setOnClickListener { tick(); onMic() }
         }
         micSlot = mic
-        // 端末の自動入力の候補 (認証コード・パスワードなど)。出ている間は、候補の帯と入れ替える
-        fillStrip = fill?.strip(TextView(this).apply {
-            pasteIcon(this, "")
-            gravity = Gravity.CENTER
-            setPadding((12 * dp).toInt(), 0, (12 * dp).toInt(), 0)
-            setOnClickListener { tick(); pasteFromClipboard() }
-        })
         val strip = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(sc, LinearLayout.LayoutParams(0, (44 * rows * dp).toInt(), 1f))
-            fillStrip?.let { addView(it, LinearLayout.LayoutParams(0, (44 * rows * dp).toInt(), 1f)) }
             addView(mic, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, (44 * dp).toInt()))
             addView(gear, LinearLayout.LayoutParams((44 * dp).toInt(), (44 * dp).toInt()))
         }
@@ -498,7 +479,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         engine?.setSuggest(settings.separateSuggest)
         engine?.allowSlurs = settings.allowSlurs
         ai?.setAiLearn(aiLearnPath())   // 設定で変えた・学習のリセットで消された
-        qwerty?.symbols = with(KeySymbols) { settings.keySymbols }
         qwerty?.glide = settings.glideEnabled   // グライド入力 (設定で変えた)
         if (settings.glideEnabled) ai?.glidePrepare(0)
         Suppressed.load(this)   // 設定の画面で戻した候補を読み直す
@@ -564,18 +544,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         input.onHostSelection(newSelStart, newSelEnd)
     }
 
-    /** 端末の自動入力が、候補を出す大きさと見た目を聞いてきた。null なら、端末が自分の小窓で出す */
-    override fun onCreateInlineSuggestionsRequest(uiExtras: android.os.Bundle): android.view.inputmethod.InlineSuggestionsRequest? =
-        if (settings.inlineFill) fill?.request(if (settings.isDark(this)) tables.DARK_THEME else tables.LIGHT_THEME, resources.displayMetrics.widthPixels) else null
-
-    override fun onInlineSuggestionsResponse(response: android.view.inputmethod.InlineSuggestionsResponse): Boolean {
-        fill?.onResponse(response) ?: return false
-        return true
-    }
-
     override fun onFinishInput() {
         super.onFinishInput()
-        fill?.clear()
         input.onInputStop()
         recent.save()
         DictSync.auto(this)
@@ -717,15 +687,6 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         rebuild()
     }
 
-    override val canSplit get() = resources.configuration.screenWidthDp >= SplitKeys.MIN_DP
-    override val split get() = SplitKeys.on(this, settings)
-    override fun toggleSplit() = with(SplitKeys) {
-        settings.splitMode = if (split) 2 else 1
-        settings.oneHanded = "off"
-        settings.floating = false
-        rebuild()
-    }
-
     override fun cycleTheme() {
         settings.theme = (settings.theme + 1) % 3
         setInputView(onCreateInputView())   // メニューを開いたまま色だけ変える
@@ -734,7 +695,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun openApp(section: String?) {
         closeMenu()
         startActivity(Intent(this, MainActivity::class.java).apply {
-            addFlags(OPEN_FLAGS)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (section != null) putExtra("section", section)
         })
     }
@@ -760,7 +721,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     /** マイクを押した: 権限が無ければ設定の画面で求める。あれば録音の開始・停止 */
     private fun onMic() {
         if (!hasMic()) {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("section", "mic").addFlags(OPEN_FLAGS))
+            startActivity(Intent(this, MainActivity::class.java).putExtra("section", "mic").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         if (voice?.state == VoiceEngine.State.RECORDING) { voice?.toggle(); return }
@@ -820,12 +781,18 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         render()
     }
 
-    /** 貼り付けのチップ: 「貼り付け」の字の代わりに印を出し、その後ろにコピーした文 (場所を取らないように) */
-    private fun pasteIcon(v: TextView, preview: String) {
-        v.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            getDrawable(R.drawable.ic_paste)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
-        if (preview.isNotEmpty()) v.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
-        v.contentDescription = "貼り付け $preview".trim()   // 読み上げ用
+    /** 貼り付けのチップの字: 小さい「貼り付け」を色の字で、その後ろにコピーした文 (キーボードの 2 色の見た目に合わせ、絵文字の印は使わない) */
+    private fun clipLabel(preview: String): CharSequence {
+        if (preview.isEmpty()) {   // 中身の見えない「貼り付け」だけのチップ: 色の字で普通の大きさ
+            return android.text.SpannableString("貼り付け").apply {
+                setSpan(android.text.style.ForegroundColorSpan(theme.getValue("accent")), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        val head = "貼り付け  "
+        return android.text.SpannableStringBuilder(head + preview).apply {
+            setSpan(android.text.style.ForegroundColorSpan(theme.getValue("accent")), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            setSpan(android.text.style.RelativeSizeSpan(0.7f), 0, head.length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
     }
 
     // ---------------------------------------------------------------- InputHandler.Host
@@ -1046,12 +1013,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             if (v === shownV) v?.invalidate()
         }
 
-        // 自動入力の候補は、何も打っていないときだけ出す (打ち始めたら変換の候補)
-        val filling = fill?.any == true && sms.label == null && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
-        fillStrip?.visibility = if (filling) View.VISIBLE else View.GONE
-        scroll?.visibility = if (filling) View.GONE else View.VISIBLE
-
         val pending = input.pendingInferred
+        if (sms.label != null) {   // 届いた認証コードの札は、端末の自動入力の候補 (上流に出した変更) より先に出す
+            fillStrip?.visibility = View.GONE
+            scroll?.visibility = View.VISIBLE
+        }
         if (pending != null && !input.pendingEditActive && input.inputState == InputHandler.InputState.IDLE) {
             renderPendingConfirm(b, pending)
             return
@@ -1166,8 +1132,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             val candIndex = candAt[i]
             val surface = if (candIndex != null) input.candidates.getOrNull(candIndex) else null
             val tv = TextView(this).apply {
-                text = if (c.first == MIC_MARK) "" else c.first.removePrefix(CLIP_PREFIX)
-                if (c.first.startsWith(CLIP_PREFIX)) pasteIcon(this, c.first.removePrefix(CLIP_PREFIX))
+                text = if (c.first == MIC_MARK) "" else if (c.first.startsWith(CLIP_PREFIX)) clipLabel(c.first.removePrefix(CLIP_PREFIX)) else c.first
                 if (c.first == MIC_MARK) setCompoundDrawablesRelativeWithIntrinsicBounds(
                     getDrawable(R.drawable.ic_mic)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
                 typeface = JpFont.get(context)
