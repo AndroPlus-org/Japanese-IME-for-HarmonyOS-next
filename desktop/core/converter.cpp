@@ -23,6 +23,9 @@ bool is_punct(const u16& s) {
     return !s.empty() && s.find_first_not_of(u"、。，．！？!?…‥・,.") == u16::npos;
 }
 
+bool ascii_digit(char16_t c) { return c >= u'0' && c <= u'9'; }
+bool ascii_alnum(char16_t c) { return ascii_digit(c) || (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z'); }
+
 // 長すぎる読みを分ける位置 (真ん中より前の最後の句読点の後ろ。無ければ真ん中)
 size_t split_point(const u16& kana) {
     size_t mid = std::min<size_t>(kana.size() / 2, 120);
@@ -767,6 +770,18 @@ std::vector<u16> Converter::complete(const u16& prefix, int max, int max_extra) 
     return out;
 }
 
+std::vector<u16> Converter::words_of(const u16& reading, int max) const {
+    std::vector<u16> out;
+    if (!e_ || reading.empty()) return out;
+    std::vector<uint16_t> buf(size_t(max) * 64 + 64);
+    int n = kkc_words_of(e_, p16(reading), int(reading.size()), max, buf.data(), int(buf.size()));
+    for (size_t i = 0, st = 0; n > 0 && int(out.size()) < n && i < buf.size(); i++) {
+        if (buf[i] == 0) { out.emplace_back(reinterpret_cast<const char16_t*>(buf.data() + st), i - st); st = i + 1; }
+    }
+    if (!allow_slurs) out.erase(std::remove_if(out.begin(), out.end(), is_slur), out.end());
+    return out;
+}
+
 std::vector<Word> Converter::path_pos(const u16& reading, const u16& text) const {
     std::vector<Word> out;
     if (!e_ || reading.empty() || text.empty()) return out;
@@ -811,6 +826,11 @@ int Converter::set_user_words(const std::vector<UserDict::Form>& forms, int bonu
     return n;
 }
 
+// 用言を受ける の・ん (走る|のが・思う|んだ)。品詞は名詞だが、それだけでは文節にならず、選べる候補も無い
+static bool nominalizer(const Word& w) {
+    return w.lid >= 0 && w.lid < POS_CLASS_COUNT && POS_GROUPS[w.lid] == 'n' && (w.reading == u"の" || w.reading == u"ん");
+}
+
 std::vector<Phrase> group_phrases(const std::vector<Word>& words) {
     std::vector<Phrase> out;
     bool in_tail = false;   // いまの文節の付属語の部分に入った
@@ -819,8 +839,17 @@ std::vector<Phrase> group_phrases(const std::vector<Word>& words) {
         bool attach = false, head = false;
         if (i > 0) {
             const Word& p = words[i - 1];
-            attach = pos_class(w.lid) == '1' || is_punct(w.surface) || (pos_class(w.lid) == '4' && pos_class(p.rid) == '3');
+            attach = pos_class(w.lid) == '1' || is_punct(w.surface) || (pos_class(w.lid) == '4' && pos_class(p.rid) == '3') ||
+                     nominalizer(w);
             head = !attach && (pos_class(p.rid) == '2' || (p.pass && w.pass)) && !in_tail;
+            // 英字の語は、打った字のままの所 (s・17) と読みから戻した所 (window・py) が別の語になる。表記の英数字が続く間は分けない
+            if (!attach && !p.surface.empty() && !w.surface.empty() && ascii_alnum(p.surface.back()) && ascii_alnum(w.surface[0])) head = true;
+            // 小数点・桁区切り (3.5・1,000) は句読点ではなく数の一部
+            if ((w.surface == u"." || w.surface == u",") && !in_tail && i + 1 < words.size() && !p.surface.empty() && ascii_digit(p.surface.back()) &&
+                !words[i + 1].surface.empty() && ascii_digit(words[i + 1].surface[0])) {
+                attach = false;
+                head = true;
+            }
             // 辞書に無い語 (かなのまま・カタカナ) は名詞の ID なので自立語になる
         }
         if ((attach || head) && !out.empty()) {

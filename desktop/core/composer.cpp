@@ -1703,6 +1703,12 @@ void Composer::update_live() {
     live_cands_ = std::move(cands);
 }
 
+std::vector<Word> Composer::take_words(const std::vector<Word>& words, size_t& at, const Phrase& p) {
+    std::vector<Word> out;
+    for (size_t r = 0; r < p.reading.size() && at < words.size(); r += words[at++].reading.size()) out.push_back(words[at]);
+    return out;
+}
+
 // 長い入力の前の方を固定する (スマホ版 AiConverter.maybeFreeze と同じ決まり、既定の保留と同じ見せ方)。固定したら true。
 // 以前は入力欄に確定していた (次々確定) が、文節で直せなくなるのでやめた (2026-10-09 ユーザー)
 bool Composer::live_commit(const Conversion& c) {
@@ -1732,7 +1738,14 @@ bool Composer::live_commit(const Conversion& c) {
     froze_r_ = freeze_end;
     froze_s_ = freeze_len;
     // 固定する語を文節にまとめて頭の文節にする (挨拶のかな書きも当てる: ここで「今日は」が固まらないように)
+    // 前に固定した最後の文節も含めてまとめ直す (固定は語の切れ目で起きるので、続く付属語が別の文節になっていた: 台風|が)
     std::vector<Word> fw;
+    size_t held = 0;
+    if (!frozen_.empty() && !frozen_.back().words.empty()) {
+        fw = std::move(frozen_.back().words);
+        held = frozen_.back().surface.size();
+        frozen_.pop_back();
+    }
     size_t rr = 0;
     for (auto& w : c.words) {
         if (rr >= freeze_end) break;
@@ -1740,8 +1753,10 @@ bool Composer::live_commit(const Conversion& c) {
         rr += w.reading.size();
     }
     u16 fs;
+    size_t wi = 0;
     for (auto& p : group_phrases(fw)) {
         Seg s{p.reading, greeting_fix(p.reading, p.surface)};
+        s.words = take_words(fw, wi, p);
         if (p.head_r < p.reading.size() && p.head_s < p.surface.size()) {
             s.tail_r = p.reading.substr(p.head_r);
             s.tail_s = p.surface.substr(p.head_s);
@@ -1749,6 +1764,7 @@ bool Composer::live_commit(const Conversion& c) {
         fs += s.surface;
         frozen_.push_back(std::move(s));
     }
+    fs.erase(0, held);
     {
         std::vector<u16> cs(c.cands.begin(), c.cands.begin() + long(std::min<size_t>(c.cands.size(), 5)));
         LogEvent e{"auto", kana_.substr(0, freeze_end), fs, ctx_, cs, -1};
@@ -2284,8 +2300,8 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
     size_t wi = 0;
     for (auto& p : group_phrases(words)) {
         const int plid = wi < words.size() ? words[wi].lid : -1;
-        for (size_t r = 0; r < p.reading.size() && wi < words.size(); r += words[wi++].reading.size()) {}
         Seg s{p.reading, greeting_fix(p.reading, p.surface)};
+        s.words = take_words(words, wi, p);
         if (p.head_r < p.reading.size() && p.head_s < p.surface.size()) {
             s.tail_r = p.reading.substr(p.head_r);
             s.tail_s = p.surface.substr(p.head_s);
@@ -2368,6 +2384,24 @@ void Composer::convert_all() {
         for (auto& x : first_cands_) x = fs + x;
     }
     first_via_ = "space";
+    // 固定した所との境目が文節の途中なら (外出|は控えた)、つないで 1 つの文節にする
+    if (rest.size() < segs_.size()) {
+        const size_t k = segs_.size() - rest.size();
+        Seg &a = segs_[k - 1], &b = segs_[k];
+        std::vector<Word> joined = a.words;
+        joined.insert(joined.end(), b.words.begin(), b.words.end());
+        const std::vector<Phrase> ph = group_phrases(joined);
+        if (!a.words.empty() && !b.words.empty() && ph.size() == 1) {
+            a.reading += b.reading;
+            a.surface += b.surface;
+            a.tail_r = ph[0].reading.substr(ph[0].head_r);
+            a.tail_s = ph[0].surface.substr(ph[0].head_s);
+            a.words = std::move(joined);
+            a.loaded = false;
+            segs_.erase(segs_.begin() + long(k));
+            whole_.clear();
+        }
+    }
     base_.clear();
     for (auto& s : segs_) base_.push_back({s.reading, s.surface});
     if (segs_.size() != 1) whole_.clear();
@@ -2458,6 +2492,19 @@ void Composer::load_cands(size_t i) {
         // 自立語だけの変換では付属語が固定で出せなかった。ユーザー 2026-10-27)
         if (!s.tail_r.empty())
             for (auto& c : conv_->convert(left_context(i), s.reading, 5).cands) push_unique(list, c);
+    }
+    // 打ったキーから戻した英字の語 (うぃんどws → windows): 読みだけを変換し直しても出ないので、書き方の違いをここで足す
+    if (conv_ && s.surface.size() > s.tail_s.size() && s.reading != s.surface) {
+        const u16 word = s.surface.substr(0, s.surface.size() - s.tail_s.size());
+        if (word.size() >= 2 && head != word && std::all_of(word.begin(), word.end(), [](char16_t c) { return is_digit(c) || is_upper(c) || is_lower(c); }) &&
+            std::any_of(word.begin(), word.end(), [](char16_t c) { return is_upper(c) || is_lower(c); })) {
+            const u16 low = lower(word), known = conv_->latin_word(low);
+            std::vector<u16> forms;
+            for (const u16& x : {word, known, capital(low), low, upper(low)})
+                if (!x.empty()) push_unique(forms, x + s.tail_s);
+            for (auto& x : list) push_unique(forms, x);
+            list.swap(forms);
+        }
     }
     add_brackets(s.reading, list);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
     if (learning_) list = learning_->apply_order(s.reading, list);
@@ -2590,7 +2637,7 @@ void Composer::load_more(size_t i) {
         for (auto& c : conv_->convert(left_context(i), head, s.limit).cands) more.push_back(c + s.tail_s);
     }
     // その読みの辞書の語を全部 (読みがちょうどその語。打ち切らない)
-    for (auto& w : conv_->complete(head, s.limit, 0)) more.push_back(w + s.tail_s);
+    for (auto& w : conv_->words_of(head, s.limit)) more.push_back(w + s.tail_s);
     for (auto& c : more)
         if (!learning_ || !learning_->hidden(s.reading, c)) push_unique(s.cands, c);
 }
@@ -2618,6 +2665,15 @@ void Composer::resize_focus(int delta) {
     if (!rest.empty()) {
         std::vector<Seg> after = convert_phrases(left_context(focus_ + 1), rest, nullptr);
         segs_.insert(segs_.end(), after.begin(), after.end());
+    }
+    // 元の区切りに戻したら、表記も空白で変換した直後のものに戻す (前だけ・後ろだけの変換は文全体の変換と違うことがある)
+    bool same = base_.size() == segs_.size();
+    for (size_t k = 0; same && k < segs_.size(); k++) same = base_[k].first == segs_[k].reading && (k >= focus_ || base_[k].second == segs_[k].surface);
+    for (size_t k = focus_; same && k < segs_.size(); k++) {
+        Seg& x = segs_[k];
+        x.surface = base_[k].second;
+        const size_t n = x.tail_s.size();
+        if (x.surface.size() <= n || x.surface.compare(x.surface.size() - n, n, x.tail_s) != 0) { x.tail_r.clear(); x.tail_s.clear(); }
     }
     whole_.clear();
     replace_hidden(focus_);
