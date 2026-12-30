@@ -2,6 +2,7 @@
 #pragma once
 #include <cstddef>
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <thread>
 #include <vector>
@@ -43,6 +44,7 @@ struct Conversion {
     // 提案 (set_suggest がオンのとき): 打ち間違いの直し・日付・住所・英単語・絵文字・顔文字・かっこ など、候補に混ぜないもの
     std::vector<u16> sugg;
     std::vector<int> sugg_kinds;   // engine.h の KKC_SUGGEST_*
+    double cost = NAN;             // いちばん安い経路のコスト (分からなければ NAN)
 };
 
 class Converter {
@@ -107,6 +109,12 @@ public:
     bool has_word(const u16& reading, const u16& surface) const;   // 読み・表記の語が辞書にあるか   // 綴り (小文字) の辞書の英字の語の表記 (無ければ空)
     // 予測: 読みが prefix で始まる辞書の語
     std::vector<u16> complete(const u16& prefix, int max, int max_extra = 6);
+    // next = 続きのかな (Romaji::next_kana)。空なら絞らない。left = 左の語の品詞の右 ID (Word::rid。0 = 文の頭)。
+    // costs = 語のコストと左とのつながりのコストの和 (小さいほど合う。kkc_complete_next)
+    std::vector<u16> complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra = 6, int left = 0,
+                                   std::vector<int32_t>* costs = nullptr);
+    // 読みがちょうど reading の辞書の語 (よく使う順)
+    std::vector<u16> words_of(const u16& reading, int max) const;
     // ユーザー辞書の語を網に入れ直す (前の分は消す)
     int set_user_words(const std::vector<UserDict::Form>& forms, int bonus = 800);
     // AI学習 (設定、既定オフ): 確定した文から、変換の点に上乗せする小さいモデルを育てる (engine.h の kkc_romance_*)。

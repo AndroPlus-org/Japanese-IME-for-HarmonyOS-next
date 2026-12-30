@@ -148,10 +148,23 @@ KKC_API int kkc_user_add_like2(kkc_engine* e, const uint16_t* r, int nr, const u
 KKC_API int kkc_user_add_like(kkc_engine* e, const uint16_t* r, int nr, const uint16_t* s, int ns, const uint16_t* tr, int ntr,
                               const uint16_t* ts, int nts, int bonus);
 
+// 読みがちょうど r の辞書の語の表記を、コストの低い順に最大 maxout 個、0 区切りの UTF-16 で out に書く (候補の続き用。
+// kkc_complete は打った読みそのものの語を除く)。返り値は数 (out が足りなければ -1)
+KKC_API int kkc_words_of(kkc_engine* e, const uint16_t* r, int nr, int maxout, uint16_t* out, int cap);
+
 // 予測: 読みが prefix で始まり、prefix より長い (長くても max_extra 字まで) 辞書の語の表記を、コストの低い (よく使う) 順に
 // 最大 maxout 個、0 区切りの UTF-16 で out に書く (こん → こんにちは・こんばんは・今度…)。返り値は数 (out が足りなければ -1)。
 // 辞書を読むだけなので、変換中の別のスレッドから呼んでもよい
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap);
+// kkc_complete と同じで、prefix の続きが next のどれかで始まる語だけを出す (打ちかけのローマ字で絞る)。
+// next = 続きのかなを 0 区切りで並べたもの (最後にも 0)、nn = その長さ。nn = 0 なら絞らない。
+// left = 左の語の品詞の右 ID (kkc_last_segment_pos の rids。文の途中のとき。0 = 文の頭)。左につながりにくい語ほど後ろになる。
+// costs (null 可、maxout 個) = 語のコスト + 左とのつながりのコスト。小さいほど、よく使われて左に合う。
+// 打った読みがそれだけで感動詞 (おはよう・なるほど) のとき、その表記に名詞が付いた語 (おはようクジラ・なるほど・ザ・ワールド) は
+// ほとんどが作品名なので、KKC_TITLE_COST を足して最後に回す (kkc_complete は回さない)
+enum { KKC_TITLE_COST = 100000 };
+KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                              int maxout, uint16_t* out, int cap, int32_t* costs);
 
 // ユーザーごとに育つ小さいモデル。本体は固めたまま、確定した文から少しずつ動く (約 1 万個の数)。
 // オンにすると変換のスコアに上乗せが入る (初めは 0 = 本体そのまま)。版 7 のモデルはユーザーベクトルも、それより前の版は MLP だけ

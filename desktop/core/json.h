@@ -29,7 +29,8 @@ struct Value {
 
 class Parser {
 public:
-    explicit Parser(const std::string& s) : s_(s) {}
+    // 頭の BOM は飛ばす (Windows のメモ帳などで手で直したファイル)
+    explicit Parser(const std::string& s) : s_(s), i_(s.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0) {}
     bool parse(Value& out) {
         ws();
         if (!value(out)) return false;

@@ -18,6 +18,8 @@ const RomajiPair PC_EXTRA[] = {
     {u"cya", u"ちゃ"}, {u"cyi", u"ちぃ"}, {u"cyu", u"ちゅ"}, {u"cye", u"ちぇ"}, {u"cyo", u"ちょ"},
     {u"qa", u"くぁ"}, {u"qi", u"くぃ"}, {u"qu", u"く"}, {u"qe", u"くぇ"}, {u"qo", u"くぉ"},
     {u"kwa", u"くぁ"}, {u"gwa", u"ぐぁ"},
+    {u"kwi", u"くぃ"}, {u"kwe", u"くぇ"}, {u"kwo", u"くぉ"}, {u"gwi", u"ぐぃ"}, {u"gwe", u"ぐぇ"}, {u"gwo", u"ぐぉ"},
+    {u"xn", u"ん"}, {u"lwa", u"ゎ"},
     {u"tsa", u"つぁ"}, {u"tsi", u"つぃ"}, {u"tse", u"つぇ"}, {u"tso", u"つぉ"},
     {u"wha", u"うぁ"}, {u"whi", u"うぃ"}, {u"whu", u"う"}, {u"whe", u"うぇ"}, {u"who", u"うぉ"},
     {u"wu", u"う"}, {u"wyi", u"ゐ"}, {u"wye", u"ゑ"},
@@ -65,6 +67,18 @@ Romaji::Romaji() {
 bool Romaji::accepts(char16_t key) const {
     if (key >= u'A' && key <= u'Z') key = char16_t(key + 32);
     return prefixes_.count(buffer_ + key) > 0;
+}
+
+std::vector<u16> Romaji::next_kana() const {
+    std::vector<u16> out;
+    if (buffer_.empty()) return out;
+    for (auto& [k, v] : table_)
+        if (k.compare(0, buffer_.size(), buffer_) == 0) out.push_back(v);
+    if (bare_) return out;
+    if (buffer_ == u"n") out.push_back(u"ん");
+    else if (buffer_.size() == 1 && has(CONSONANTS, buffer_[0]))   // 子音を重ねると「っ」
+        for (size_t i = 0, n = out.size(); i < n; i++) out.push_back(u"っ" + out[i]);
+    return out;
 }
 
 Romaji::Result Romaji::process(char16_t key) {
