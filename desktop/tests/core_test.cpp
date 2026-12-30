@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -2527,25 +2528,35 @@ int main(int argc, char** argv) {
         c.cancel();
 
         // 間違っていそうな文節から直す: 「夏の思い出を絵日記に書いた」は、合っている「夏の」ではなく「書いた」から変わる
+        // (前に打った文が文脈に残ると迷う所が変わるので、まっさらな Composer で試す)
         {
-            auto after = [&](int spaces) {
+            fs::remove(work / "ud_doubt.json");
+            fs::remove(work / "learn_doubt.json");
+            UserDict dict2(work / "ud_doubt.json");
+            Learning learn2(work / "learn_doubt.json");
+            auto fresh = [&] { auto p = std::make_unique<Composer>(&conv, &learn2, &dict2); p->options.private_mode = true; return p; };
+            auto after = [&](Composer& c, int spaces) {
                 type(c, "natsunoomoidewoenikkinikaita.");
                 for (int i = 0; i < spaces; i++) key(c, Key::Space);
                 return c.view().text;
             };
-            const u16 top = after(1);
-            const size_t f_off = size_t(std::find_if(c.view().spans.begin(), c.view().spans.end(), [](const Span& s) { return s.kind == SpanKind::Focused; }) - c.view().spans.begin());
-            c.cancel(); c.cancel();
+            auto focused = [](Composer& c) {
+                const auto& v = c.view().spans;
+                return size_t(std::find_if(v.begin(), v.end(), [](const Span& s) { return s.kind == SpanKind::Focused; }) - v.begin());
+            };
+            auto a = fresh();
+            const u16 top = after(*a, 1);
+            const size_t f_off = focused(*a);
             Composer::doubtful_first = true;
-            const u16 same = after(1);
-            const size_t f_on = size_t(std::find_if(c.view().spans.begin(), c.view().spans.end(), [](const Span& s) { return s.kind == SpanKind::Focused; }) - c.view().spans.begin());
+            auto b = fresh();
+            const u16 same = after(*b, 1);
+            const size_t f_on = focused(*b);
             check("doubtful: the first answer is the same", same == top && f_off == 0 && f_on > 0, to_utf8(same));
-            key(c, Key::CommitSeg);
-            check("doubtful: partial commit still takes the first phrase", c.take_commit() == u"夏の");
-            c.cancel(); c.cancel();
-            const u16 fixed = after(2);
+            key(*b, Key::CommitSeg);
+            check("doubtful: partial commit still takes the first phrase", b->take_commit() == u"夏の");
+            auto d = fresh();
+            const u16 fixed = after(*d, 2);
             check("doubtful: the next space fixes the doubtful phrase", fixed == u"夏の思い出を絵日記に描いた。", to_utf8(fixed));
-            c.cancel(); c.cancel();
             Composer::doubtful_first = false;
         }
 
