@@ -34,7 +34,6 @@ class MainActivity : Activity() {
     private lateinit var step2: TextView
     private lateinit var pages: SettingsPages
     private lateinit var dictAdd: View
-    private lateinit var smsStatus: TextView
     private lateinit var dictReading: EditText
     private lateinit var dictList: LinearLayout
     /** 辞書の一覧で見ているパック: null = すべて、"" = 未収録、それ以外 = そのパック (PC 版の設定と同じ見方。2026-12-26) */
@@ -96,7 +95,7 @@ class MainActivity : Activity() {
             (if (!settings.liveDisplay) "オフ" else if (settings.liveWait) "遅延" else "常時")
         Page.LOOK -> listOf("端末に合わせる", "ライト", "ダーク").getOrElse(settings.theme) { "" } + "、高さ ${settings.heightPercent}%"
         Page.VOICE -> if (settings.voiceEnabled) "オン" else "オフ"
-        Page.DICT -> "${UserDict.get(this).list(null).size} 語" + (if (DictSync.uri(this) != null) "、同期しています" else "")
+        Page.DICT -> "${UserDict.get(this).list(null).size} 語"
         Page.LEARN -> "AI学習は" + (if (settings.aiLearn) "オン" else "オフ")
         Page.ABOUT -> "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName
     }
@@ -126,12 +125,11 @@ class MainActivity : Activity() {
         updateSteps()
         refreshSuppressed()   // キーボードで消した候補を読み直す
         pages.refresh()       // キーボードの ⚙ で変えた設定
-        showSmsStatus()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) { updateSteps(); pages.refresh(); showSmsStatus() }   // キーボードの選択の画面から戻ったとき
+        if (hasFocus) { updateSteps(); pages.refresh() }   // キーボードの選択の画面から戻ったとき
     }
 
     private fun px(v: Int) = (v * dp).toInt()
@@ -170,6 +168,13 @@ class MainActivity : Activity() {
             settings.liveWait = it == 1
         })
         col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
+        into(Part.CANDS)   // ここから into(Part.COMPOSE) まで、フォークだけの設定 (into は上流に出した「設定をカテゴリに分ける」の関数)
+        val smsStatus = text("", 12f, secondary = true)
+        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; settings.showSmsStatus(smsStatus) }, lp(top = 8))
+        col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
+        col.addView(smsStatus)
+        settings.keepSmsStatus(smsStatus)
+        into(Part.COMPOSE)
         col.addView(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
         col.addView(text("オンにすると、何も打っていない時の句読点 (、。！？…) もすぐには確定せず、続けて打った字と一緒に確定します。", 12f, secondary = true))
         into(Part.GLIDE)
@@ -200,11 +205,6 @@ class MainActivity : Activity() {
             col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
         }
 
-        into(Part.CANDS)
-        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; showSmsStatus() }, lp(top = 8))
-        col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
-        smsStatus = text("", 12f, secondary = true)
-        col.addView(smsStatus)
 
         into(Part.MODEL)
         col.addView(radios(listOf("標準 (S8)", "軽量 (XS5)"), if (settings.model == "light") 1 else 0) {
@@ -664,12 +664,6 @@ class MainActivity : Activity() {
                     refreshDict()
                 }
             }.setNegativeButton("キャンセル", null).show()
-    }
-
-    private fun showSmsStatus() {
-        if (!::smsStatus.isInitialized) return
-        smsStatus.text = "最後の待ち受け: " + settings.smsStatus.ifEmpty { "まだありません" }
-        smsStatus.visibility = if (settings.smsCode) View.VISIBLE else View.GONE
     }
 
     /** キーボードを有効にして、選んでいるか */

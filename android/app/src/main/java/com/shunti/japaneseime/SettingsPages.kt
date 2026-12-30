@@ -20,7 +20,7 @@ import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
-/** 設定の部品の置き場所。MainActivity.build() は上から順に部品を作り、into() で行き先だけを替える (上流の並びを崩さないため) */
+/** 設定の部品の置き場所。MainActivity.build() は上から順に部品を作り、into() で行き先だけを替える */
 internal enum class Part(val heading: String? = null) {
     SETUP,
     LAYOUT, TYPING("打ち方"), GLIDE, HAPTIC,
@@ -42,7 +42,7 @@ internal enum class Page(val key: String, val title: String, vararg val parts: P
 }
 
 /**
- * カテゴリに分けた設定の画面 (フォークだけの機能)。広い画面 (タブレット・開いた折りたたみスマホ) は左に一覧・右に中身、
+ * カテゴリに分けた設定の画面。広い画面 (タブレット・開いた折りたたみスマホ) は左に一覧・右に中身、
  * 狭い画面は一覧から中身へ進む。下の「試し打ち」はどのページでも出したままにして、変えた設定をその場で試せる
  */
 internal class SettingsPages(
