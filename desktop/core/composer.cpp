@@ -1341,7 +1341,9 @@ void Composer::add_proof_fixes(std::vector<u16>& cands) {
     // 校正 (2026-11-28): 1 位の文に二重敬語・慣用句の誤り・重言があれば、直した文を 1 位の直後に。1 位は変えない・選んでも学習しない
     if (proof_ && options.proofread && !cands.empty()) {
         size_t pat = 1;
-        for (auto& f : proof_->check(cands[0])) {
+        std::vector<Proofreader::Fix> fixes = weekday_fixes(cands[0], std::time(nullptr));
+        for (auto& f : proof_->check(cands[0], 2, proof_ranuki ? u16() : u16(u"ら抜き"))) fixes.push_back(std::move(f));
+        for (auto& f : fixes) {
             if (contains(cands, f.text)) continue;
             cands.insert(cands.begin() + long(std::min(pat++, cands.size())), f.text);
             proof_notes_.push_back({f.text, f.reason});
@@ -1579,6 +1581,10 @@ Conversion Composer::live_conversion() {
         Conversion t = conv_->convert(conv_ctx() + pre_s, kana_.substr(pre_r), kCandidates);
         typo_spans_.clear();
         for (auto& sp : conv_->typo_spans()) typo_spans_.push_back({sp.first + int(pre_r), sp.second + int(pre_r)});
+        if (auto rs = retry_slip(conv_ctx() + pre_s, kana_.substr(pre_r), t, true); !rs.empty()) {
+            typo_spans_.clear();
+            for (auto& sp : rs) typo_spans_.push_back({sp.first + int(pre_r), sp.second + int(pre_r)});
+        }
         for (auto& x : t.cands) c.cands.push_back(pre_s + x);
         c.words = pre_w;
         c.words.insert(c.words.end(), t.words.begin(), t.words.end());
@@ -1608,6 +1614,7 @@ Conversion Composer::live_conversion() {
         prime_keys(kana_);
         c = conv_->convert(conv_ctx(), kana_, kCandidates);
         typo_spans_ = conv_->typo_spans();
+        if (auto sp = retry_slip(conv_ctx(), kana_, c, true); !sp.empty()) typo_spans_ = std::move(sp);
     }
     live_from_ = pre_r;
     live_pre_ = pre_s;
@@ -2353,6 +2360,7 @@ void Composer::prime_keys(const u16& reading) {
 // (typo_alts.h の alt_readings)。キー配列は呼ぶ側 (layout_typo) が単位を返す。配列を使っていないとき (lt.qwerty・呼ぶ側なし) は、
 // 打ったキーの並び (raw_) を QWERTY のローマ字の単位にする (2026-11-15: 測ってローマ字の打ち直しより直る数が多く、誤爆が増えない)
 void Composer::prime_alts(const u16& reading) {
+    slip_alts_.clear();
     if (!conv_ || reading.empty()) return;
     LayoutTypo lt;
     bool use_keys = !layout_typo;
@@ -2376,6 +2384,131 @@ void Composer::prime_alts(const u16& reading) {
     std::vector<u16> out;
     if (!alt_readings(lt.orig, lt.alts, lt.letters, rom, all, n - reading.size(), out)) return;
     conv_->set_alt_readings(out, reading.size());
+    slip_alts_ = std::move(out);
+}
+
+// 読みの at 字目 (残った英字) を打ったキーを含む所が、英単語の表にある綴り (3 字から) か
+bool Composer::latin_word_at(const u16& reading, size_t at) const {
+    if (!english_ || !english_->ready() || !raw_valid_) return false;
+    u16 sim;
+    std::vector<int32_t> span;
+    simulate_raw(sim, span);
+    const size_t to = (frozen_reading() + kana_).size(), pos = to - reading.size() + at;   // 読みは全体の後ろの部分
+    if (to < reading.size() || pos >= span.size() || span[pos] < 1) return false;
+    size_t key = size_t(span[pos]) - 1;
+    const u16 keys = english::lower(raw_);
+    while (key > 0 && (key >= keys.size() || keys[key] != english::lower(reading[at]))) key--;   // 次のキーを打ってから英字に決まる
+    for (size_t s = key >= 15 ? key - 15 : 0; s <= key; s++)
+        for (size_t n = std::max<size_t>(3, key + 1 - s); n <= 16 && s + n <= keys.size(); n++)
+            if (english::is_word(keys.substr(s, n)) && english_->has(keys.substr(s, n))) return true;
+    return false;
+}
+
+std::vector<std::pair<int, int>> Composer::retry_slip(const u16& ctx, const u16& reading, Conversion& c, bool typing) {
+    const std::vector<std::pair<int, int>> none;
+    if (!conv_ || !conv_->typo() || slip_alts_.empty() || c.cands.empty()) return none;
+    const auto latin = [](char16_t ch) { return english::is_low(ch) || english::is_up(ch); };
+    // 変換した形に、英単語ではない英字が残っているか (GitHub・slack・PDF は残す)。いちばん長い英字の並びを見る
+    size_t longest = 0;
+    for (size_t i = 0; i < c.cands[0].size();) {
+        if (!latin(c.cands[0][i])) { i++; continue; }
+        size_t e = i;
+        while (e < c.cands[0].size() && latin(c.cands[0][e])) e++;
+        const u16 run = c.cands[0].substr(i, e - i), low = english::lower(run);
+        const bool word = std::any_of(run.begin(), run.end(), english::is_up) || !conv_->latin_word(low).empty() || (dict_ && !dict_->latin_find(low).empty());
+        if (!word) longest = std::max(longest, run.size());
+        i = e;
+    }
+    if (longest == 0) return none;
+    const size_t left = size_t(std::find_if(reading.begin(), reading.end(), latin) - reading.begin());
+    size_t right = left;
+    while (right < reading.size() && latin(reading[right])) right++;
+    if (right == left) return none;
+
+    if (latin_word_at(reading, left)) return none;
+
+    // 英字がなくなる打ち直しだけを試す
+    std::vector<u16> alts;
+    const bool known = typing && !slip_from_.empty() && reading.compare(0, slip_from_.size(), slip_from_) == 0;
+    if (known) {
+        const u16 again = slip_to_ + reading.substr(slip_from_.size());
+        if (contains(slip_alts_, again) && std::none_of(again.begin(), again.end(), latin)) alts.push_back(again);
+    }
+    const u16 head = reading.substr(0, right);
+    if (alts.empty()) {
+        if (typing) {   // 打っている途中: 続きを 2 字打った時と 5 字打った時だけ試す (打ちかけの英字は直さない・毎打は重い)
+            if (slip_tried_ != head) { slip_tried_ = head; slip_tries_ = 0; }
+            const size_t after = reading.size() - right;
+            if (after < 2 || slip_tries_ >= 2 || (slip_tries_ == 1 && after < 5)) return none;
+            slip_tries_ = after < 5 ? 1 : 2;
+        }
+        for (auto& a : slip_alts_) if (std::none_of(a.begin(), a.end(), latin)) alts.push_back(a);
+    }
+    if (alts.empty()) return none;
+    constexpr size_t MODEL = 6;   // 辞書だけで絞った後、モデルで比べる数
+    if (alts.size() > 1) {
+        std::vector<std::pair<double, size_t>> order;
+        for (size_t i = 0; i < alts.size(); i++) order.push_back({conv_->plain_cost(ctx, alts[i], false), i});
+        std::sort(order.begin(), order.end());
+        if (order.size() > MODEL) order.resize(MODEL);
+        for (auto& o : order) o.first = conv_->plain_cost(ctx, alts[o.second], true);
+        const auto best = std::min_element(order.begin(), order.end());
+        if (!std::isfinite(best->first)) return none;
+        alts = {u16(alts[best->second])};
+    }
+    const u16 fixed = alts[0];
+    Conversion f = conv_->convert_as_typed(ctx, fixed, kCandidates);
+    if (f.cands.empty() || f.words.empty() || std::any_of(f.cands[0].begin(), f.cands[0].end(), latin)) return none;
+
+    // 直した読みの語の区切りを、打ったとおりの読みに合わせる (変わった所にかかる語は 1 つにまとめる)
+    const size_t n = reading.size(), m = fixed.size();
+    size_t p = 0, q = 0;
+    while (p < n && p < m && reading[p] == fixed[p]) p++;
+    while (q < n - p && q < m - p && reading[n - 1 - q] == fixed[m - 1 - q]) q++;
+    std::vector<Word> words, mid;
+    size_t at = 0, from = 0, to = 0;
+    u16 joined;
+    for (const Word& w : f.words) {
+        const size_t s = at, e = at + w.reading.size();
+        at = e;
+        joined += w.surface;
+        if (e <= p) { words.push_back(w); from = e; continue; }
+        if (s >= m - q && !mid.empty()) { words.push_back(w); continue; }
+        if (mid.empty()) { from = s; words.push_back({}); }
+        mid.push_back(w);
+        to = e;
+    }
+    if (mid.empty() || at != m || joined != f.cands[0]) return none;
+    // 直した所に辞書に無い語 (budget → ブゲテャ) があるなら、日本語の打ち間違いではない
+    for (const Word& w : mid) if (!conv_->has_word(w.reading, w.surface)) return none;
+    const size_t end = n - (m - std::max(to, m - q));   // 打ったとおりの読みでの終わり
+    Word one;
+    one.reading = reading.substr(from, end - from);
+    for (const Word& w : mid) one.surface += w.surface;
+    one.lid = mid.front().lid;
+    one.rid = mid.back().rid;
+    for (Word& w : words) if (w.reading.empty() && w.surface.empty()) w = one;
+
+    if (typing) { slip_from_ = reading.substr(0, end); slip_to_ = fixed.substr(0, std::max(to, m - q)); }
+    // 3 字までの英字 (t シャツ・qr コード・kpi) は打ったとおりのことが多いので、1 位にはしない。打ったままより、はっきり良いときだけ 1 位に
+    // (1 字あたりのコストの差。打ち間違いの問題集では 450〜1040、英語まじりの文では多くが 400 より小さい)
+    constexpr double CLEAR = 400;
+    const bool top = longest > 3 && english_ && english_->ready() && (c.cost - f.cost) / double(m) >= CLEAR;
+    const u16 text = f.cands[0];
+    for (size_t i = 0; i < c.sugg.size();) {   // 語だけを直した案より、こちらを先に
+        if (i < c.sugg_kinds.size() && (c.sugg_kinds[i] == 1 || c.sugg_kinds[i] == 8)) { c.sugg.erase(c.sugg.begin() + long(i)); c.sugg_kinds.erase(c.sugg_kinds.begin() + long(i)); }
+        else i++;
+    }
+    c.sugg.insert(c.sugg.begin(), text);
+    c.sugg_kinds.insert(c.sugg_kinds.begin(), top ? 8 : 1);
+    if (!top) return none;
+    c.cands.erase(std::remove(c.cands.begin(), c.cands.end(), text), c.cands.end());
+    c.cands.insert(c.cands.begin(), text);
+    c.words = std::move(words);
+    c.paths.clear();
+    c.tree.clear();
+    c.cost = f.cost;
+    return {{int(from), int(end)}};
 }
 
 // 打ったキーを最後の 1 つ抜いて打ち直す (Backspace)。打ち直した読み (と打ちかけのローマ字) が今の形と合うとき (= キーがそのまま
@@ -2659,6 +2792,7 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
     std::vector<Seg> out;
     if (conv_) prime_keys(reading);
     Conversion c = conv_ ? conv_->convert(ctx, reading, kCandidates) : Conversion();
+    if (conv_) retry_slip(ctx, reading, c, false);
     last_tree_ = std::move(c.tree);
     fix_homophones(ctx, c);
     if (whole) {

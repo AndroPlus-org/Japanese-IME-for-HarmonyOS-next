@@ -133,6 +133,7 @@ struct ComposerOptions {
 
 class Composer {
 public:
+    static inline bool proof_ranuki = false;     // 校正で「ら抜き」も出す (フォークだけの設定。Core::apply が入れる)
     static inline bool doubtful_first = false;   // 空白で変換したら、自信の低い文節から直す (フォークだけの設定。Core::apply が入れる)
     static constexpr float DOUBT = 0.95f;       // 自信がこれより低い文節が無ければ、今までどおり先頭
     static inline int PAGE = 9;         // 候補の窓の 1 ページの数 (1〜9 で選ぶ。詳細設定で 5〜9)
@@ -350,6 +351,13 @@ private:
     u16 frozen_surface() const;
     u16 conv_ctx() const;
     void prime_keys(const u16& reading);
+    // 英字が残った変換を、1 打の打ち間違いとして文全体で変換し直す (さpのを → 散歩を)。typing = 打っている途中。直した所の読みの区間を返す
+    std::vector<std::pair<int, int>> retry_slip(const u16& ctx, const u16& reading, Conversion& c, bool typing);
+    bool latin_word_at(const u16& reading, size_t at) const;
+    std::vector<u16> slip_alts_;          // 今の読みの 1 打の打ち直し (prime_alts)
+    u16 slip_from_, slip_to_;             // 打っている途中に直した形: 読みの頭がこれなら → この読みに
+    u16 slip_tried_;                      // 直せなかった読みの頭 (打つたびに試さない)
+    int slip_tries_ = 0;
     void prime_alts(const u16& reading);   // キー配列の打ち間違いの直し (layout_typo) の読みの打ち直しを変換に渡す   // 打ったキーの並びを変換に渡す (読みが打ったキーから作れるときだけ)
     bool unfreeze_last();
     void calibrate();

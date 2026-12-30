@@ -749,6 +749,26 @@ void Converter::set_typo(bool on, float bias) {
     if (e_) kkc_set_typo(e_, on ? 1 : 0, bias);
 }
 
+Conversion Converter::convert_as_typed(const u16& ctx, const u16& kana, int max) {
+    if (e_) kkc_set_typo(e_, 0, typo_bias_);
+    Conversion c = convert(ctx, kana, max);
+    if (e_) kkc_set_typo(e_, typo_ ? 1 : 0, typo_bias_);
+    return c;
+}
+
+double Converter::plain_cost(const u16& ctx, const u16& reading, bool model) {
+    if (!e_ || reading.empty()) return INFINITY;
+    kkc_set_typo(e_, 0, typo_bias_);
+    static thread_local std::vector<uint16_t> buf(1 << 14);
+    const int n = kkc_convert(e_, p16(ctx), int(ctx.size()), p16(reading), int(reading.size()), 1, model ? 1 : 0, buf.data(), int(buf.size()));
+    double cost = INFINITY;
+    int32_t count = 0;
+    std::vector<int32_t> ends(reading.size() + 1), lens(reading.size() + 1);
+    if (n <= 0 || kkc_last_paths(e_, 1, &cost, &count, ends.data(), lens.data(), int(ends.size()), buf.data(), int(buf.size())) <= 0) cost = INFINITY;
+    kkc_set_typo(e_, typo_ ? 1 : 0, typo_bias_);
+    return cost;
+}
+
 void Converter::set_latin(bool on) {
     latin_ = on;
     if (e_) kkc_set_latin(e_, on ? 1 : 0);

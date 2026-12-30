@@ -199,6 +199,7 @@ void Core::apply(const Settings& s) {
     conv.set_latin(s.latin_auto);
     english.enabled = s.english_predict;
     Composer::doubtful_first = s.doubtful_first;
+    Composer::proof_ranuki = s.proof_ranuki;
     conv.set_typo(s.typo_fix, typo_bias_of(s.typo_level));
     // AI学習 (変わらなければ何もしない)。ストア形式のアプリの中では書かない
     conv.set_ai_learn(s.ai_learn && !in_package() ? user_dir() / L"ai_learn.bin" : std::filesystem::path());
