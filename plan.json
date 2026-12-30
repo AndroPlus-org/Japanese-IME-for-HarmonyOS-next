@@ -26,8 +26,24 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/03-mobile",
       "sha": "fe84a222e483d69733967961b03e21519136e48d"
+    },
+    {
+      "number": 123,
+      "title": "Windows: 角の丸みを大きくすると、あ/A の表示の四隅が黒くなるのを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/123",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/16-tip-corners",
+      "sha": "ccfb667b9cd29f56f8806f12529d88795ea68a7e"
+    },
+    {
+      "number": 124,
+      "title": "文節が語の途中で切れるのを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/124",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/04-segments",
+      "sha": "1231242184a5b6ae01ba4f3cca9698a7d4d32711"
     }
   ],
   "conflicts": [],
-  "content_key": "e20d20c0b69e100e3dab55280084957ed5e9d99954832b29b40094d238a6d73a"
+  "content_key": "4a92882ccd05f6f85eb00ef7270ce4006fc453b2ae6dc8c9d1a875d4cc5c3903"
 }
