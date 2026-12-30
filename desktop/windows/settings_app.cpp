@@ -2903,7 +2903,7 @@ void create_advanced_controls() {
     for (int i = 0; SYMS[i]; i++)
         make(L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP, 24 + (i % 8) * 54, y + 24 + (i / 8) * 28, 50, 25, ADV_SYM0 + i);
     y += 146;
-    group(T(50), y, 165);
+    group(T(50), y, 140);
     make(L"STATIC", T(51), 0, 24, y + 27, 120, 20, 0);
     combo(150, y + 23, 300, ADV_NUMPAD, {T(52), T(53), T(54), T(313)});
     // 候補の窓の数は「見た目を編集」へ移した (12/27 ユーザー)
@@ -3576,6 +3576,24 @@ void toggle_ai_learn() {
     save();   // ai_learn はチェックから読む
 }
 
+// このフォークの版だけの項目。into・section・toggle・button は、上流に出した「設定をカテゴリに分ける」の関数
+void build_fork_items() {
+    if (!g_page || GetDlgItem(g_page, ID_MEANING)) return;
+    HWND top = g_wnd;
+    g_wnd = g_page;   // make の親
+    into(PAGE_CONVERT);
+    section(T(9075));
+    toggle(T(9073), ID_DOUBT);
+    button(T(9023), ID_POLISH, PX, 170);   // AI 推敲 (Claude API)
+    page_y() += 34;
+    into(PAGE_CANDS);
+    section(T(9076));
+    toggle(T(9071), ID_MEANING);
+    toggle(T(9072), ID_ENGLISH);
+    toggle(T(9074), ID_RANUKI);
+    g_wnd = top;
+}
+
 // 選んだ期間の始まり (秒)。全期間なら 0。選べなければ -1
 long long span_since() {
     static const long long SPANS[] = {600, 3600, 6 * 3600, 24 * 3600, 7 * 24 * 3600, 30 * 24 * 3600};
@@ -3739,7 +3757,7 @@ void build() {
     combo(200, y + 52, 250, ID_DICT, {T(281), T(282)});   // 辞書 (2026-11-19。クリーン (PureXS2) のモデルはいつもクリーン辞書)
     y += 97;
 
-    group(T(50), y, 587);
+    group(T(50), y, 512);
     make(L"STATIC", T(104), 0, 24, y + 27, 170, 20, 0);
     combo(200, y + 23, 120, ID_PUNCT, {T(105), T(106), T(107), T(108)});
     make(L"STATIC", T(112), 0, 24, y + 56, 170, 20, 0);
@@ -3756,8 +3774,7 @@ void build() {
     make(L"BUTTON", T(194), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 304, 430, 22, ID_PUNCTCOMMIT);
     make(L"BUTTON", T(216), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 329, 280, 22, ID_CLIPHIST);
     make(L"BUTTON", T(373), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 327, 140, 25, ID_CLIPRULES);   // クリップボードの書き換え (12/26)
-    make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 280, 22, ID_REPHRASE);
-    make(L"BUTTON", T(9023), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 352, 140, 25, ID_POLISH);   // AI 推敲 (Claude API)
+    make(L"BUTTON", T(284), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 354, 430, 22, ID_REPHRASE);
     make(L"BUTTON", T(285), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 379, 430, 22, ID_PROOF);
     make(L"BUTTON", T(399), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 404, 200, 22, ID_VOICEON);   // 音声入力を使う (12/28)
     make(L"BUTTON", T(303), BS_AUTOCHECKBOX | WS_TABSTOP, 230, y + 404, 224, 22, ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
@@ -3766,11 +3783,7 @@ void build() {
     make(L"BUTTON", T(305), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 456, 280, 22, ID_VOICELEARN);   // 声の入力の学習 (β、12/09)
     make(L"BUTTON", T(306), BS_PUSHBUTTON | WS_TABSTOP, 310, y + 454, 140, 25, ID_VOICERESET);
     make(L"BUTTON", T(308), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 483, 430, 22, ID_MODETIP);   // かな・英数の切り替えの表示 (12/10)
-    make(L"BUTTON", T(9071), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 508, 430, 22, ID_MEANING);
-    make(L"BUTTON", T(9072), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 533, 430, 22, ID_ENGLISH);
-    make(L"BUTTON", T(9073), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 558, 430, 22, ID_DOUBT);
-    make(L"BUTTON", T(9074), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 583, 430, 22, ID_RANUKI);
-    y += 620;
+    y += 520;
 
     // ユーザー辞書は「辞書の管理」の窓にまとめた (登録・ファイルから登録・パック。2026-11-18 ユーザー)
     group(T(13), y, 60);
@@ -3811,6 +3824,7 @@ void build() {
 
 // g_s を画面のチェックと選択に出す
 void show_settings() {
+    build_fork_items();
     g_loading = true;
     select(ID_PUNCT, g_s.punct);
     {
@@ -3910,13 +3924,13 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 }
             }
             else if (id == ID_ADVANCED) open_advanced();
-            else if (id == ID_POLISH) open_polish();
-            else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_UPDATE) check_update(true);
             else if (id == ID_EXPORT) open_export();
             else if (id == ID_IMPORT) do_import();
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
             else if (id == ID_LOG_CUT) cut_recent_log();
+            else if (id == ID_POLISH) open_polish();
+            else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];
                 GetModuleFileNameW(nullptr, exe, MAX_PATH);
