@@ -73,10 +73,10 @@
       "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/129",
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/20-settings-pages",
-      "sha": "0b0e9eb09ed587de15feecae4844858e4ee4eecd"
+      "sha": "934d54f9ca788ccaac0eb98b0bc3d9f049499229"
     }
   ],
   "conflicts": [],
   "content_key": "4a92882ccd05f6f85eb00ef7270ce4006fc453b2ae6dc8c9d1a875d4cc5c3903",
-  "android_key": "73ac97976f0d315586b8d12f4b0f680ef6325246af9b2f290b2830541b687965"
+  "android_key": "b6ecb39ae821fd5869210f1bc8eebaa01a861bf8e2e99c9febf05df4c54a9388"
 }
