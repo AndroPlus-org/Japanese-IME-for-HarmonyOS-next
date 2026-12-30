@@ -123,7 +123,7 @@ dependencies {
 val forkBuild = 5   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
 android {
     defaultConfig {
-        applicationId = "com.androplus.japaneseime"
+        applicationId = "jp.androplus.japaneseime"
         versionCode = versionCode!! * 100 + forkBuild
         versionName = versionName + "." + forkBuild
     }

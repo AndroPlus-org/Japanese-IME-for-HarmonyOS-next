@@ -263,7 +263,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release-unsigned.apk "out/shunti-IME-android-$VERSION.apk"
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
           "$aapt2" dump badging "out/shunti-IME-android-$VERSION.apk" | head -1 | tee badging.txt
-          grep -q "name='com.androplus.japaneseime' .*versionName='$VERSION'" badging.txt
+          grep -q "name='jp.androplus.japaneseime' .*versionName='$VERSION'" badging.txt
           for f in kkc_lex.bin kkc_model.bin kkc_model_light.bin voice_e3.bin voice_xs3l0.bin voice_hear_ops.tsv voice_variants.tsv; do
             unzip -l "out/shunti-IME-android-$VERSION.apk" "assets/$f" > /dev/null || { echo "::error::$f が入っていない"; exit 1; }
           done
