@@ -1,8 +1,10 @@
-# 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版を作って Release に出す。
+# 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版と Android 版を作って、1 つの Release に出す。
 #
 # - 上流へは出さない、このリポジトリの版だけの機能は、既定のブランチに入れておくと取り込む (説明は .github/own-features.txt に 1 行足す)
-# - 6 時間ごとに見て、Windows 版の中身が前の Release と変わっていれば出す (Android・Linux・サイトだけの変更では出さない)
-# - Android 版の APK は、いちばん新しいものを前の Release から引き継いで、同じ Release に付ける (作るのは鍵のある PC)
+# - 6 時間ごとに見て、Windows 版か Android 版の中身が前の Release と変わっていれば出す (Linux・サイトだけの変更では出さない)
+# - 変わっていない側は作らずに、前の Release のファイルを引き継ぐ
+# - Android 版の署名の鍵は、環境 android-signing の秘密 (既定のブランチでだけ使える) に入れてある。ソースを動かすビルドには鍵を渡さず、
+#   署名だけの手順で使う。証明書の SHA-256 をリポジトリの変数 ANDROID_SIGNING_CERT に入れると、Android 版も作るようになる
 # - 下書きの PR は取り込まない
 # - コンフリクトがあれば Release は出さずに失敗で終わり、内容を windows-build-state ブランチの plan.json に書く。
 #   PR のブランチを直して push すれば、次の回で出る
@@ -20,10 +22,10 @@ on:
         default: false
   push:
     branches: [claude/harmonyos-japanese-ime-app-3OaxO]
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'entry/src/main/cpp/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'android/**', 'entry/src/main/cpp/**']
   # このリポジトリの PR では、その中身も取り込んでビルドと試験だけする (Release は出さない。zip は実行結果の Artifacts から取れる)
   pull_request:
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'entry/src/main/cpp/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'android/**', 'entry/src/main/cpp/**']
 
 permissions:
   contents: read
@@ -48,7 +50,12 @@ jobs:
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       changed: ${{ steps.prepare.outputs.changed }}
+      android_version: ${{ steps.prepare.outputs.android_version }}
+      android_changed: ${{ steps.prepare.outputs.android_changed }}
+      tag: ${{ steps.prepare.outputs.tag }}
       title: ${{ steps.prepare.outputs.title }}
+      zip_tag: ${{ steps.prepare.outputs.zip_tag }}
+      zip_name: ${{ steps.prepare.outputs.zip_name }}
       apk_tag: ${{ steps.prepare.outputs.apk_tag }}
       apk_name: ${{ steps.prepare.outputs.apk_name }}
     env:
@@ -107,11 +114,12 @@ jobs:
         id: prepare
         env:
           FORCE: ${{ (inputs.force || github.event_name == 'pull_request') && '--force' || '' }}
+          ANDROID: ${{ (vars.ANDROID_SIGNING_CERT != '' || github.event_name == 'pull_request') && '--android' || '' }}
         run: |
           python3 .github/scripts/prepare_release.py --work "$RUNNER_TEMP/src" --plan "$RUNNER_TEMP/plan.json" \
-            --releases "$RUNNER_TEMP/releases.json" --repo "$GITHUB_REPOSITORY" --notes "$RUNNER_TEMP/notes.md" $FORCE | tee -a "$GITHUB_OUTPUT"
+            --releases "$RUNNER_TEMP/releases.json" --repo "$GITHUB_REPOSITORY" --notes "$RUNNER_TEMP/notes.md" $FORCE $ANDROID | tee -a "$GITHUB_OUTPUT"
       - name: ソースをまとめる
-        if: steps.prepare.outputs.changed == 'true'
+        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.android_changed == 'true'
         run: |
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
           cd "$RUNNER_TEMP/src"
@@ -120,7 +128,7 @@ jobs:
           git commit -q -m 'Windows build'
           git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
-        if: steps.prepare.outputs.changed == 'true'
+        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.android_changed == 'true'
         with:
           name: source
           retention-days: 3
@@ -212,25 +220,124 @@ jobs:
           if-no-files-found: error
           path: desktop/build/shunti-IME-windows-*.zip
 
+  # Android 版を作って試験する。上流と PR のコードを動かすので、署名の鍵は渡さない
+  android:
+    needs: merge
+    if: needs.merge.outputs.android_changed == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.merge.outputs.android_version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: 辞書とモデルを取る
+        run: |
+          tar -xzf source.tar.gz
+          python3 tools/fetch_ai_assets.py
+      - name: Git に無い声の入力のデータを、上流の最新の Android 版から取る
+        run: |
+          tag=$(gh release list -R "$UPSTREAM" --limit 50 --exclude-drafts --json tagName --jq '[.[] | select(.tagName | startswith("android-v"))][0].tagName')
+          [ -n "$tag" ] || { echo '::error::上流の Android 版の Release が見つからない'; exit 1; }
+          gh release download "$tag" -R "$UPSTREAM" -p '*.apk' -D official
+          mkdir -p models
+          for f in voice_e3.bin voice_xs3l0.bin voice_hear_ops.tsv voice_variants.tsv; do
+            [ -f "models/$f" ] || { unzip -q -j official/*.apk "assets/$f" -d models; echo "$tag から: $f"; }
+          done
+      - name: NDK を入れる
+        run: |
+          v=$(sed -n 's/^val ndkVer = "\(.*\)"$/\1/p' android/app/build.gradle.kts)
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$v" > /dev/null || true
+          test -d "$ANDROID_HOME/ndk/$v"
+      - name: 試験とビルド
+        working-directory: android
+        run: sh ./gradlew --no-daemon --console=plain :app:testReleaseUnitTest :app:assembleRelease
+      - name: 名前と版を確かめる
+        run: |
+          mkdir out
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk "out/shunti-IME-android-$VERSION.apk"
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging "out/shunti-IME-android-$VERSION.apk" | head -1 | tee badging.txt
+          grep -q "name='com.androplus.japaneseime' .*versionName='$VERSION'" badging.txt
+          for f in kkc_lex.bin kkc_model.bin kkc_model_light.bin voice_e3.bin voice_xs3l0.bin voice_hear_ops.tsv voice_variants.tsv; do
+            unzip -l "out/shunti-IME-android-$VERSION.apk" "assets/$f" > /dev/null || { echo "::error::$f が入っていない"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-unsigned
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+          path: out/*.apk
+
+  # 署名だけをする。ここではソースも、取ってきたほかのコードも動かさない
+  sign:
+    needs: [merge, android]
+    if: github.event_name != 'pull_request' && needs.merge.outputs.android_changed == 'true'
+    runs-on: ubuntu-latest
+    environment: android-signing
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: 署名する
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERT: ${{ vars.ANDROID_SIGNING_CERT }}
+          APK: shunti-IME-android-${{ needs.merge.outputs.android_version }}.apk
+        run: |
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/release.p12"' EXIT
+          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.p12"
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          mkdir signed
+          "$apksigner" sign --ks "$RUNNER_TEMP/release.p12" --ks-pass env:KEYSTORE_PASSWORD --min-sdk-version 26 --out "signed/$APK" "unsigned/$APK"
+          "$apksigner" verify --min-sdk-version 26 --print-certs "signed/$APK" | tee certs.txt
+          # 違う鍵で署名した版を出すと、使っている人が更新できなくなる
+          grep -qi "certificate SHA-256 digest: $CERT" certs.txt || { echo '::error::ANDROID_SIGNING_CERT と違う鍵で署名した'; exit 1; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+          path: signed/*.apk
+
   release:
-    needs: [merge, test, build]
-    if: github.event_name != 'pull_request'
+    needs: [merge, test, build, android, sign]
+    # 変わっていない側の手順は飛ばされる。失敗した手順が 1 つでもあれば出さない
+    if: >-
+      !cancelled() && !failure() && github.event_name != 'pull_request' && needs.merge.result == 'success' &&
+      (needs.merge.outputs.changed == 'true' || needs.merge.outputs.android_changed == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      VERSION: ${{ needs.merge.outputs.version }}
       TITLE: ${{ needs.merge.outputs.title }}
+      TAG: ${{ needs.merge.outputs.tag }}
+      ZIP_TAG: ${{ needs.merge.outputs.zip_tag }}
+      ZIP_NAME: ${{ needs.merge.outputs.zip_name }}
       APK_TAG: ${{ needs.merge.outputs.apk_tag }}
       APK_NAME: ${{ needs.merge.outputs.apk_name }}
     steps:
       - uses: actions/download-artifact@v4
-      # Android 版は署名の鍵が要るのでここでは作らない。いちばん新しい APK を前の Release から取って、同じ Release に付ける
-      - name: Android 版の APK を取る
+      - name: 変わっていない側を前の Release から取る
         run: |
-          mkdir -p android
+          mkdir -p windows android
+          if [ -n "$ZIP_NAME" ]; then gh release download "$ZIP_TAG" -R "$GITHUB_REPOSITORY" -p "$ZIP_NAME" -D windows; fi
           if [ -n "$APK_NAME" ]; then gh release download "$APK_TAG" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -D android; fi
+          test -n "$(ls windows/*.zip)"
+          if ls android/*.apk; then sed -i "s/@@APK_SHA256@@/$(sha256sum android/*.apk | cut -d' ' -f1)/" source/notes.md; fi
+          if grep -q '@@' source/notes.md; then echo '::error::Android 版の APK が無い'; exit 1; fi
       - name: ソースを windows-build ブランチに入れる
         id: source
         run: |
@@ -244,11 +351,11 @@ jobs:
           tar -xzf ../source/source.tar.gz
           git add -A -f
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q --allow-empty -m "Windows $VERSION (上流の最新 + 提案中の PR)"
+            commit -q --allow-empty -m "$TITLE"
           git push -q "$url" HEAD:refs/heads/windows-build
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Release を出す
         run: |
           shopt -s nullglob
-          gh release create "windows-v$VERSION" windows/*.zip android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
+          gh release create "$TAG" windows/*.zip android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
             --title "$TITLE" --notes-file source/notes.md

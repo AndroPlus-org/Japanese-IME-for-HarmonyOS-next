@@ -7,7 +7,7 @@ prs.json は GitHub API の「PR の一覧」の形 (使うのは number・title
 結果は plan.json に書く。取り込めない PR があれば conflicts に入れ、終了コード 2 で終わる。
 --own は、上流へは出さず、このリポジトリの版にだけ入れる変更のあるコミット (既定のブランチ)。上流の PR の後に取り込む。
 --extra は、--own の代わりに最後に取り込むコミット (このリポジトリの PR を試すとき。PR をマージした後の既定のブランチ)。取り込めなければ止まる。
-どちらも、Windows 版の中身に関わらないファイル (README・サイトなど) が重なったら、上流の側を使う。
+どちらも、Windows 版と Android 版の中身に関わらないファイル (README・サイトなど) が重なったら、上流の側を使う。
 --rr-cache は git rerere の記録の置き場所。PR どうしのコンフリクトを一度直して記録しておくと、次から同じ直し方を使う。
 """
 import argparse
@@ -22,6 +22,10 @@ UPSTREAM = 'https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 # Windows 版の中身が変わったかどうかを見る場所 (ここが前と同じなら出し直さない)
 PATHS = ['desktop', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'tools/ai_assets.json', 'tools/fetch_ai_assets.py']
 IGNORE = ('desktop/linux/', 'desktop/tests/', 'desktop/tools/')
+# Android 版の中身が変わったかどうかを見る場所
+ANDROID_PATHS = ['android', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'desktop/core', 'desktop/windows/voice_heard_core.h',
+                 'desktop/windows/voice_core.h', 'desktop/windows/voice_e1.h', 'tools/ai_assets.json', 'tools/fetch_ai_assets.py']
+ANDROID_IGNORE = ('android/app/src/test/',)
 
 
 def main():
@@ -57,7 +61,7 @@ def main():
         if not merging():
             sys.exit(f'{sha} の取り込みに失敗\n{r.stdout}')
         for f in conflicted():
-            if not any(f == p or f.startswith(p + '/') for p in PATHS):
+            if not any(f == p or f.startswith(p + '/') for p in PATHS + ANDROID_PATHS):
                 if git('cat-file', '-e', f'HEAD:{f}', check=False).returncode == 0:
                     git('checkout', 'HEAD', '--', f)
                 else:
@@ -122,9 +126,12 @@ def main():
         if left:
             sys.exit(f'試す PR を取り込めない: {left}')
 
-    listing = [l for l in git('ls-tree', '-r', 'HEAD', '--', *PATHS).stdout.splitlines() if not l.split('\t', 1)[1].startswith(IGNORE)]
+    def content_key(paths, ignore):
+        listing = [l for l in git('ls-tree', '-r', 'HEAD', '--', *paths).stdout.splitlines() if not l.split('\t', 1)[1].startswith(ignore)]
+        return hashlib.sha256('\n'.join(listing).encode()).hexdigest()
+
     plan = {'upstream_branch': default, 'upstream_sha': upstream_sha, 'base_sha': base_sha, 'included': included, 'conflicts': conflicts,
-            'content_key': hashlib.sha256('\n'.join(listing).encode()).hexdigest()}
+            'content_key': content_key(PATHS, IGNORE), 'android_key': content_key(ANDROID_PATHS, ANDROID_IGNORE)}
     with open(a.out, 'w', encoding='utf-8') as f:
         json.dump(plan, f, ensure_ascii=False, indent=2)
         f.write('\n')
