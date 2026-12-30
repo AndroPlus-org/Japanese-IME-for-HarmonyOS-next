@@ -787,6 +787,8 @@ bool Composer::press_input(const KeyEvent& ev) {
                 return true;
             }
             convert_all();
+            focus_ = doubtful_seg();
+            focus_auto_ = focus_ != 0;
             return true;
         case Key::Down:
         case Key::Tab:   // 打っている間の候補を選び始める。予測 (読みの続く語) があればそこから (MS-IME と同じ)
@@ -1038,6 +1040,9 @@ void Composer::drop_cand(Seg& s, size_t at) {
 }
 
 bool Composer::press_convert(const KeyEvent& ev) {
+    // 変換した直後の部分確定 (Ctrl+↓) は、自動で疑わしい文節を選んでいても、今までどおり先頭の文節だけ
+    if (focus_auto_ && ev.key == Key::CommitSeg) focus_ = 0;
+    focus_auto_ = false;
     Seg& s = segs_[focus_];
     auto set_sel = [&](int i) {
         Seg& s = segs_[focus_];   // まとめた文節を戻すと segs_ の場所が移るので、そのつど取り直す
@@ -2797,6 +2802,29 @@ void Composer::convert_all() {
     focus_ = 0;
     cand_open_ = false;
     state_ = State::Convert;
+}
+
+// 変換した直後に選んでおく文節: 自信がいちばん低い所 (フォークだけの機能)。次の空白で、合っている先頭ではなく疑わしい所から変わる。
+// 自信 = その文節を通る候補の文の割合 (候補の木)。書き方だけの違い (ください / 下さい) は迷いに数えない。どこにも迷いが無ければ先頭
+size_t Composer::doubtful_seg() const {
+    if (!doubtful_first || tree_.empty() || segs_.size() < 2) return 0;
+    size_t at = 0;
+    float low = DOUBT;
+    int r = -tree_off_;
+    for (size_t i = 0; i < segs_.size(); i++) {
+        const int rs = r;
+        r += int(segs_[i].reading.size());
+        if (rs < 0) continue;   // 打っている間に固定した前の方には、木が無い
+        for (auto& n : tree_) {
+            for (auto& w : n.main) {
+                if (w.rs < rs || w.re > r) continue;
+                float s = w.s;
+                for (auto& a : w.alts) if (conv_ && conv_->same_variant_group(w.surface, a.first)) s += a.second;
+                if (s < low) { low = s; at = i; }
+            }
+        }
+    }
+    return at;
 }
 
 // 文節 from から後ろで、1 位が消した候補になっている文節を、次の候補に替える

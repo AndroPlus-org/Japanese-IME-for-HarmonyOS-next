@@ -167,14 +167,24 @@ class MainActivity : Activity() {
             settings.liveDisplay = it > 0
             settings.liveWait = it == 1
         })
-        col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
         into(Part.CANDS)   // ここから into(Part.COMPOSE) まで、フォークだけの設定 (into は上流に出した「設定をカテゴリに分ける」の関数)
         val smsStatus = text("", 12f, secondary = true)
         col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; settings.showSmsStatus(smsStatus) }, lp(top = 8))
         col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
         col.addView(smsStatus)
         settings.keepSmsStatus(smsStatus)
+        contactSwitch = switch("連絡先の名前とメールアドレスを出す", settings.contacts) { on ->
+            settings.contacts = on
+            if (on && !ContactBook.allowed(this)) requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+        }
+        col.addView(contactSwitch, lp(top = 8))
+        col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
         into(Part.COMPOSE)
+        col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
+            col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
+        }
         col.addView(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
         col.addView(text("オンにすると、何も打っていない時の句読点 (、。！？…) もすぐには確定せず、続けて打った字と一緒に確定します。", 12f, secondary = true))
         into(Part.GLIDE)
@@ -200,10 +210,6 @@ class MainActivity : Activity() {
         into(Part.GLIDE)
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
-            col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
-        }
 
 
         into(Part.MODEL)
@@ -698,6 +704,16 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- 部品
+    private var contactSwitch: android.widget.CompoundButton? = null
+
+    /** 連絡先を読む許可をもらえなかったら、設定もオフに戻す */
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != REQ_CONTACTS || ContactBook.allowed(this)) return
+        contactSwitch?.isChecked = false
+        android.widget.Toast.makeText(this, "連絡先を読む許可がないため、オフにしました。端末の設定の「アプリ」から許可できます", android.widget.Toast.LENGTH_LONG).show()
+    }
+
     /** 「テーマ」の選択肢 */
     private fun themeRadios(): RadioGroup {
         val b = pages.box(Part.THEME)
@@ -890,6 +906,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 41
+        private const val REQ_CONTACTS = 47   // フォークだけの機能 (ContactBook)
         private const val REQ_DICT_IMPORT = 42
         private const val REQ_DICT_EXPORT = 43
     }

@@ -133,6 +133,8 @@ struct ComposerOptions {
 
 class Composer {
 public:
+    static inline bool doubtful_first = false;   // 空白で変換したら、自信の低い文節から直す (フォークだけの設定。Core::apply が入れる)
+    static constexpr float DOUBT = 0.95f;       // 自信がこれより低い文節が無ければ、今までどおり先頭
     static inline int PAGE = 9;         // 候補の窓の 1 ページの数 (1〜9 で選ぶ。詳細設定で 5〜9)
     static constexpr size_t KEEP = 8;        // 前の方を固定するとき、固定せずに残す末尾の字数の最小 (スマホ版と同じ)
     static constexpr size_t KEEP_MAX = 32;   // 速い PC で残す字数の上限 (モデルが学んだ読みの長さ)
@@ -286,6 +288,8 @@ private:
     void load_cands(size_t i);
     void load_more(size_t i);   // 最後のページに来た: 候補の続き (変換の上位をもっと + その読みの辞書の語を全部) を足す
     void resize_focus(int delta);
+    bool focus_auto_ = false;      // 選んでいる文節は、変換した直後に doubtful_seg が選んだままか
+    size_t doubtful_seg() const;   // 変換した直後に選んでおく、自信がいちばん低い文節
     bool fork_merge(size_t i);     // 候補の木の二股: 文節 i から区間の終わりまでを 1 つにまとめる
     void fork_unmerge(size_t i);   // まとめたのを元の文節に戻す
     static void drop_cand(Seg& s, size_t at);   // 候補を 1 つ外す (候補の木の数・強さ・二股の位置も合わせる)
