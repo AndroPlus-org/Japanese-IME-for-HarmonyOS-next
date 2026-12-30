@@ -82,9 +82,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/21-key-text",
       "sha": "3d57bc688c40119146a2fd24d23aaee3962b7658"
+    },
+    {
+      "number": 131,
+      "title": "Android: ⌫ を押し続けたとき、早く動き始めて段階的に速く消す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/131",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/23-key-repeat",
+      "sha": "65bb038cf9fe4c8bafb0aec824a60693f43e0bf6"
     }
   ],
   "conflicts": [],
   "content_key": "3fc969011b6b9dcabeb7b8e59ec3a1e0048a418db49b238fadf4f5f96282f9a7",
-  "android_key": "fe1ce8ff4302c3fd1d9c8207a22f9e8aee9dbf989a8b46d08d916f3e1712efa1"
+  "android_key": "21b3721f46dee7421da242ec5f306a1adc7e48b45045195ac584534ef2f1407d"
 }
