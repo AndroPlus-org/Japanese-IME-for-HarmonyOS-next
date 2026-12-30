@@ -197,6 +197,8 @@ class MainActivity : Activity() {
             col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
             col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
         }
+        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it }, lp(top = 8))
+        col.addView(text("数字や電話番号の欄を押してから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
         into(Part.GLIDE)
         with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
         col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))

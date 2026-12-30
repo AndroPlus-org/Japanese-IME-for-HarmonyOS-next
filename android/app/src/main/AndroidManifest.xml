@@ -21,6 +21,13 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- SMS の認証コード: Google の確認の画面を開いて結果を受け取る、透明な画面 (外からは開けない) -->
+        <activity
+            android:name=".SmsConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service
             android:name=".KkcIme"
             android:exported="true"

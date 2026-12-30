@@ -59,6 +59,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var bar: LinearLayout? = null
     private val fill by lazy { if (android.os.Build.VERSION.SDK_INT >= 30) InlineFill(this) { render() } else null }
     private var fillStrip: View? = null
+    private val sms by lazy { SmsCode(this) { render() } }
+    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var micSlot: TextView? = null   // 右端のマイク (設定「マイクを候補バーの右端に置く」。⚙ の左に固定。issue #93)
     // 提案の行 (候補の帯の上。提案があるときだけ出す)
     private var suggBox: FrameLayout? = null
@@ -160,6 +162,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun onDestroy() {
+        sms.stop()
         clipboard?.removePrimaryClipChangedListener(clipListener)
         UnknownWordsStore.get(this).saveNow()
         learning.save()
@@ -507,6 +510,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
         DictSync.auto(this)
+        sms.onField(info, settings.smsCode, ::insertCode)
+        if (sms.label != null) render()
     }
 
     /** AI学習の保存先 (オフなら null) */
@@ -1041,7 +1046,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         }
 
         // 自動入力の候補は、何も打っていないときだけ出す (打ち始めたら変換の候補)
-        val filling = fill?.any == true && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
+        val filling = fill?.any == true && sms.label == null && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
         fillStrip?.visibility = if (filling) View.VISIBLE else View.GONE
         scroll?.visibility = if (filling) View.GONE else View.VISIBLE
 
@@ -1115,6 +1120,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 }
                 chips.add(label to { onMic() })
                 micAt = chips.size - 1
+            }
+            sms.label?.let {   // 届いた SMS の認証コード (目立つように、提案と同じ青枠)
+                suggAt.add(chips.size)
+                chips.add(it to { sms.onTap(currentInputEditorInfo?.packageName, ::insertCode) })
             }
             freshClip?.let { c ->
                 val preview = when (c.kind) {
