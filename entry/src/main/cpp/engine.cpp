@@ -2816,7 +2816,9 @@ struct kkc_engine {
     float typo_bias = 0;
     // 直しを候補の 1 位にする差 (1 字あたりのコスト)。kkc_set_typo_promote。200 で web の文 400 のうち 1 位を替えたのは 0、
     // キーの打ち間違いの 53%・フリックの隣の 43% を 1 位で直す (0 なら 62%・54% だが web で 9 文を替えた。2026-10-14 測定)
-    double typo_promote = 200;
+    // 今は 100: 打ち間違いを 1 か所入れた文で、1 位が正しい数は ローマ字 503 文で 295 → 319・フリック 700 文で 247 → 285。正しく打った 1395 文は、
+    // どちらも悪くならなかった。直す所が読みの終わりにかかるとき (まだ打っている途中) は 2 倍を求める (このふくはわ → この福沢)
+    double typo_promote = 100;
     // 英字のエッジ (K_LATIN) を 1 位にするのに要る差 (1 字あたり、12 字まで)。英字のエッジのスコアから引いておくので、際どいときは日本語が 1 位、
     // 英字は 2 位以下 (候補の木の別の表記・別の区切り) に出る (ユーザー 2026-10-23「誤爆不安」「2 番目に文節分けを変えてでも英語」)。
     // KKC_LATIN_PROMOTE で調整 (測定用)
@@ -4759,8 +4761,10 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                         counted = counted || !counter_reading(r, s, t, v).empty() ||
                                   (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
                     }
-                    if (!counted && e->typo_margin >= e->typo_promote &&
-                        e->typo_margin >= e->typo_promote * typo_need(e->lex, E, r, spans, span_surfs)) {
+                    const bool at_end = std::any_of(spans.begin(), spans.end(), [&](const std::pair<int, int>& sp) { return sp.second >= n; });
+                    const double need = e->typo_promote * (at_end ? 2 : 1);
+                    if (!counted && e->typo_margin >= need &&
+                        e->typo_margin >= need * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
                         e->last_segs = tsegs;   // 語の区切りも直した道のもの (打ったままの道の区切りで表記を切ると、読みと表記がずれる)
