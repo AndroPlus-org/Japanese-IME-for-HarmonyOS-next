@@ -2,6 +2,7 @@
 //   core_test.exe <kkc_lex.bin> <kkc_model.bin> [作業用のフォルダ]
 // 期待と違えば FAIL を出し、終了コードを 1 にする。変換の時間も出す。
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -24,12 +25,20 @@
 #include "../core/settings.h"
 #include "../core/shortcut.h"
 #include "../core/text.h"
+#include "../core/typo_alts.h"
 #include "../core/unknown_words.h"
 #include "../windows/voice_inline.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include "../windows/host_proto.h"
+#endif
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#if __GLIBC_PREREQ(2, 33)
+#define HEAP_USED() ([] { const auto m = mallinfo2(); return double(m.uordblks + m.hblkhd) / 1048576; }())   // 使っているヒープ (MB)
+#endif
 #endif
 
 using namespace shunti;
@@ -603,6 +612,8 @@ int main(int argc, char** argv) {
         expect("romaji z/", run("z/"), u"・");
         expect("romaji ca", run("cocoa"), u"ここあ");
         expect("romaji end n", run("hon"), u"ほん");
+        expect("romaji xn", run("kaxnji"), u"かんじ");
+        expect("romaji kwo", run("kwo-tagwe"), u"くぉーたぐぇ");
         expect("to_romaji", r.to_romaji(u"とうきょうでしゅっぱつ"), u"toukyoudeshuppatsu");
         expect("to_romaji n", r.to_romaji(u"かんい"), u"kanni");
     }
@@ -1127,9 +1138,75 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < big.size() && i < 3; i++) has_big = has_big || big[i] == u"2000円" || big[i] == u"2,000円";
         if (has_big) printf("ok   number にせんえん top 3\n");
         else { printf("FAIL number にせんえん top 3\n"); failures++; }
+        // 促音で読む小数 (いってんご・じゅってんご)。発展後・言ってんの は小数にしない
+        struct { const char16_t *r, *want; } dec[] = {
+            {u"いってんごばい", u"1.5倍"}, {u"じゅってんごぱーせんと", u"10.5パーセント"}, {u"にじゅってんさん", u"20.3"},
+            {u"さんてんいちよん", u"3.14"}, {u"けいざいのはってんご", u"経済の発展後"}, {u"なにいってんの", u"なに言ってんの"}};
+        for (auto& x : dec) expect("decimal", top(x.r), x.want);
+        // 電話・郵便番号・年月日・時刻は、桁区切りや漢数字にしない。範囲と式の数はする
+        for (const char16_t* r : {u"090-1234-5678", u"0120", u"123-4567", u"2027/1/7", u"12:30"}) {
+            u16 bad;
+            for (auto& x : cands(r)) if (x.find(u',') != u16::npos || x.find_first_of(u"一二三四五六七八九十百千") != u16::npos) bad = x;
+            expect("code number", bad, u"");
+        }
+        auto range = cands(u"2000-3000えん");
+        if (std::find(range.begin(), range.end(), u16(u"2,000-3,000円")) != range.end()) printf("ok   number range\n");
+        else { printf("FAIL number range\n"); failures++; }
+        // 数 + 助数詞は、打ち間違いとして別の語 (日本・5時・発揮) を 1 位にしない
+        {
+            Converter tc;
+            tc.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+            tc.set_suggest(true);
+            for (auto& x : {std::pair<const char16_t*, const char16_t*>{u"じゅっこ", u"10個"}, {u"ろっぴき", u"6匹"}, {u"はっぴき", u"8匹"}, {u"はっぽん", u"8本"}, {u"くじ", u"くじ"}})
+                expect("counter over kana", tc.convert(u"", x.first, 10).cands[0], x.second);
+            for (auto& x : {std::array<const char16_t*, 3>{u"公園で犬を", u"はっぴき", u"8匹"}, {u"昨日は", u"はっぴき", u"8匹"}, {u"四時10個", u"ろっぴき", u"6匹"}, {u"映画を", u"ろっぽん", u"6本"},
+                            {u"きれいな", u"はっぴ", u"法被"}, {u"今日は", u"ろっこつ", u"肋骨"}})   // 前に文があっても同じ
+                expect("counter over kana: after text", tc.convert(x[0], x[1], 10).cands[0], x[2]);
+            struct { const char16_t *r, *bad; } cs[] = {{u"いっぽん", u"日本"}, {u"よじ", u"5時"}, {u"はっさつ", u"必殺"}, {u"くにん", u"公認"}, {u"はっぴき", u"発揮"}, {u"よじに", u"容易に"}};
+            for (auto& x : cs) {
+                const Conversion cv = tc.convert(u"", x.r, 10);
+                const bool top8 = std::find(cv.sugg_kinds.begin(), cv.sugg_kinds.end(), 8) != cv.sugg_kinds.end();
+                if (!cv.cands.empty() && cv.cands[0] != x.bad && !top8) printf("ok   counter not typo %s: %s\n", u8(u16(x.r)).c_str(), u8(cv.cands[0]).c_str());
+                else { printf("FAIL counter not typo %s\n", u8(u16(x.r)).c_str()); failures++; }
+            }
+            expect("typo still fixed", tc.convert(u"", u"よろしくおねぎあします", 10).cands[0], u"よろしくお願いします");
+        }
         auto typed = cands(u"2000");
         if (!typed.empty() && typed[0] == u"2000") printf("ok   digits typed stay: %s\n", u8(typed[0]).c_str());
         else { printf("FAIL digits typed stay\n"); failures++; }
+    }
+    {   // N か月後・N 年後の日がその月に無いときは月末 (5/31 の 1 か月前は 4/30 で、5/1 ではない)
+        auto set_now = [](const std::string& v) {
+#ifdef _WIN32
+            _putenv_s("KKC_NOW", v.c_str());
+#else
+            if (v.empty()) unsetenv("KKC_NOW"); else setenv("KKC_NOW", v.c_str(), 1);
+#endif
+        };
+        auto dates = [&](int y, int m, int d, const char16_t* r) {
+            std::tm t{};
+            t.tm_year = y - 1900; t.tm_mon = m - 1; t.tm_mday = d; t.tm_hour = 10; t.tm_isdst = -1;
+            set_now(std::to_string((long long)std::mktime(&t)));
+            Conversion cv = conv.convert(u"", r, 30);
+            set_now("");
+            cv.cands.insert(cv.cands.end(), cv.sugg.begin(), cv.sugg.end());
+            return cv.cands;
+        };
+        struct { int y, m, d; const char16_t *r, *want, *bad; } cases[] = {
+            {2026, 5, 31, u"いっかげつまえ", u"2026年4月30日", u"2026年5月1日"},
+            {2026, 1, 31, u"いっかげつご", u"2026年2月28日", u"2026年3月3日"},
+            {2026, 12, 29, u"にかげつご", u"2027年2月28日", u"2027年3月1日"},
+            {2028, 2, 29, u"いちねんご", u"2029年2月28日", u"2029年3月1日"},
+            {2026, 5, 15, u"いっかげつまえ", u"2026年4月15日", u"2026年5月15日"},
+            {2026, 1, 10, u"らいげつにじゅうはちにち", u"2026年2月28日", u"2026年3月28日"},
+            {2026, 1, 10, u"らいげつさんじゅうにち", u"", u"2026年3月2日"},
+        };
+        for (auto& x : cases) {
+            const auto v = dates(x.y, x.m, x.d, x.r);
+            auto has = [&](const char16_t* s) { return std::find(v.begin(), v.end(), u16(s)) != v.end(); };
+            if ((!*x.want || has(x.want)) && !has(x.bad)) printf("ok   month end %d/%d %s\n", x.m, x.d, u8(u16(x.r)).c_str());
+            else { printf("FAIL month end %d/%d %s\n", x.m, x.d, u8(u16(x.r)).c_str()); failures++; }
+        }
     }
     {   // 時間を指定して学習を戻す: 控えの時刻より新しい分だけ、元の値へ (2026-10-30)
         const std::filesystem::path d = work / "forget";
@@ -1281,6 +1358,14 @@ int main(int argc, char** argv) {
             {"genkouwoizisuru", u"現行を維持する"},
             {"genkounomamakeisaisuru", u"原稿のまま掲載する"},
             {"genkounosisutemunokouseiwokangaeru", u"現行のシステムの構成を考える"},
+            {"onnsyawosibousitariyuu", u"御社を志望した理由"},
+            {"karehaonnsyawouketa", u"彼は恩赦を受けた"},
+            {"byouninnwokaihousuru", u"病人を介抱する"},
+            {"hitojitiwokaihousuru", u"人質を解放する"},
+            {"kikaiwotomeru", u"機械を止める"},
+            {"konokikaiwotyokusetuikasu", u"この機会を直接生かす"},
+            {"koutuuhiwoseisannsuru", u"交通費を精算する"},
+            {"syakkinnwoseisannsuru", u"借金を清算する"},
         };
         int bad = 0;
         for (auto& x : t) {
@@ -1312,6 +1397,42 @@ int main(int argc, char** argv) {
         auto d = first_two("iti{sp}", u"①");
         if (b.first <= 0 || d.first == 0) { printf("FAIL circled not top\n"); failures++; } else printf("ok   circled not top\n");
     }
+    // ---- 数字の後の 度 は ℃ も候補に。3度目 は回数なので出さない・前に 温度 や 今度 があっても出す
+    {
+        struct { const char* k; const char16_t* cand; bool want; } t[] = {
+            {"sanndomenotyousenn", u"3℃目の挑戦", false}, {"sanndomenosyoujiki", u"3℃目の正直", false},
+            {"nanazyuudode", u"70℃で", true}, {"onndohanizyuudo", u"温度は20℃", true}, {"konndohanizyuudo", u"今度は20℃", true},
+        };
+        int bad = 0;
+        for (auto& x : t) {
+            keys(c, x.k);
+            bool has = false;
+            for (auto& s : c.view().cands) has = has || s == x.cand;
+            if (has != x.want) { printf("     celsius %s: %s %s\n", x.k, u8(x.cand).c_str(), has ? "shown" : "missing"); bad++; }
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+        }
+        if (bad) { printf("FAIL celsius %d\n", bad); failures++; } else printf("ok   celsius\n");
+    }
+    // ---- 漢数字の入った 1 語 (六本木・三回忌・二人三脚) は算用数字にしない。算用数字の形は、人名・地名のほかは 2 位に
+    {
+        struct { const char* k; const char16_t* top; const char16_t* second; } t[] = {
+            {"ropponngi", u"六本木", nullptr}, {"nihonnmatusi", u"二本松市", nullptr}, {"sannkaiki", u"三回忌", u"3回忌"},
+            {"nininnsannkyaku", u"二人三脚", u"2人三脚"}, {"zyuuninntoiro", u"十人十色", u"10人十色"}, {"sannninnsyou", u"三人称", nullptr},
+            {"sannnennsei", u"3年生", nullptr}, {"nikaisenn", u"2回戦", nullptr}, {"sannninndeiku", u"3人で行く", nullptr},
+            {"hyakuennsyoppu", u"100円ショップ", nullptr}, {"rokugatuhatuka", u"6月20日", nullptr},
+        };
+        int bad = 0;
+        for (auto& x : t) {
+            keys(c, x.k);
+            const std::vector<u16> v = c.view().cands;
+            const u16 a = v.empty() ? u16() : v[0], b = v.size() > 1 ? v[1] : u16();
+            if (a != x.top || (x.second && b != x.second)) { printf("     number word %s: %s / %s\n", x.k, u8(a).c_str(), u8(b).c_str()); bad++; }
+            keys(c, "{esc}{esc}{esc}");
+            c.take_commit();
+        }
+        if (bad) { printf("FAIL number words %d\n", bad); failures++; } else printf("ok   number words\n");
+    }
     // ---- 隠した語: 文の途中・文節の候補にも出さない (12/27 ブログの報告「愛はあるじゃないか」)
     {
         learning.hide_manual(u"あい", u"愛");
@@ -1333,6 +1454,23 @@ int main(int argc, char** argv) {
         keys(c, "{esc}{esc}{esc}");
         c.take_commit();
         learning.unhide(u"あい", u"愛");
+        // 1 字の語を隠しても、その字を含む別の語の文は残す (気 を隠して 天気 まで消えていた)
+        learning.hide_manual(u"き", u"気");
+        learning.hide_manual(u"か", u"化");
+        keys(c, "tennkigaii");
+        expect("hidden: other word kept in live", c.view().cands.empty() ? u16() : c.view().cands[0], u"天気がいい");
+        keys(c, "{esc}{esc}{esc}");
+        keys(c, "bunnkatokagaku");
+        if (std::find(c.view().cands.begin(), c.view().cands.end(), u"文化と化学") != c.view().cands.end()) printf("ok   hidden: other word kept in list\n");
+        else { printf("FAIL hidden: other word kept in list\n"); failures++; }
+        keys(c, "{esc}{esc}{esc}");
+        keys(c, "kigasuru");
+        if (std::none_of(c.view().cands.begin(), c.view().cands.end(), [](const u16& x) { return x.find(u"気が") != u16::npos; })) printf("ok   hidden: the word itself stays hidden\n");
+        else { printf("FAIL hidden: the word itself is back\n"); failures++; }
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+        learning.unhide(u"き", u"気");
+        learning.unhide(u"か", u"化");
     }
     // ---- 校正: 打っている間の候補に直した文と理由 (1 位は変えない) 2026-11-28
     {
@@ -1344,6 +1482,19 @@ int main(int argc, char** argv) {
         if (at <= 0 || size_t(at) >= v.cand_notes.size() || v.cand_notes[size_t(at)] != u"二重敬語") { printf("FAIL proof live\n"); failures++; }
         else printf("ok   proof live\n");
         keys(c, "{esc}{esc}");
+        c.take_commit();
+    }
+    // ---- 付属語の付いた文節 (目|を) の候補に、濁点を足したかなの記号 (め゙を) を出さない
+    {
+        keys(c, "mewotojiru{sp}{sp}");
+        bool mark = false, seen = false;
+        for (auto& x : c.view().cands) {
+            mark = mark || x.find(u'\u3099') != u16::npos;
+            seen = seen || x == u"目を";
+        }
+        printf("     mark kana: %s\n", u8(c.view().text).c_str());
+        if (mark || !seen) { printf("FAIL mark kana in phrase\n"); failures++; } else printf("ok   mark kana in phrase\n");
+        keys(c, "{esc}{esc}{esc}");
         c.take_commit();
     }
     // ---- 言い換え: 文節の候補の最後に、付属語を残して (宛先に → 送り先に)。選んでも学習しない
@@ -1365,6 +1516,18 @@ int main(int argc, char** argv) {
         c.take_commit();
     }
 
+    {
+        keys(c, "ohayougozaimasu{sp}{sp}");
+        bool twice = false, other = false;
+        for (auto& x : c.view().cands) {
+            twice = twice || x == u"おはようございますございます";
+            other = other || x == u"お早うございます";
+        }
+        if (twice || !other) { printf("FAIL rephrase tail twice\n"); failures++; } else printf("ok   rephrase tail twice\n");
+        keys(c, "{esc}{esc}{esc}");
+        c.take_commit();
+    }
+
     // ---- 語の区切りと品詞 (文節の分け方を見る)
     for (const char16_t* r : {u"きょうはいいてんきですね", u"わたしはがくせいです", u"たべさせられなかった"}) {
         Conversion cv = conv.convert(u"", r, 3);
@@ -1372,6 +1535,15 @@ int main(int argc, char** argv) {
         for (auto& w : cv.words) printf(" %s/%s(%d:%c,%d:%c)", u8(w.reading).c_str(), u8(w.surface).c_str(), w.lid,
                                         POS_CLASSES[w.lid], w.rid, POS_CLASSES[w.rid]);
         printf("\n");
+    }
+
+    {   // 1 位の区切りは辞書の語で: 同じ文になる経路のうち、1 字のかなに切れたもの (立て|る・こ|れ) を選ばない
+        for (const auto& t : {std::pair<const char16_t*, const char16_t*>{u"りょこうのけいかくをたてる", u"旅行の|計画を|立てる|"}, {u"えぐいうまいこれ", u"えぐい|うまい|これ|"},
+                              {u"たいちょうがわるいのでやすむ", u"体調が|悪いので|休む|"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", t.first, 3).words)) got += p.surface + u"|";
+            expect("phrases end at whole words", got, t.second);
+        }
     }
 
     // ---- 予測: 言い切れる語 (サ変接続などの名詞・接尾で終わる語・連体詞) は出す。言いかけの形 (よろしけれ) と地名は出さないまま
@@ -1399,6 +1571,25 @@ int main(int argc, char** argv) {
         expect("complete いんたー: top", inter.empty() ? u"" : inter[0], u"インターネット");
         const auto fork = conv.complete(u"ふぉーく", 1);
         expect("complete ふぉーく: top", fork.empty() ? u"" : fork[0], u"フォークリフト");
+        // めったに使わない活用形が、よく使う語より上に来ない
+        auto top4 = [&](const u16& prefix, const u16& word, bool want) {
+            const auto r = conv.complete(prefix, 4);
+            const bool ok = (std::find(r.begin(), r.end(), word) != r.end()) == want;
+            printf("%s complete top 4 %s: %s %s\n", ok ? "ok  " : "FAIL", u8(prefix).c_str(), u8(word).c_str(), want ? "in" : "not in");
+            if (!ok) failures++;
+        };
+        top4(u"しん", u"信ぜよ", false);
+        top4(u"しん", u"信頼", true);
+        top4(u"かいし", u"解しろ", false);
+        top4(u"かいし", u"回収", true);
+        top4(u"さい", u"サイズ", true);
+        top4(u"すま", u"スマタ", false);
+        const auto asi = conv.complete(u"あし", 1);
+        expect("complete あし: top", asi.empty() ? u"" : asi[0], u"明日");
+        check(u"つか", u"使わ", false);
+        check(u"つか", u"使う", true);
+        check(u"おい", u"美味し", false);
+        check(u"おい", u"美味しい", true);
         check(u"よろし", u"よろしけれ", false);
         check(u"ありが", u"ありがたかっ", false);
     }
@@ -1426,6 +1617,26 @@ int main(int argc, char** argv) {
     keys(c, "{bs}{esc}");
     expect("esc clears", c.view().text, u"");
 
+    {   // 英数字の語・小数・桁区切りの途中では文節を分けない
+        auto join = [](const std::vector<Word>& ws) { u16 s; for (auto& p : group_phrases(ws)) s += p.surface + u"|"; return s; };
+        const Word s{u"s", u"s", 1851, 1851, true}, no{u"の", u"の", 433, 433}, three{u"3", u"3", 2044, 2044, true}, dot{u".", u".", 1851, 1851, true}, five{u"5", u"5", 2044, 2044, true};
+        expect("latin word stays in one phrase", join({{u"うぃんどw", u"window", 1851, 1851}, s, no}), u"windowsの|");
+        expect("latin word and digits stay in one phrase", join({{u"いp", u"ip", 1920, 1920}, {u"ほね", u"hone", 1851, 1851}, three, no}), u"iphone3の|");
+        expect("decimal stays in one phrase", join({three, dot, five, {u"きろ", u"キロ", 2011, 2011}}), u"3.5キロ|");
+        expect("period after a number still ends the phrase", join({three, dot, {u"はしる", u"走る", 837, 837}}), u"3.|走る|");
+    }
+
+    {   // ローマ字のまま打った英字の語の文節は、書き方の違いを候補に出す (読みだけの変換では出ない)
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        lc.set_keep(32);   // 遅い機械で前の方が先に固定されないように
+        keys(lc, "excelnofairuwohiraku{sp}");
+        const auto cs = lc.view().cands;
+        for (const char16_t* x : {u"Excelの", u"EXCELの"})
+            if (std::find(cs.begin(), cs.end(), x) == cs.end()) { printf("FAIL latin phrase cands: no %s in [%s]\n", u8(x).c_str(), u8(segs_of(lc.view())).c_str()); failures++; }
+            else printf("ok   latin phrase cands: %s\n", u8(x).c_str());
+    }
+
     // ---- 変換と文節
     auto t0 = std::chrono::steady_clock::now();
     keys(c, "kyouhaiitenkidesune{sp}");
@@ -1435,6 +1646,17 @@ int main(int argc, char** argv) {
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
     keys(c, "{enter}");
     expect("commit", c.take_commit(), u"今日はいい天気ですね");
+
+    {   // 付属語の付いた文節でも、候補を最後まで送ると、その読みの辞書の語が全部出る
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        keys(lc, "akiraha{sp}");
+        for (int i = 0; i < 40; i++) keys(lc, "{pgdn}");
+        const auto& cs = lc.view().cands;
+        for (const char16_t* x : {u"亮は", u"享は"})
+            if (std::find(cs.begin(), cs.end(), x) == cs.end()) { printf("FAIL more cands: no %s in %zu\n", u8(x).c_str(), cs.size()); failures++; }
+            else printf("ok   more cands: %s\n", u8(x).c_str());
+    }
 
     keys(c, "watashihagakuseidesu{sp}");
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
@@ -1446,6 +1668,14 @@ int main(int argc, char** argv) {
     expect("back to input", c.view().text, u"わたしはがくせいです");
     keys(c, "{esc}");
 
+    {   // 伸び縮みさせて元の区切りに戻したら、表記も元に戻る (公園を|散歩する → 公演を|散歩する になっていた)
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        keys(lc, "kouennwosannposuru{sp}");
+        const u16 before = lc.view().text;
+        keys(lc, "{S-left}{S-right}");
+        expect("resize and back restores the text", lc.view().text, before);
+    }
     // Shift+← で文節を縮める
     keys(c, "kaisyanidenwasuru{sp}");
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
@@ -1486,6 +1716,23 @@ int main(int argc, char** argv) {
     keys(c, "{down}{enter}");
     expect("live select", c.take_commit(), u"こんにちは");
 
+    {   // 直した文の前の方をライブ変換で固定しても、字が欠けたり重なったりしない
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        s.options.live_display = true;
+        s.set_keep(8);
+        const std::pair<const char*, const char16_t*> cases[] = {
+            {"okaasannmiokorarechatta.nemurenakutehitsujiwokazoeta", u"お母さんに怒られちゃった。"},   // お母さん見怒られちゃった になっていた
+            {"mitsumorihowosakuseishimashitanodeookurishimasu", u"見積書を作成しましたので"},         // 見積保を
+            {"shuudennwonogashitesgimatta.kabukagakyuurakushita", u"終電を逃してしまった。"},          // 逃してs決まった
+        };
+        for (auto& [k, want] : cases) {
+            keys(s, std::string(k) + "{enter}");
+            expect("live freeze after typo", s.take_commit().substr(0, u16(want).size()), want);
+            s.reset_history();
+        }
+    }
+
     // ---- 打っている間に気分の絵文字の提案は出さない (確定の後の予測で出す)
     for (const char* w : {"soresika", "hannkyouteii", "kyouhatukareta"}) {
         keys(c, w);
@@ -1504,6 +1751,23 @@ int main(int argc, char** argv) {
     // ---- 明らかな打ち間違いは直した形が 1 位 (よろしくおねぎあします)
     keys(c, "yorosikuonegiasimasu{sp}{enter}");
     expect("typo promoted", c.take_commit(), u"よろしくお願いします");
+    {   // 正しく打った語・文は、別の語・文に直さない
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        s.set_keep(32);
+        const std::pair<const char*, const char16_t*> cases[] = {
+            {"neiki", u"寝息"},                             // 定期 になっていた
+            {"gezai", u"下剤"},                             // 現在
+            {"okotteiuhito", u"怒って言う人"},              // 怒っている人
+            {"sinnpaisiteiunoda", u"心配して言うのだ"},     // 心配しているのだ
+            {"herikudatteiubaai", u"へりくだっていう場合"},   // へりくだっている場合
+        };
+        for (auto& [k, want] : cases) {
+            keys(s, std::string(k) + "{sp}{enter}");
+            expect("correct input kept", s.take_commit(), want);
+            s.reset_history();
+        }
+    }
     {   // ライブ変換で直したときは、直した所に印 (SpanKind::Corrected)
         Composer s(&conv, &learning, &dict);
         s.options.live_commit = false;
@@ -1516,6 +1780,30 @@ int main(int argc, char** argv) {
         printf("     live: %s  corrected: [%s]\n", u8(s.view().text).c_str(), u8(marked).c_str());
         if (marked.empty()) { printf("FAIL live typo correction not marked\n"); failures++; }
         keys(s, "{esc}");
+    }
+
+    {   // 長い文の打ち直し: 固定した前の方の分を作らなくても、直しの読みは並びまで同じ
+        std::string t;
+        for (int i = 0; i < 12; i++) t += "kyouhaasakaraamegahutteirunodekaigihatyuusidesu";
+        for (const std::string& k : {t, t + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", t + "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnna"}) {
+            std::vector<std::string> units;
+            units_from_keys(from_utf8(k), units);
+            std::vector<u16> orig, full, part;
+            for (auto& u : units) orig.push_back(qwerty_layout().unit_text(u));
+            Romaji rom;
+            const u16 all = decode_unit_texts(orig, true, rom);
+            const size_t off = all.size() - 5;
+            alt_readings(orig, qwerty_layout().typo_variants(units), true, rom, all, off, full);
+            size_t kana = 0;
+            const size_t cut = settled_units(orig, rom, off, kana), n = units.size();
+            units.erase(units.begin(), units.begin() + long(cut));
+            orig.erase(orig.begin(), orig.begin() + long(cut));
+            const auto alts = qwerty_layout().typo_variants(units);
+            alt_readings(orig, alts, true, rom, all.substr(kana), off - kana, part);
+            const bool few = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
+            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && few ? "ok  " : "FAIL", full.size(), n - cut, n);
+            if (part != full || full.empty() || !few) failures++;
+        }
     }
 
     {   // キー配列の打ち間違いの直し (2026-11-15): 物理キーの 1 打を直した並びを、同じ配列で読みに直して変換に渡す。
@@ -1600,6 +1888,32 @@ int main(int argc, char** argv) {
     keys(c, "kyou{down}{down}{down}{enter}");
     expect("suggestion via cands", c.take_commit(), first_sugg);
 
+    // ---- 数字の書き換え: 和暦を年でない数に付けない (2026円 -> 令和8年円)。日付の札も付けない
+    {
+        struct { const char *k; const char16_t *want, *bad; } cases[] = {
+            {"2026enn{sp}", u"二千二十六円", u"令和8年円"},
+            {"2000ninn{sp}", u"二千人", u"平成12年人"},
+            {"2026nenn{sp}", u"令和8年", u"令和8年年"},
+        };
+        for (auto& x : cases) {
+            keys(c, x.k);
+            const View& v = c.view();
+            const size_t at = size_t(std::find(v.cands.begin(), v.cands.end(), u16(x.want)) - v.cands.begin());
+            const bool found = at < v.cands.size(), bad = std::find(v.cands.begin(), v.cands.end(), u16(x.bad)) != v.cands.end();
+            const bool dated = found && u16(x.want).find(u"令和") == u16::npos && at < v.cand_notes.size() && !v.cand_notes[at].empty();
+            if (found && !bad && !dated) printf("ok   number forms %s\n", x.k);
+            else { printf("FAIL number forms %s: found %d bad %d dated %d\n", x.k, found, bad, dated); failures++; }
+            keys(c, "{esc}{esc}");
+        }
+        // 数の途中で文節を切らない (1,|000|円)
+        for (auto& x : {std::pair<const char16_t*, const char16_t*>{u"1,000えん", u"1,000円"}, {u"3.14", u"3.14"}, {u"1.5ばい", u"1.5倍"},
+                        {u"2026ねん12がつ25にち", u"2026年|12月|25日"}, {u"りんごは1,000えんです", u"りんごは|1,000円です"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", x.first, 10).words)) got += (got.empty() ? u"" : u"|") + p.surface;
+            expect("number phrase", got, x.second);
+        }
+    }
+
     // ---- 候補の続き: 最後のページまで進むと読み足す (30 件で切れない)
     keys(c, "kou{sp}");
     for (int i = 0; i < 6; i++) keys(c, "{pgdn}");
@@ -1629,6 +1943,11 @@ int main(int argc, char** argv) {
     printf("     hold commit: %s\n", u8(all).c_str());
     if (all.size() < 15) { printf("FAIL hold commit lost the head\n"); failures++; }
     expect("hold commit keeps the whole reading", c.undoable().second, u"きょうはいいてんきですねさんぽにいきたいけどあめがふりそうです");
+    // 固定は語の切れ目で少しずつ進むが、文節は付属語の手前で切れない (台風|が|築いて|いる)
+    keys(c, "asitanokaiginosiryouwozyunnbisuruhituyougaarimasu{sp}");
+    expect("hold: phrases keep their particles", segs_of(c.view()), u"[明日の]|会議の資料を|準備する|必要が|あります");
+    keys(c, "{esc}{esc}{esc}");
+    c.take_commit();
     // 読みを消し切って固定した文だけになっても、空白で文を失わない
     keys(c, "kyouhaiitenkidesunesanponiikitaikedoamegafurisoudesu{bs}{bs}{bs}{bs}{bs}{bs}{bs}{bs}{sp}");
     if (c.view().text.empty()) { printf("FAIL space with only the held part\n"); failures++; }
@@ -1826,6 +2145,13 @@ int main(int argc, char** argv) {
     c.options.caps_alpha = false;
     keys(c, "03-1234{enter}");
     expect("digits", c.take_commit(), u"03-1234");
+    c.options.digits_fullwidth = true;   // 数字を全角で入れる設定でも、数の続きの記号は句読点・長音・中黒にしない
+    for (auto& [k, want] : {std::pair{"1,000", u"１，０００"}, std::pair{"3.14", u"３．１４"}, std::pair{"12:30", u"１２：３０"},
+                            std::pair{"9/27", u"９／２７"}, std::pair{"03-1234-5678", u"０３－１２３４－５６７８"}, std::pair{"1,ni.", u"１、に。"}, std::pair{"100.", u"１００。"}, std::pair{"3.1{bs}{bs}5", u"３５"}}) {
+        keys(c, std::string(k) + "{enter}");
+        expect("full digits mark", c.take_commit(), want);
+    }
+    c.options.digits_fullwidth = false;
     keys(c, "hai,sou.{enter}");
     expect("punct", c.take_commit(), u"はい、そう。");
     keys(c, "{sp}");
@@ -1945,6 +2271,17 @@ int main(int argc, char** argv) {
             if (!ka && kawa) printf("ok   shared reading: not strong\n");
             else { printf("FAIL shared reading strong: ka %d kawa %d\n", int(ka), int(kawa)); failures++; }
         }
+        {   // 品詞を調べる (網をたどる) のは、回数の足りている読みだけ。全部の読みで調べると、開いた直後の 1 打が何秒も止まった
+            std::filesystem::remove(work / "learned_lazy.json");
+            Learning ll(work / "learned_lazy.json");
+            for (int i = 0; i < 20; i++) ll.record(u"よみ" + u16(1, char16_t(u'あ' + i)), u"表記", 2);
+            ll.record(u"かわ", u"革", 4);
+            int asked = 0;
+            ll.set_lid_resolver([&](const u16&, const u16&) { asked++; return 1851; });
+            const auto st = ll.strong(4);
+            if (st.size() == 1 && st[0].surface == u"革" && st[0].lid == 1851 && asked == 1) printf("ok   strong: only looks up what it needs\n");
+            else { printf("FAIL strong lookups: %zu asked %d\n", st.size(), asked); failures++; }
+        }
         {   // 時間を指定して消すと文脈の票も戻る
             auto d = work / "ctx_recent";
             std::filesystem::remove_all(d);
@@ -2011,6 +2348,15 @@ int main(int argc, char** argv) {
         }
     }
 
+    {   // 手で直して BOM が付いた辞書も読む (壊れたと見て退避しない)
+        const fs::path p = work / "ud_bom.json";
+        write_file_atomic(p, "\xEF\xBB\xBF[\n  {\"r\":\"しゅんち\",\"w\":\"瞬知\",\"p\":\"noun\"}\n]\n");
+        UserDict bd(p);
+        bd.refresh();
+        const auto got = bd.lookup(u"しゅんち");
+        expect("userdict with BOM", got.empty() ? u16() : got[0], u"瞬知");
+        if (!fs::exists(p)) { printf("FAIL userdict with BOM: moved away\n"); failures++; }
+    }
     // ---- ユーザー辞書
     std::string err = dict.add(u"しゅんてぃ", u"shunti", "noun", "");
     if (!err.empty()) { printf("FAIL userdict add: %s\n", err.c_str()); failures++; }
@@ -2037,12 +2383,57 @@ int main(int argc, char** argv) {
         if (c.view().text != top) { printf("FAIL unhide by record\n"); failures++; }
         keys(c, "{esc}{esc}{esc}");
     }
+    // 人名は、選んだ文節 (渡邉さんに) と後ろの付属語が違っても、選んだ書き方で出る
+    {
+        fs::remove(work / "learned_name.json");
+        Learning ln(work / "learned_name.json");
+        Composer nc(&conv, &ln, nullptr);
+        nc.options.live_display = true;
+        keys(nc, "watanabesannni{sp}");
+        for (int i = 0; i < 9 && nc.view().text != u"渡邉さんに"; i++) keys(nc, "{sp}");
+        keys(nc, "{enter}");
+        expect("name: picked", nc.take_commit(), u"渡邉さんに");
+        nc.reset_history();
+        keys(nc, "watanabesannha");
+        expect("name: live", nc.view().text, u"渡邉さんは");
+        keys(nc, "{sp}");
+        expect("name: space", nc.view().text, u"渡邉さんは");
+        keys(nc, "{esc}{esc}{esc}");
+        // 別の書き方の人もいて両方選んでいるなら、モデルに任せる
+        for (int i = 0; i < 3; i++) {
+            ln.record(u"わたなべ", u"渡邉", 2, u"", 1923);
+            ln.record(u"わたなべ", u"渡邊", 2, u"", 1923);
+        }
+        keys(nc, "kyouwatanabesannha{sp}");
+        if (nc.view().text.find(u"渡辺さんは") != u16::npos) printf("ok   name: both picked\n");
+        else { printf("FAIL name: both picked: %s\n", u8(nc.view().text).c_str()); failures++; }
+    }
     // かなを直接入れる (かな入力の配列): ゛ ゜ は前のかなに合わせる
     c.type_kana(u"か");
     c.type_kana(u"゛");
     c.type_kana(u"は゜");
     expect("type_kana", c.view().text, u"がぱ");
     keys(c, "{esc}{esc}{esc}");
+    // 読みが英字の登録語: ローマ字でかなに変わる綴りでも、打ったキーで引く
+    {
+        fs::remove(work / "ud_typed.json");
+        UserDict td(work / "ud_typed.json");
+        td.add(u"addr", u"東京都千代田区1-1", "noun", "");
+        td.add(u"linux", u"Linux", "noun", "");
+        td.add(u"ok", u"了解です", "noun", "");
+        Composer tc(&conv, nullptr, &td);
+        tc.options.live_display = true;
+        for (auto& [k, want] : std::vector<std::pair<const char*, u16>>{{"addr", u"東京都千代田区1-1"}, {"linux", u"Linux"}, {"ok", u"了解です"}}) {
+            keys(tc, k);
+            if (tc.view().text == want && want != u"Linux") { printf("FAIL typed word on top while typing: %s\n", k); failures++; }
+            if (std::find(tc.view().cands.begin(), tc.view().cands.end(), want) == tc.view().cands.end()) { printf("FAIL typed word not listed: %s\n", k); failures++; }
+            keys(tc, "{sp}");
+            expect((std::string("typed word: ") + k).c_str(), tc.view().text, want);
+            keys(tc, "{esc}{esc}{esc}");
+        }
+        keys(tc, "okane{sp}");
+        expect("typed word: only the whole keys", tc.view().text, u"お金");
+    }
     // 確定の取り消し: 確定の直後だけ (表記, 読み) を覚えていて、読みに戻して変換中にできる (2026-10-16)
     {
         keys(c, "kawa{sp}{enter}");
@@ -2336,11 +2727,11 @@ int main(int argc, char** argv) {
     u16 secret = c.take_commit();
     if (secret.empty() || !c.reading_of(secret).empty()) { printf("FAIL private kept\n"); failures++; }
     c.options.private_mode = false;
-    c.add_romaji(u"xn", u"ん");
-    keys(c, "kaxn{enter}");
+    c.add_romaji(u"qn", u"ん");
+    keys(c, "kaqn{enter}");
     expect("custom romaji", c.take_commit(), u"かん");
-    c.reset_romaji();   // 足した綴りを外すと元の表 (xn は ん にならない)
-    keys(c, "kaxn{enter}");
+    c.reset_romaji();   // 足した綴りを外すと元の表 (qn は ん にならない)
+    keys(c, "kaqn{enter}");
     if (c.take_commit() == u"かん") { printf("FAIL reset romaji\n"); failures++; }
     {   // ---- 再変換: 確定の記録に無い文の読みと、元の語を先頭に
         auto check = [&](const char* name, bool ok, const std::string& note = "") {
@@ -2382,8 +2773,16 @@ int main(int argc, char** argv) {
             check("reading", r == x.want, to_utf8(x.text) + " -> " + to_utf8(r) + b);
         }
         check("reading user dict", c.reading_of(u"俊亭") == u"しゅんてぃ");
+        c.reading_of(u"瞬亭");   // 辞書に無いので字の読みから推し量る
+        dict.add(u"またたきてい", u"瞬亭", "noun", "");
+        check("reading after adding the word", c.reading_of(u"瞬亭") == u"またたきてい", to_utf8(c.reading_of(u"瞬亭")));
         check("reading ascii only", c.reading_of(u"hello 123").empty());
         check("reading newline", c.reading_of(u"今日\n明日").empty());
+        {   // 打ったとおりの読みで経路があるときは、打ち間違いの直しのエッジを通らない
+            u16 joined;
+            for (auto& w : conv.path_pos(u"しゅくじついえにはいる", u"祝日家に入る")) joined += (joined.empty() ? u"" : u"|") + w.surface;
+            check("path without typo edges", joined == u"祝日|家|に|入る", to_utf8(joined));
+        }
         // 読みに戻して変換し、やめたら元の文に戻る
         check("reconvert start", c.start_reconvert(c.reading_of(u"会議の資料"), u"会議の資料") && c.converting(), to_utf8(c.view().text));
         key(c, Key::Escape);
@@ -2614,14 +3013,360 @@ int main(int argc, char** argv) {
         expect("sentence prediction: tab", p.view().text, u"新しいスマートフォン");
         keys(p, "{enter}");
         expect("sentence prediction: commit", p.take_commit(), u"新しいスマートフォン");
+        expect("sentence prediction: reading for reconversion", p.reading_of(u"新しいスマートフォン"), u"あたらしいすまーとふぉん");
         keys(p, "atarasiisuma-to");
         check("sentence prediction: not learned", !p.view().cands.empty() && p.view().cands[0] == u"新しいスマート");
+        // 子音まで打ったところで Tab を押しても、出ている予測を選ぶ
+        keys(p, "f{tab}");
+        expect("sentence prediction: tab with a pending consonant", p.view().text, u"新しいスマートフォン");
+        keys(p, "{esc}");
+        expect("sentence prediction: tab with a pending consonant, back", p.view().text, u"あたらしいすまーと");
         keys(p, "wo");
         check("sentence prediction: none after a particle", !has(u"新しいスマートフォンを") && !has(u"新しいスマートフォン"));
         keys(p, "{esc}{esc}{esc}");
         keys(p, "sigotowokaisi");
         check("sentence prediction: surface must continue", !has(u"仕事を会社"));
         keys(p, "{esc}{esc}{esc}");
+        // 表記の続かない語も、左の文に合うよく使う語なら出す。を の後ろに 会社 のような名詞は出さない
+        keys(p, "siryouwokakun");
+        check("sentence prediction: fits the left word", has(u"資料を確認") && p.view().cands[0] == u"資料を書く");
+        keys(p, "{esc}{esc}{esc}siryouwokaku{tab}");
+        expect("sentence prediction: fits the left word, tab", p.view().text, u"資料を確認");
+        keys(p, "{enter}");
+        expect("sentence prediction: fits the left word, commit", p.take_commit(), u"資料を確認");
+        expect("sentence prediction: fits the left word, reading", p.reading_of(u"資料を確認"), u"しりょうをかくにん");
+        keys(p, "sigotowokai");
+        check("sentence prediction: does not fit the left word", has(u"仕事を開発") && !has(u"仕事を会社"));
+        keys(p, "s");
+        check("sentence prediction: does not fit the left word, s", has(u"仕事を開催") && !has(u"仕事を会社"));
+        keys(p, "{esc}{esc}{esc}ookiikais");
+        check("sentence prediction: a noun where nouns fit", has(u"大きい会社"));
+        keys(p, "{esc}{esc}{esc}siryouwokaku{tab}");
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}siryouwokaku");
+        check("sentence prediction: deleted", !has(u"資料を確認"));
+        keys(p, "{esc}{esc}{esc}");
+    }
+
+    // ---- Tab は決まり文句からも選べる (先頭の決まり文句を飛ばして、ひらがな・カタカナの続きだけを回っていた)
+    keys(c, "otukaresamade");
+    {   // 同じ読みで始まる決まり文句が 2 つあれば両方
+        const auto cs = c.view().cands;
+        expect("set phrase: first", cs.empty() ? u"" : cs[0], u"お疲れ様でした");
+        if (std::find(cs.begin(), cs.end(), u"お疲れ様です") - cs.begin() <= 2) printf("ok   set phrase: second\n");
+        else { printf("FAIL set phrase: second\n"); failures++; }
+    }
+    keys(c, "{esc}{esc}yorosikuo{tab}");
+    expect("tab: set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{tab}{S-tab}");
+    expect("tab: back to the set phrase", c.view().text, u"よろしくお願いします");
+    keys(c, "{esc}{esc}");
+
+    // ---- あいさつ・丁寧な言い方の続き。1 位は変えず、その後ろに出す。文の途中でも当てる。作品名 (おはようクジラ) は後ろに回す
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_greet.json", ec);
+        Learning gl(work / "learned_greet.json");
+        Composer p(&conv, &gl, &dict);
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return int(std::find(cs.begin(), cs.end(), x) - cs.begin()); };
+        auto check = [&](const std::string& seq, const u16& top, const u16& want) {
+            keys(p, "{esc}{esc}{esc}" + seq);
+            const bool ok = p.view().cands[0] == top && at(want) >= 1 && at(want) <= 3;
+            printf("%s greeting %s: %s\n", ok ? "ok  " : "FAIL", seq.c_str(), u8(want).c_str());
+            if (!ok) failures++;
+        };
+        check("ohayou", u"おはよう", u"おはようございます");
+        const bool last = at(u"おはようクジラ") >= 9;
+        printf("%s greeting: titles last\n", last ? "ok  " : "FAIL");
+        if (!last) failures++;
+        check("mousiwake", u"申し訳", u"申し訳ありません");
+        check("otesuu", u"お手数", u"お手数をおかけしますが");
+        check("ryoukai", u"了解", u"了解しました");
+        check("tadaima", u"ただいま", u"ただいま戻りました");
+        check("asitahayorosiku", u"明日はよろしく", u"明日はよろしくお願いします");
+        check("sennzituhaarigatou", u"先日はありがとう", u"先日はありがとうございました");
+        keys(p, "{esc}{esc}{esc}asitahayorosikuo{tab}{enter}");
+        expect("greeting in a sentence: tab", p.take_commit(), u"明日はよろしくお願いします");
+        expect("greeting in a sentence: reading", p.reading_of(u"明日はよろしくお願いします"), u"あしたはよろしくおねがいします");
+        keys(p, "ohayou{tab}");
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}ohayou");
+        const bool none = at(u"おはようございます") == int(p.view().cands.size());
+        printf("%s greeting: deleted\n", none ? "ok  " : "FAIL");
+        if (!none) failures++;
+        keys(p, "{esc}{esc}{esc}");
+    }
+
+    // ---- 打ちかけの子音で予測を絞る (さい + k → 最近…。サイト は外す)。変換はやり直さない
+    {
+        std::error_code ec;
+        for (auto* f : {"learned_pred_next.json", "userdict_pred_next.json"}) fs::remove(work / f, ec);
+        Learning pl(work / "learned_pred_next.json");
+        pl.record(u"さいがいたいさく", u"災害対策", 4);
+        UserDict ud(work / "userdict_pred_next.json");
+        ud.add(u"さいたにさん", u"才谷さん", "noun", "");
+        Composer p(&conv, &pl, &ud);
+        auto has = [&](const u16& x) { const auto& cs = p.view().cands; return std::find(cs.begin(), cs.end(), x) != cs.end(); };
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "sai");
+        const u16 top = p.view().cands[0];
+        check("next consonant: not typed yet", has(u"災害対策") && has(u"才谷さん"));
+        keys(p, "k");
+        check("next consonant: k", has(u"最近") && !has(u"サイト") && !has(u"災害対策") && !has(u"才谷さん") && p.view().cands[0] == top);
+        keys(p, "{bs}g");
+        check("next consonant: g (learned word)", has(u"災害対策") && !has(u"最近") && !has(u"才谷さん"));
+        keys(p, "{bs}t");
+        check("next consonant: t (user dictionary)", has(u"才谷さん") && !has(u"災害対策"));
+        keys(p, "{bs}");
+        check("next consonant: erased", has(u"災害対策") && has(u"才谷さん"));
+        keys(p, "k{tab}");
+        const u16 picked = p.view().text;
+        check("next consonant: tab picks a narrowed word", picked.substr(0, 1) == u"最" && picked != u"最後");
+        keys(p, "{esc}");
+        expect("next consonant: tab, back", p.view().text, u"さい");
+        keys(p, "q");
+        check("next consonant: nothing fits", !has(u"災害対策") && !has(u"才谷さん") && !has(u"最近") && p.view().cands[0] == top);
+        keys(p, "{esc}{esc}kannky");
+        check("next consonant: ky", has(u"環境") && !has(u"関係"));
+        keys(p, "{esc}{esc}sinnbun");
+        check("next consonant: n", has(u"新聞紙") && !has(u"神仏"));
+        keys(p, "{esc}{esc}zikk");
+        check("next consonant: double", has(u"実行") && !has(u"実際"));
+        keys(p, "{esc}{esc}yorosikuon");
+        check("next consonant: set phrase", p.view().cands[0] == u"よろしくお願いします");
+        keys(p, "{bs}k");
+        check("next consonant: set phrase does not fit", !has(u"よろしくお願いします"));
+        keys(p, "{esc}{esc}atarasiisuma-tof");
+        check("next consonant: in a sentence", has(u"新しいスマートフォン") && !has(u"新しいスマートウォッチ"));
+        keys(p, "{esc}{esc}{esc}");
+        p.options.live_display = p.options.live_wait = true;   // 手が止まるのを待つ設定でも、待った後は絞ったもの
+        keys(p, "sai");
+        p.flush_live();
+        keys(p, "k");
+        p.flush_live();
+        check("next consonant: live_wait", has(u"最近") && !has(u"サイト") && p.view().text == top + u"k");
+        keys(p, "{esc}{esc}{esc}");
+        Romaji r;
+        auto next = [&](const u16& typed, const u16& kana) {
+            r.reset();
+            for (char16_t ch : typed) r.process(ch);
+            const auto v = r.next_kana();
+            return std::find(v.begin(), v.end(), kana) != v.end();
+        };
+        check("next kana", next(u"k", u"か") && next(u"k", u"っか") && !next(u"k", u"さ") && next(u"n", u"ん") && next(u"n", u"な") && !next(u"n", u"っな") &&
+                               next(u"sh", u"しゃ") && !next(u"sh", u"さ") && next(u"x", u"ぁ") && next(u"lt", u"っ") && r.next_kana().size() > 0);
+        r.add_pair(u"k@", u"ぬ");   // 足した綴り
+        check("next kana: added spelling", next(u"k", u"ぬ"));
+        r.reset();
+        check("next kana: nothing pending", r.next_kana().empty());
+    }
+
+    // ---- 打ちかけの n を「ん」とも読む (hon → 本)。見えている文と確定する文は同じ。母音を続ければ な行に戻る
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_pend_n.json", ec);
+        Learning nl(work / "learned_pend_n.json");
+        UserDict ud(work / "userdict_pend_n.json");
+        Composer p(&conv, &nl, &ud);
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return std::find(cs.begin(), cs.end(), x) - cs.begin(); };
+        const std::pair<const char*, const char16_t*> tops[] = {{"hon", u"本"}, {"denwaban", u"電話番"}, {"ikimasen", u"行きません"}, {"kaban", u"カバン"}};
+        for (auto& [k, want] : tops) {
+            keys(p, k);
+            expect("pending n: candidate", p.view().cands[0], want);
+            keys(p, "{esc}");
+        }
+        keys(p, "siryoun");   // な行 (資料の) が続きそうな所では、1 位はそのまま
+        expect("pending n: stays", p.view().cands[0], u"資料");
+        keys(p, "{esc}hona");
+        check("pending n: vowel", at(u"本") == long(p.view().cands.size()) && p.view().text == u"ほな");
+        keys(p, "{esc}hon{bs}");
+        check("pending n: erased", at(u"本") == long(p.view().cands.size()) && p.view().text == u"ほ");
+        keys(p, "{esc}hon");
+        p.select_candidate(int(at(u"本")));
+        expect("pending n: picked", p.take_commit(), u"本");
+        check("pending n: learned under the whole reading", nl.lid_of(u"ほ", u"本") < 0 && nl.top(u"ほ").empty());
+        keys(p, "{esc}{esc}");
+        p.options.live_display = true;
+        keys(p, "nemurenakutehon");
+        const u16 seen = p.view().text;
+        expect("pending n: live display", seen, u"眠れなくて本");
+        keys(p, "{enter}");
+        expect("pending n: enter commits what is shown", p.take_commit(), seen);
+        p.options.live_wait = true;
+        keys(p, "hon");
+        p.flush_live();
+        keys(p, "n");
+        expect("pending n: live_wait, nn", p.view().text, u"本");
+        keys(p, "{esc}hon");
+        p.flush_live();
+        keys(p, "y");   // にゃ の途中。待っている間も、打った字は消えない
+        expect("pending n: live_wait, ny", p.view().text, u"ほny");
+        keys(p, "{bs}");
+        p.flush_live();
+        keys(p, "a");
+        expect("pending n: live_wait, vowel", p.view().text, u"ほな");
+        keys(p, "{esc}");
+    }
+
+    // ---- 予測で選んだ語を、語の読みで覚えて次から前に出す。変換の 1 位は動かさない
+    {
+        std::error_code ec;
+        const fs::path dir = work / "picked";
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir);
+        const fs::path file = dir / "learned.json", udf = dir / "userdict.json";
+        Learning pl(file);
+        UserDict ud(udf);
+        ud.add(u"さいたにさん", u"才谷さん", "noun", "");
+        Composer p(&conv, &pl, &ud);
+        auto at = [&](const u16& x) { const auto& cs = p.view().cands; return int(std::find(cs.begin(), cs.end(), x) - cs.begin()); };
+        auto has = [&](const u16& x) { return at(x) < int(p.view().cands.size()); };
+        auto check = [&](const char* name, bool ok) {
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        auto type = [&](const std::string& k) { p.cancel(); p.take_commit(); p.reset_history(); keys(p, k); };   // 左の文脈なしで打つ
+        auto learned = [&](const u16& r, const u16& x) {   // 読み r の語として覚えているか
+            const auto close = pl.completions(r.substr(0, r.size() - 1), 2), past = pl.completions(r, 2);
+            return std::find(close.begin(), close.end(), x) != close.end() && std::find(past.begin(), past.end(), x) == past.end();
+        };
+        auto votes = [&](const u16& r) { return learned(r, r == u"さいきん" ? u"最近" : u"確認"); };
+        type("sai");
+        const u16 top = p.view().cands[0];
+        check("picked prediction: before", !has(u"最近"));
+        type("saik{tab}{enter}");
+        expect("picked prediction: commit", p.take_commit(), u"最近");
+        check("picked prediction: the word's reading", votes(u"さいきん") && pl.counts(u"さい").empty());
+        type("sai");
+        check("picked prediction: next time", at(u"最近") == 2 && p.view().cands[0] == top);   // 登録した語の次
+        check("picked prediction: conversion is not touched", pl.top(u"さいきん").empty() && pl.strong(1).empty());
+        pl.confirm(u"さいきん", u"細菌");
+        check("picked prediction: confirming another word is not counted", pl.top(u"さいきん").empty() && pl.counts(u"さいきん").size() == 1);
+        {
+            Learning again(file);   // 書いたものを読み直しても同じ
+            const auto c = again.completions(u"さい", 2);
+            check("picked prediction: saved", c.size() == 1 && c[0] == u"最近");
+        }
+        // 文脈が増えても、予測の票は押し出さない
+        for (char16_t c = u'あ'; c < u'あ' + 20; c++) pl.record(u"さいきん", u"細菌", 1, u16(2, c));
+        check("picked prediction: kept with many contexts", pl.completions(u"さい", 2).size() == 2);
+        pl.forget(u"さいきん", u"細菌");
+        // 確定の取り消し: 1 度ずつ戻る
+        type("saik{tab}{enter}");
+        p.undo_commit();
+        check("picked prediction: undo", votes(u"さいきん"));
+        pl.forget(u"さいきん", u"最近");
+        type("saik{tab}{enter}");
+        p.undo_commit();
+        check("picked prediction: undo, first pick", !votes(u"さいきん") && pl.counts(u"さいきん").empty());
+        // 時間を指定した消去
+        type("saik{tab}{enter}");
+        type("saik{tab}{enter}");
+        forget_recent(dir, 0, "L");
+        check("picked prediction: recent learning erased", !votes(u"さいきん") && pl.counts(u"さいきん").empty());
+        // 文の途中は最後の語だけ。左の文に合わない語は、選んだことがあっても出さない
+        type("siryouwokakun{tab}{enter}");
+        expect("picked prediction: sentence", p.take_commit(), u"資料を確認");
+        check("picked prediction: only the last word", votes(u"かくにん") && pl.counts(u"しりょうをかくにん").empty() && pl.counts(u"しりょう").empty());
+        type("kaku");
+        check("picked prediction: the last word alone", at(u"確認") == 1);
+        type("kaisy{tab}{enter}");
+        expect("picked prediction: another word", p.take_commit(), u"会社");
+        type("sigotowokai");
+        check("picked prediction: does not fit the left word", !has(u"仕事を会社"));
+        type("kai");
+        check("picked prediction: fits here", at(u"会社") == 1);
+        // 消した予測は、選んだことがあっても出さない
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        keys(p, "{tab}");
+        p.press(del);
+        type("kai");
+        check("picked prediction: deleted", !has(u"会社"));
+        // 決まり文句・登録した語も、その読みで
+        type("otukaresama{tab}{enter}");
+        type("otuk");
+        check("picked prediction: set phrase", has(u"お疲れ様でした"));
+        type("sait{tab}{enter}");
+        expect("picked prediction: registered word", p.take_commit(), u"才谷さん");
+        check("picked prediction: registered word's reading", learned(u"さいたにさん", u"才谷さん") && pl.counts(u"さいたにさん").size() == 1);
+        // 何も残さない所では覚えない
+        for (bool* off : {&p.options.private_mode, &p.options.secure_field}) {
+            *off = true;
+            type("saik{tab}{enter}");
+            *off = false;
+            check("picked prediction: private", !votes(u"さいきん"));
+        }
+    }
+
+    // ---- ユーザー辞書に登録した語も予測に出す (短縮よみは打ち切ったときだけ)
+    {
+        std::error_code ec;
+        fs::remove(work / "userdict_pred.json", ec);
+        UserDict ud(work / "userdict_pred.json");
+        ud.add(u"しゅんてぃけいかくしょ", u"シュンティ計画書", "noun", "");
+        ud.add(u"しゅんてぃ", u"俊亭", "noun", "");
+        ud.add(u"しゅんたん", u"短縮した長い文", "abbrev", "");
+        Composer p(&conv, nullptr, &ud);
+        keys(p, "syunn");
+        const auto cs = p.view().cands;
+        auto at = [&](const u16& x) { return std::find(cs.begin(), cs.end(), x) - cs.begin(); };
+        const bool ok = at(u"俊亭") == 1 && at(u"シュンティ計画書") == 2 && at(u"短縮した長い文") == long(cs.size());
+        printf("%s user dictionary prediction\n", ok ? "ok  " : "FAIL");
+        if (!ok) failures++;
+        keys(p, "{tab}{tab}{enter}");
+        expect("user dictionary prediction: tab", p.take_commit(), u"シュンティ計画書");
+        fs::remove(work / "userdict_pred.json", ec);
+    }
+
+    // ---- 消した予測は、読みを続けて打っても出さない。打ち切った読みの変換には出す
+    {
+        std::error_code ec;
+        fs::remove(work / "learned_pred_del.json", ec);
+        Learning pl(work / "learned_pred_del.json");
+        Composer p(&conv, &pl, &dict);
+        KeyEvent del;
+        del.key = Key::Delete;
+        del.ctrl = true;
+        auto check = [&](const char* name, const u16& x, bool want) {
+            const auto& cs = p.view().cands;
+            const bool ok = (std::find(cs.begin(), cs.end(), x) != cs.end()) == want;
+            printf("%s %s\n", ok ? "ok  " : "FAIL", name);
+            if (!ok) failures++;
+        };
+        keys(p, "suma-to{tab}");
+        expect("delete prediction: tab", p.view().text, u"スマートフォン");
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}suma-to");
+        check("delete prediction: same reading", u"スマートフォン", false);
+        keys(p, "fu");
+        check("delete prediction: longer reading", u"スマートフォン", false);
+        keys(p, "{bs}fonn");
+        check("delete prediction: whole reading", u"スマートフォン", true);
+        keys(p, "{esc}suma-");
+        check("delete prediction: shorter reading", u"スマートフォン", false);
+        keys(p, "{esc}otukaresama{tab}");
+        expect("delete set phrase: tab", p.view().text, u"お疲れ様でした");
+        p.press(del);
+        keys(p, "{esc}{esc}{esc}otukaresama");
+        check("delete set phrase: same reading", u"お疲れ様でした", false);
+        keys(p, "de");
+        check("delete set phrase: longer reading", u"お疲れ様でした", false);
+        keys(p, "{esc}");
     }
 
     // ---- Tab: 決まり文句・予測から選び始め、続けて押すとすべての候補を順に選べる
@@ -2946,6 +3691,12 @@ int main(int argc, char** argv) {
             const u16 got = s.take_commit();
             if (got == u"Minecraft" || got == u"minecraft") printf("ok   latin after backspace: %s\n", u8(got).c_str());
             else { printf("FAIL latin after backspace: got [%s]\n", u8(got).c_str()); failures++; }
+        }
+        for (const char* k : {"siryou.githubka{bs}wo{enter}", "siryou,youtubea{bs}wo{enter}"}) {   // 前に句読点を打っていても同じ
+            keys(s, k);
+            const u16 got = s.take_commit();
+            if (got.find(u"GitHubを") != u16::npos || got.find(u"githubを") != u16::npos || got.find(u"YouTubeを") != u16::npos) printf("ok   latin after punct and backspace: %s\n", u8(got).c_str());
+            else { printf("FAIL latin after punct and backspace: got [%s]\n", u8(got).c_str()); failures++; }
         }
         keys(s, "yorosikuonegaisimasu{enter}");
         u16 base = s.take_commit();
@@ -3864,6 +4615,48 @@ int main(int argc, char** argv) {
                 }
                 if (ok) printf("ok   %s: variants before extra at %d\n", name.c_str(), first_extra);
             };
+            // 表記ゆれの対は、読みがかなの形と同じ語だけに足す (す の 簾 を すだれ、た の 他 を ほか、それ の 逸れ を はぐれ にしない)
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } vt[] = {
+                    {u"おつかれさまです", u"すだれ", false}, {u"わかりました", u"ほか", false}, {u"けいさんしょ", u"ところ", false},
+                    {u"それは", u"はぐれ", false}, {u"はぐれた", u"逸れ", true}, {u"このほか", u"他", true}, {u"そのほかの", u"ほか", true},
+                };
+                int bad = 0;
+                for (auto& x : vt) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s.find(x.word) != u16::npos;
+                    if (has != x.want) { printf("     variant reading %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL variant reading %d\n", bad); failures++; } else printf("ok   variant reading\n");
+            }
+            // 小さいかな・濁点を足したかな・アイヌ語のかな (記号の表の語) は、読み全体がその 1 字のときだけ (なっの・ん゙ですね・レ゜シピ を出さない)
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } rt[] = {
+                    {u"なつの", u"なっ", false}, {u"んですね", u"ん\u3099", false}, {u"がある", u"か\u309A", false}, {u"あるね", u"ぁ", false},
+                    {u"の", u"の\u3099", true}, {u"つ", u"っ", true}, {u"ねぇ", u"ねぇ", true},
+                };
+                int bad = 0;
+                for (auto& x : rt) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s.find(x.word) != u16::npos;
+                    if (has != x.want) { printf("     rare kana %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL rare kana %d\n", bad); failures++; } else printf("ok   rare kana\n");
+            }
+            // 短い読みの候補に、打ったとおりの読みでない語 (打ち間違いの直し) を混ぜない
+            {
+                const struct { const char16_t* reading; const char16_t* word; bool want; } st[] = {
+                    {u"かれ", u"され", false}, {u"よむ", u"よう", false}, {u"まど", u"など", false}, {u"なに", u"ない", false}, {u"あに", u"ない", false},
+                    {u"よむ", u"詠む", true}, {u"まど", u"マド", true},
+                };
+                int bad = 0;
+                for (auto& x : st) {
+                    bool has = false;
+                    for (auto& s : pv.convert(u"", x.reading, 30).cands) has = has || s == x.word;
+                    if (has != x.want) { printf("     short reading %s: %s %s\n", u8(x.reading).c_str(), u8(x.word).c_str(), has ? "shown" : "missing"); bad++; }
+                }
+                if (bad) { printf("FAIL short reading %d\n", bad); failures++; } else printf("ok   short reading\n");
+            }
             struct OrderCase {
                 const char* name;
                 const char16_t* reading;
@@ -4155,7 +4948,7 @@ int main(int argc, char** argv) {
         for (const bool mouse : {false, true}) {
             Composer pc(&rc, nullptr, nullptr);
             pc.options.cand_tree = true;
-            keys(pc, "kokodehakimonowonugu{sp}{right}");
+            keys(pc, "kokodehakimonowonugu{sp}");
             const u16 fork = u"履物を";
             for (int i = 0; i < 8 && pc.view().text.find(fork) == u16::npos; i++) keys(pc, "{sp}");
             if (pc.view().text.find(fork) == u16::npos) { printf("FAIL fork ref: no fork [%s]\n", u8(segs_of(pc.view())).c_str()); failures++; }
@@ -4165,6 +4958,14 @@ int main(int argc, char** argv) {
             else keys(pc, "{up}");
             if (pc.view().spans.size() == n + 1 && pc.view().text.find(fork) == u16::npos) printf("ok   leave the fork (%s): %s\n", mouse ? "mouse" : "key", u8(segs_of(pc.view())).c_str());
             else { printf("FAIL leave the fork (%s): %s\n", mouse ? "mouse" : "key", u8(segs_of(pc.view())).c_str()); failures++; }
+        }
+    }
+
+    {   // 用言を受ける の・ん は前の文節に付ける (走る|のが・思う|んだ)
+        for (const auto& t : {std::pair<const char16_t*, const char16_t*>{u"はしるのがすき", u"走るのが|好き|"}, {u"もうねるんだけど", u"もう|寝るんだけど|"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", t.first, 3).words)) got += p.surface + u"|";
+            expect("nominalizer joins the verb", got, t.second);
         }
     }
 
@@ -4208,6 +5009,29 @@ int main(int argc, char** argv) {
                        typo_sugg ? 1 : 0, spans.size(), fixed.cands.size(), typed.cands.size());
                 failures++;
             }
+        }
+    }
+
+    {   // 変換の控えの上限: 違う語をたくさん変換しても、結果は同じでメモリは増え続けない
+        Converter mc;
+        mc.set_latin_mid2(true);
+#ifdef HEAP_USED
+        const double h0 = HEAP_USED();
+#endif
+        if (!mc.open(lex.data(), lex.size(), model.data(), model.size(), 1)) { printf("FAIL cache limit open\n"); failures++; }
+        else {
+            const u16 r = u"きょうはあさからあめがふっているのでかいぎはちゅうしです";
+            const std::vector<u16> first = mc.convert(u"会社", r, 32).cands;
+            const char16_t* M[] = {u"かん", u"せい", u"こう", u"しょう", u"き", u"とう", u"か", u"し", u"そう", u"ちょう", u"けい", u"ほう", u"じ", u"きょう", u"たい", u"ぶん", u"けん",
+                                   u"しん", u"ご", u"はん", u"さい", u"りょう", u"ゆう", u"かく", u"せん", u"い", u"どう", u"めい", u"ひ"};
+            for (int i = 0; i < 400; i++) mc.convert(u"会社", u16(M[i % 29]) + M[(i * 7 + i / 29) % 29] + M[(i * 3 + 5) % 29] + M[(i * 11 + i / 13) % 29], 32);
+            if (mc.convert(u"会社", r, 32).cands == first && !first.empty()) printf("ok   same candidates after 400 conversions\n");
+            else { printf("FAIL candidates changed after 400 conversions\n"); failures++; }
+#ifdef HEAP_USED
+            const double mb = HEAP_USED() - h0;
+            printf("%s engine memory after 400 conversions: %.1f MB (up to 58)\n", mb <= 58 ? "ok  " : "FAIL", mb);
+            if (mb > 58) failures++;
+#endif
         }
     }
 

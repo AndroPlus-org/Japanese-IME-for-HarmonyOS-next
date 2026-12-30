@@ -3020,10 +3020,10 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
     if (clip_wanted_) start_clip_listener();   // 入れ直しなどで常駐が止まっていたら起こす (1 分に 1 回まで見る)
     PerfScope perf("set_focus");
     if (INPUT_LOG_ENABLED && composer_) composer_->log_simple("field", "");
+    if (polisher_) polisher_->on_focus_changed();
     ComPtr<ITfContext> newctx;
     if (focus) focus->GetTop(&newctx);
     focus_ctx_ = newctx;
-    if (polisher_) polisher_->on_focus_changed();
     if (!newctx && !focus_gone_ && focus_wait()) return S_OK;
     if (focus_wait_stop() && newctx && comp_ && comp_ctx_ == newctx.Get()) return S_OK;   // 同じ欄に戻った: 入力を続ける
     const HWND old_root = carry_pending_ ? carry_root_ : (comp_ctx_ ? context_root(comp_ctx_) : last_key_root_);

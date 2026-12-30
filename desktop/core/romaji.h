@@ -5,6 +5,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 #include "text.h"
 
@@ -29,6 +30,8 @@ public:
     void reset() { buffer_.clear(); }
     // key が溜めている分に続けてローマ字として意味を持つか (z の後の記号など)
     bool accepts(char16_t key) const;
+    // 溜めている分から次に出うるかな (k → か・き・きゃ・っか …、n → な・ん …)。溜めていなければ空
+    std::vector<u16> next_kana() const;
     // s (小文字のローマ字) が表のどれかの綴りの頭になっているか
     bool is_prefix(const u16& s) const { return prefixes_.count(s) > 0; }
     // 溜めている分の前に字を戻す (打ち間違いを消して子音だけが残ったとき、それを続きのローマ字として使う)

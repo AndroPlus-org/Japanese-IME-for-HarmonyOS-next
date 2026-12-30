@@ -245,9 +245,9 @@ struct Lex {
     bool latin = false;  // 英字のエッジ (K_LATIN) を作るか (モデルがエッジの種類 K_LATIN を知っているとき。kkc_open が決める)
     // 英字だけの語 (a-z A-Z と数字、2 字以上) の表: 小文字の綴り -> 表記・品詞・コスト (kkc_open が作って使い回す)
     LatinTable latin_words;
-    // 表記の先頭の字 -> (語の番号, 読みの番号)。漢字を含む 2 字以上の語だけ。確定済みの漢字の語の続き (直滑 + こう → 降) を探すのに使う。
+    // 表記の先頭の字 -> 語の番号 (読みは e_first から引く: reading_of_ent)。漢字を含む 2 字以上の語だけ。確定済みの漢字の語の続き (直滑 + こう → 降) を探すのに使う。
     // 初めて要るときに作る (kanji_continuation_edges)
-    mutable std::unordered_map<char32_t, std::vector<std::pair<uint32_t, uint32_t>>> head_idx;
+    mutable std::unordered_map<char32_t, std::vector<uint32_t>> head_idx;
     mutable bool head_built = false;
     int32_t abbr_lid = -1, abbr_rid = -1;   // 略語 (読みのアルファベットから作る GDP・IME) の品詞 (kkc_open で辞書の GDP から写す)
     static constexpr int RB = 16;      // 版 2 の読みの区切り
@@ -278,6 +278,9 @@ struct Lex {
         for (int k = i - i % RB; k <= i; k++) n = next_reading(k, buf);
         return buf;
     }
+
+    // j 番目の語の読みの番号
+    int reading_of_ent(uint32_t j) const { return int(std::upper_bound(e_first, e_first + nread + 1, j) - e_first) - 1; }
 
     static int cmp(const uint16_t* r, int rn, const uint16_t* k, int n) {
         const int m = std::min(rn, n);
@@ -537,6 +540,27 @@ ustr with_commas(const ustr& d) {
     return o;
 }
 
+// t[i..j) の数字が、電話・郵便番号・年月日・時刻の一部か (090-1234-5678・123-4567・2027/1/7・12:30)。桁区切りや漢数字にしない
+bool code_number(const ustr& t, size_t i, size_t j) {
+    auto dig = [](char32_t c) { return c >= U'0' && c <= U'9'; };
+    auto sep = [](char32_t c) { return c == U'-' || c == U'/' || c == U':'; };
+    size_t a = i, b = j;
+    while (a > 1 && ((sep(t[a - 1]) && dig(t[a - 2])) || dig(t[a - 1]))) a--;
+    while (b < t.size() && (dig(t[b]) || (sep(t[b]) && b + 1 < t.size() && dig(t[b + 1])))) b++;
+    while (a > 0 && dig(t[a - 1])) a--;
+    if (j - i > 1 && t[i] == U'0') return true;   // 0120
+    std::vector<size_t> run = {0};
+    size_t hy = 0, sl = 0;
+    for (size_t k = a; k < b; k++) {
+        if (t[k] == U':') return true;
+        if (dig(t[k])) { run.back()++; continue; }
+        (t[k] == U'-' ? hy : sl)++;
+        run.push_back(0);
+    }
+    if (hy) return hy >= 2 || t[a] == U'0' || (run[0] == 3 && run[1] == 4);
+    return sl && run[0] == 4 && run[1] <= 2 && (t[a] == U'1' || t[a] == U'2');   // 2027/1
+}
+
 // 万・億・兆の単位まじり (2000000000000000 -> 2000兆、120000000 -> 1億2000万、25000 -> 2万5000)。comma なら単位の中を 3 桁ごとに
 ustr unit_mixed(int64_t v, bool comma) {
     static const std::pair<int64_t, const char32_t*> U[] = {{1000000000000LL, U"兆"}, {100000000LL, U"億"}, {10000LL, U"万"}, {1, U""}};
@@ -671,7 +695,10 @@ void number_edges(const Lex& L, const ustr& r, std::vector<Edge>& out) {
         for (size_t s = 0; s < p; s++) {
             int64_t v = 0;
             const ustr head = r.substr(s, p - s);
+            bool sk;
             if (head == U"れい" || head == U"ぜろ") v = 0;
+            // いってんご (1.5)・じゅってんご (10.5)。はってん は 発展 と読みが同じなので入れない。小数が「に」だけなら助詞かもしれない (10点に)
+            else if ((ends_with(head, U"いっ") || ends_with(head, U"じゅっ") || ends_with(head, U"じっ")) && frac != U"2" && parse(head, v, sk)) {}
             else if (!parse_num(head, v) || number_continues(r, s, p)) continue;
             out.push_back({int(s), int(e), digits(v, false) + U"." + frac, L.num_arabic, L.num_arabic, 3000, K_NUM});
             break;   // いちばん長い先頭だけ
@@ -1433,6 +1460,15 @@ void replay(const Lex& L, const std::vector<Ev>& evs, int off, const std::vector
 }
 }  // namespace typo
 
+// 読みに無い小さいかな (つ -> っ)・濁点や半濁点を足したかな (の゙・か゚)・アイヌ語のかな・変体仮名の 1 字か (記号の表の語)
+bool rare_kana(const ustr& s, const ustr& r) {
+    if (s.empty() || s.size() > 2 || s == r) return false;
+    static const ustr SMALL = U"ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ";
+    const char32_t c = s[0], m = s.back();
+    if (s.size() == 2) return (is_kana(c) || (c >= 0x30A1 && c <= 0x31FF)) && m >= 0x3099 && m <= 0x309C;
+    if ((c >= 0x31F0 && c <= 0x31FF) || (c >= 0x1B000 && c <= 0x1B16F)) return true;
+    return SMALL.find(c) != ustr::npos && !(r.size() == 1 && kata(r[0]) == kata(c));
+}
 // 記号・絵文字だけの語か (♪・☆・🌷。きまぐれオレンジ☆ロード のように字を含む語は別)
 bool symbol_word(const ustr& s) {
     bool sym = false;
@@ -1477,7 +1513,7 @@ std::vector<ustr> window_alts(const std::vector<AltReading>& alts, int n, int w,
 
 // alts: 読み全体の打ち直し (PC のキー配列、kkc_set_alt_readings)。あれば打ち間違いのエッジはローマ字の打ち直しでなくこれで作る
 std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = nullptr, const std::vector<ustr>* alts = nullptr,
-                        typo::WinCache* wc = nullptr) {
+                        typo::WinCache* wc = nullptr, bool with_typo = true) {
     std::vector<Edge> out;
     int n = int(r.size());
     std::vector<uint16_t> key;
@@ -1504,7 +1540,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
                         number_continues(r, size_t(s), size_t(e)))
                         continue;
                     // 記号・絵文字は読み全体に当たるときだけ (雪が🪇・♪が は要らない。ユーザー 2026-10-30)
-                    if ((s != 0 || e != n) && symbol_word(sf)) continue;
+                    if ((s != 0 || e != n) && (symbol_word(sf) || rare_kana(sf, r.substr(size_t(s), size_t(e - s))))) continue;
                     const int32_t c = has_latin_word(sf) ? en.cost - LATIN_WORD_BONUS : en.cost;
                     out.push_back({s, e, std::move(sf), en.lid, en.rid, c, K_DICT});
                 }
@@ -1573,7 +1609,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
         if (r[s] < U'0' || r[s] > U'9') { s++; continue; }
         int e = s;
         while (e < n && r[e] >= U'0' && r[e] <= U'9') e++;
-        if (e - s <= 16 && (r[s] != U'0' || e - s == 1)) {
+        if (e - s <= 16 && (r[s] != U'0' || e - s == 1) && !code_number(r, size_t(s), size_t(e))) {
             int64_t v = 0;
             for (int i = s; i < e; i++) v = v * 10 + int64_t(r[i] - U'0');
             // 文の中では打ったままの数字を先に (2000えん -> 2000円)、カンマ・単位まじりを次に。
@@ -1600,7 +1636,7 @@ std::vector<Edge> edges(const Lex& L, const ustr& r, const UserList* user = null
         for (int i = ed.s; i < ed.e; i++) if (!is_kana(r[i])) { ok = false; break; }
         if (ok) out.push_back(std::move(ed));
     }
-    if (L.typo) {   // かなだけの区間ごとに、打ち間違いを直した語のエッジ
+    if (L.typo && with_typo) {   // かなだけの区間ごとに、打ち間違いを直した語のエッジ
         typo::Ctx ctx;
         typo::build_ctx(L, out, n, ctx);
         std::vector<Edge> ty;
@@ -1712,18 +1748,15 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
     if (ctx.empty() || !is_kanji(ctx.back()) || r.empty()) return;
     if (!L.head_built) {   // 表記の先頭の字の索引を作る (よく使う語だけ: 辞書のコスト 7000 未満)
         L.head_built = true;
-        uint16_t rb[Lex::MAXR];
-        for (int i = 0; i < L.nread; i++) {
-            if (L.ver != 1) L.next_reading(i, rb);
-            for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++) {
-                const Ent en = L.ent(j);
-                if (en.slen < 1 || en.cost >= 7000) continue;   // 1 字の語も入れる (左の文脈の終わりが完成した語かを見るため)
-                const uint16_t* q = L.s_blob + en.soff;
-                bool kan = false;
-                for (int x = 0; x < en.slen && !kan; x++) kan = is_kanji(q[x]);
-                if (kan) L.head_idx[char32_t(q[0])].push_back({j, uint32_t(i)});
-            }
+        for (uint32_t j = 0; j < L.e_first[L.nread]; j++) {
+            const Ent en = L.ent(j);
+            if (en.slen < 1 || en.cost >= 7000) continue;   // 1 字の語も入れる (左の文脈の終わりが完成した語かを見るため)
+            const uint16_t* q = L.s_blob + en.soff;
+            bool kan = false;
+            for (int x = 0; x < en.slen && !kan; x++) kan = is_kanji(q[x]);
+            if (kan) L.head_idx[char32_t(q[0])].push_back(j);
         }
+        for (auto& kv : L.head_idx) kv.second.shrink_to_fit();
     }
     const int n = int(r.size());
     int best_j = 0;
@@ -1738,7 +1771,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
         if (it == L.head_idx.end()) continue;
         // 左の文脈の終わりがそれだけでよく使う語 (東京・会社) なら、語の切れ目で終わっているとみて続きを探さない (dev が 0.5 点落ちた)
         bool complete = false;
-        for (const auto& [j, ri] : it->second) {
+        for (const uint32_t j : it->second) {
             const Ent en = L.ent(j);
             if (en.slen != int(k) || en.cost >= 6000) continue;
             const uint16_t* q = L.s_blob + en.soff;
@@ -1747,7 +1780,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
             if (same) { complete = true; break; }
         }
         if (complete) continue;
-        for (const auto& [j, ri] : it->second) {
+        for (const uint32_t j : it->second) {
             const Ent en = L.ent(j);
             if (en.slen <= int(k)) continue;
             const uint16_t* q = L.s_blob + en.soff;
@@ -1755,7 +1788,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
             for (size_t x = 0; x < k && head; x++) head = q[x] == P[x];
             if (!head) continue;
             int rn = 0;
-            const uint16_t* rd = L.reading(int(ri), rn, rb);
+            const uint16_t* rd = L.reading(L.reading_of_ent(j), rn, rb);
             // 読みの終わりが今の読みの先頭 jj 字と同じ (前の k 字に読みが 1 字以上は残る)
             for (int jj = std::min(n, rn - int(k)); jj >= 1; jj--) {
                 bool tail = true;
@@ -2778,7 +2811,8 @@ struct kkc_engine {
     uint32_t lex_tag = 0;
     int index_used = 0;                         // 辞書の索引から指した中身 (1 = ブルームフィルタ、2 = 英単語)
     Pool pool;
-    std::unordered_map<int, std::vector<float>> prow[3];   // 版 5 の Pa・Pb・Pc の行 (使った文字だけ計算して覚える)
+    struct PRow { std::vector<float> v; uint32_t used = 0; };
+    std::unordered_map<int, PRow> prow[3];   // 版 5 の Pa・Pb・Pc の行 (使った文字だけ計算して覚える。trim_cache)
     double times[5] = {0, 0, 0, 0, 0};
     float typo_bias = 0;
     // 直しを候補の 1 位にする差 (1 字あたりのコスト)。kkc_set_typo_promote。200 で web の文 400 のうち 1 位を替えたのは 0、
@@ -2799,9 +2833,11 @@ struct kkc_engine {
     int char_filter = 7;   // 1 = 変体仮名・かなの拡張、2 = ヒエログリフ、4 = 麻雀牌・ドミノ・トランプ
     std::vector<std::pair<int, ustr>> suggest;   // (種類 KKC_SUGGEST_*, 表記)
     std::vector<int> typo_spans;   // 直前の変換の打ち間違いの直しのパスで、直したエッジの読みの区間 (始め, 終わり) の並び (kkc_typo_spans)
-    // 語の k は文脈に依らないので、打鍵をまたいで取っておく (表記+種別 -> K の行)。多くなったら捨てる
-    std::unordered_map<ustr, int> kcache;
+    // 語の k は文脈に依らないので、打鍵をまたいで取っておく (表記+種別 -> K の行)。多くなったら、しばらく使っていないものを捨てる
+    struct KRow { int id; uint32_t used; };
+    std::unordered_map<ustr, KRow> kcache;
     std::vector<float> K;
+    uint32_t tick = 0;   // scores を呼んだ回数 (used に入れて、最近使ったものを残す)
     std::vector<float> last_u;
     std::vector<uint8_t> heard_gap, heard_hlc;   // 12/09 次の kkc_convert_heard の間の段階・高低の確かさ (kkc_set_heard_extra)
     std::vector<Edge> ph_E;           // 直前の声の変換 (kkc_convert_phones・kkc_convert_heard) のラティス (スパンは音素の位置) と音素の数
@@ -3017,6 +3053,50 @@ void encode(kkc_engine* E, const std::vector<int>& tok, const std::vector<int>& 
     layernorm(x.data(), T, d, M.normw, M.normb, E->h.data());
 }
 
+// y += a·x。8 つずつ書くと -O2 でも SIMD になる (4 倍速い)。1 つずつ足すのと値は同じ
+void axpy(float a, const float* __restrict x, float* __restrict y, int n) {
+    int j = 0;
+    for (; j + 8 <= n; j += 8)
+        for (int k = 0; k < 8; k++) y[j + k] += a * x[j + k];
+    for (; j < n; j++) y[j] += a * x[j];
+}
+
+// 控え (語の k と文字の行) の数の上限。超えたら、最近使った順に半分だけ残す (1 度に全部捨てると、次の変換で作り直す分が重い)。
+// 1 つの変換で足すのは多くても千ほどなので、K の確保は 8192 行 (4MB)、行は 13MB ほどに収まる
+constexpr size_t KCACHE_MAX = 7000, PROW_MAX = 12000;
+void trim_cache(kkc_engine* E) {
+    auto half = [](std::vector<uint32_t>& t) {   // 残すもののうち、いちばん前に使った時
+        std::nth_element(t.begin(), t.begin() + long(t.size() / 2), t.end());
+        return t[t.size() / 2];
+    };
+    std::vector<uint32_t> t;
+    if (E->kcache.size() > KCACHE_MAX) {
+        for (auto& kv : E->kcache) t.push_back(kv.second.used);
+        const uint32_t lim = half(t);
+        std::vector<int*> keep(E->kcache.size(), nullptr);   // K の行 -> 残す語
+        for (auto it = E->kcache.begin(); it != E->kcache.end();) {
+            if (it->second.used < lim) { it = E->kcache.erase(it); continue; }
+            keep[size_t(it->second.id)] = &it->second.id;
+            ++it;
+        }
+        const size_t dk = size_t(E->m.dk);
+        int n = 0;
+        for (size_t i = 0; i < keep.size(); i++) {   // K を前に詰める
+            if (!keep[i]) continue;
+            std::copy_n(E->K.begin() + long(i * dk), dk, E->K.begin() + long(size_t(n) * dk));
+            *keep[i] = n++;
+        }
+        E->K.resize(size_t(n) * dk);
+    }
+    if (E->prow[0].size() + E->prow[1].size() + E->prow[2].size() > PROW_MAX) {
+        t.clear();
+        for (auto& c : E->prow) for (auto& kv : c) t.push_back(kv.second.used);
+        const uint32_t lim = half(t);
+        for (auto& c : E->prow)
+            for (auto it = c.begin(); it != c.end();) it = it->second.used < lim ? c.erase(it) : std::next(it);
+    }
+}
+
 // エッジごとの u (学習側の forward_u と同じ)
 void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::vector<float>& u) {
     const Model& M = E->m;
@@ -3058,13 +3138,14 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
     // 語ごとの k (表記と種別で 1 つ。打鍵をまたいで取っておく)
     auto& word_id = E->kcache;
     auto& K = E->K;
-    if (word_id.size() > 30000) { word_id.clear(); K.clear(); }
+    trim_cache(E);
+    const uint32_t tick = ++E->tick;
     auto word_k = [&](const Edge& e) {
         ustr key = e.surf;
         key.push_back(char32_t(0x110000 + e.kind));
         if (e.mark) key.push_back(char32_t(0x120000 + e.mark));
         auto it = word_id.find(key);
-        if (it != word_id.end()) return it->second;
+        if (it != word_id.end()) { it->second.used = tick; return it->second.id; }
         const int nc = int(e.surf.size());
         OPC(OP_WORDK, 1); OPC(OP_ELEM, (nc + 7ull) * d);
         const float inv = 1.0f / float(std::max(nc, 1));
@@ -3076,7 +3157,7 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
             auto prow = [&](int part, int v) -> const float* {
                 auto& cache = E->prow[part];
                 auto it = cache.find(v);
-                if (it != cache.end()) return it->second.data();
+                if (it != cache.end()) { it->second.used = tick; return it->second.v.data(); }
                 OPC(OP_PROW, 1); OPC(OP_MAC_F32, (unsigned long long)d * d); OPC(OP_WBYTES, (unsigned long long)d * d * 4);
                 std::vector<float> out(size_t(d), 0.0f);
                 const float* er = M.emb.row(v, tbuf.data());
@@ -3084,15 +3165,13 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
                 for (int i = 0; i < d; i++) {
                     const float x = er[i];
                     if (x == 0.0f) continue;
-                    const float* wr = W0 + size_t(i) * d;
-                    for (int j = 0; j < d; j++) out[size_t(j)] += x * wr[j];
+                    axpy(x, W0 + size_t(i) * d, out.data(), d);
                 }
-                return cache.emplace(v, std::move(out)).first->second.data();
+                return cache.emplace(v, kkc_engine::PRow{std::move(out), tick}).first->second.v.data();
             };
             for (int j = 0; j < d; j++) hid[j] = 0;
             for (char32_t c : e.surf) {
-                const float* p = prow(0, M.vid(c));
-                for (int j = 0; j < d; j++) hid[j] += p[j];
+                axpy(1.0f, prow(0, M.vid(c)), hid.data(), d);
             }
             const float* pb = prow(1, M.vid(e.surf.front()));
             const float* pc = prow(2, M.vid(e.surf.back()));
@@ -3120,7 +3199,7 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
         int id = int(K.size() / dk);
         K.resize(K.size() + dk);
         linear(nullptr, hid.data(), 1, d, M.k2w, dk, M.k2b, dk, K.data() + size_t(id) * dk);
-        word_id[key] = id;
+        word_id[key] = {id, tick};
         return id;
     };
     u.resize(ed.size());
@@ -3228,13 +3307,29 @@ int nbest(const Lex& L, const std::vector<Edge>& E, int n, const float* u, doubl
     std::vector<int> path;
     res.clear();
     if (top2) { top2[0] = 0; top2[1] = 1e18; }
-    for (auto& f : fin) {
-        path.clear();
+    auto trace = [&](const Cand& f, std::vector<int>& p, ustr& surf) {
+        p.clear();
+        surf.clear();
         int j = f.j, r = f.r;
-        while (j >= 0) { path.push_back(j); const Cand& c = best[j][r]; j = c.j; r = c.r; }
+        while (j >= 0) { p.push_back(j); const Cand& c = best[j][r]; j = c.j; r = c.r; }
+        for (auto it = p.rbegin(); it != p.rend(); ++it) surf += E[*it].surf;
+    };
+    // かなのまま置いた 1 字の数。辞書の語の途中で切れた経路 (立て|る・こ|れ) を見分ける
+    auto loose = [&](const std::vector<int>& p) { return std::count_if(p.begin(), p.end(), [&](int i) { return E[i].kind == K_KANA; }); };
+    for (auto& f : fin) {
         ustr surf;
-        for (auto it = path.rbegin(); it != path.rend(); ++it) surf += E[*it].surf;
+        trace(f, path, surf);
         if (!seen.insert(surf).second) continue;
+        // 同じ文になる経路のうち、1 字のかなに切れていないものを 1 位の区切りにする (点数は区切りの正しさまでは見ていない)
+        if (res.empty() && segs && loose(path) > 0) {
+            std::vector<int> p2;
+            ustr s2;
+            auto left = loose(path);
+            for (auto& g : fin) {
+                trace(g, p2, s2);
+                if (s2 == surf && loose(p2) < left) { left = loose(p2); path = p2; }
+            }
+        }
         if (segs) {
             if (res.empty()) tl_paths.clear();
             PathInfo pi{f.c, {}};
@@ -3398,6 +3493,9 @@ KKC_API kkc_engine* kkc_open_index(const void* lex, size_t lex_size, const void*
             e->qw.push_back(quantize(w.l1w, M.d, M.ff));
             e->qw.push_back(quantize(w.l2w, M.ff, M.d));
         }
+        // float に戻した重み (版 5 以降) は、整数版があればもう使わない
+        std::vector<std::vector<float>>().swap(e->m.own);
+        for (LayerW& w : e->m.L) w.inw = w.outw = w.l1w = w.l2w = nullptr;
     }
 #endif
     return e;
@@ -3517,7 +3615,7 @@ ustr with_commas_in(const ustr& t) {
         while (j < t.size() && dig(t[j])) j++;
         const ustr run = t.substr(i, j - i);
         const bool edge = (i > 0 && (t[i - 1] == U',' || t[i - 1] == U'.')) || (j < t.size() && (t[j] == U',' || t[j] == U'.' || t[j] == U'年'));
-        if (run.size() >= 4 && !edge) { out += with_commas(run); changed = true; }
+        if (run.size() >= 4 && !edge && !code_number(t, i, j)) { out += with_commas(run); changed = true; }
         else out += run;
         i = j;
     }
@@ -3556,7 +3654,7 @@ ustr kanjize(const ustr& top) {
         const ustr ds = top.substr(i, j - i);
         const char32_t pv = i ? top[i - 1] : 0, nx = j < top.size() ? top[j] : 0;
         const bool skip = ds.size() > 16 || (ds.size() > 1 && dig(ds[0]) == 0) || pv == U'.' || nx == U'.' || pv == U',' || nx == U',' ||
-                          (pv < 0x80 && std::isalpha(int(pv))) || (nx < 0x80 && std::isalpha(int(nx)));
+                          (pv < 0x80 && std::isalpha(int(pv))) || (nx < 0x80 && std::isalpha(int(nx))) || code_number(top, i, j);
         if (skip) out += ds;
         else { ustr d2; for (char32_t c : ds) d2 += char32_t(U'0' + dig(c)); out += num(d2); changed = true; }
         i = j;
@@ -3564,20 +3662,56 @@ ustr kanjize(const ustr& top) {
     return changed ? out : ustr();
 }
 
+// 助数詞の読みと、その表記の先頭の字 (読みだけで決めると 二次元 -> 2次元 になる)
+const std::pair<ustr, ustr> COUNTERS[] = {
+    {U"がつ", U"月"}, {U"にち", U"日"}, {U"じ", U"時"}, {U"ふん", U"分"}, {U"ぷん", U"分"}, {U"びょう", U"秒"},
+    {U"ねん", U"年"}, {U"えん", U"円"}, {U"にん", U"人"}, {U"かい", U"回階"}, {U"こ", U"個"}, {U"ほん", U"本"},
+    {U"ぼん", U"本"}, {U"ぽん", U"本"}, {U"まい", U"枚"}, {U"さい", U"歳才"}, {U"けん", U"件軒"}, {U"ばい", U"倍"},
+    {U"ぱーせんと", U"パ%"}, {U"ぺーじ", U"ペ頁"}, {U"めーとる", U"メm"}, {U"きろ", U"キk"}, {U"せんち", U"センc"},
+    {U"ぐらむ", U"グg"}, {U"どる", U"ド"}, {U"しゅうかん", U"週"}, {U"かげつ", U"かカ ヶヵ箇"}, {U"ひき", U"匹"},
+    {U"びき", U"匹"}, {U"ぴき", U"匹"}, {U"さつ", U"冊"}, {U"とう", U"頭"}, {U"わ", U"羽話"}, {U"てん", U"点"}};
+
+// 読み r[s..e) が 数 + 助数詞 (いっぽん・よじ・ろっぴき) なら、その助数詞の表記の先頭の字。数は v に。違えば空
+ustr counter_reading(const ustr& r, size_t s, size_t e, int64_t& v) {
+    for (const auto& c : COUNTERS) {
+        const size_t k = c.first.size();
+        if (e < s + k + 1 || r.compare(e - k, k, c.first) != 0) continue;
+        const ustr head = r.substr(s, e - s - k);
+        bool sk;
+        if (parse_num(head, v) || parse(head, v, sk) || (ends_with(head, U"よ") && parse_num(head + U"ん", v))) return c.second;   // よじ・よにん
+    }
+    return ustr();
+}
+
+// 読みの r0・表記の s0 から始まる辞書の 1 語で、数と助数詞 (s1 まで) より長いもの (六本木・三回忌・二人三脚) の字数。無ければ 0。
+// 二時間・三年生のように、どの数でも作れる語は辞書で数の品詞なので当たらない。円・月 (百円均一・四月一日) も見ない。
+// names_only = 人名・地名だけ
+size_t number_word(const Lex& L, const ustr& r, size_t r0, const ustr& top, size_t s0, size_t s1, bool names_only) {
+    if (s1 >= top.size() || top[s1 - 1] == U'円' || top[s1 - 1] == U'月') return 0;
+    size_t best = 0;
+    std::vector<uint16_t> key;
+    for (size_t e = r0; e < r.size() && e - r0 < size_t(L.max_word) && is_kana(r[e]); e++) {
+        key.push_back(uint16_t(r[e]));
+        uint32_t a, b;
+        if (!L.find(key.data(), int(key.size()), a, b)) continue;
+        for (uint32_t j = a; j < b; j++) {
+            const Ent en = L.ent(j);
+            const bool name = en.lid >= 1921 && en.lid <= 1924, word = en.lid == 1841 || en.lid == 1851 || en.lid == 1920 || en.lid == 1929;
+            if (!name && (names_only || !word)) continue;
+            const ustr sf = from16(L.s_blob + en.soff, en.slen);
+            if (sf.size() > std::max(best, s1 - s0) && top.compare(s0, sf.size(), sf) == 0) best = sf.size();
+        }
+    }
+    return best;
+}
+
 // 1 位の漢数字をアラビア数字にした候補 (二千兆円 -> 2000兆円、六月二十日 -> 6月20日)。無ければ空。
 // モデルの学習データでは半角数字の読みが数字のまま (かなでない) だったので、モデルは かなの数 -> アラビア数字 を学んでおらず、
 // 数をいつも漢数字にしていた。語の区切り (segs) の先頭で、読みが数として読めて、表記がその漢数字で始まる所だけ変える。
 // 変えるのは 100 以上で読み 3 字以上の数 (にせんにじゅうろく) か、2 以上の数のすぐ後ろに助数詞が続く所 (さんにん・ろくがつ)。
 // 1 (一度・一番・一日) と、ど・ばん・だい (二度と・二晩・二代)、助数詞の無い 2 桁 (十一) は変えない
-ustr arabicize(const ustr& r, const ustr& top, const std::vector<SegInfo>& segs) {
-    // 助数詞の読みと、その表記の先頭の字 (読みだけで決めると 二次元 -> 2次元 になる)
-    static const std::pair<ustr, ustr> COUNTERS[] = {
-        {U"がつ", U"月"}, {U"にち", U"日"}, {U"じ", U"時"}, {U"ふん", U"分"}, {U"ぷん", U"分"}, {U"びょう", U"秒"},
-        {U"ねん", U"年"}, {U"えん", U"円"}, {U"にん", U"人"}, {U"かい", U"回階"}, {U"こ", U"個"}, {U"ほん", U"本"},
-        {U"ぼん", U"本"}, {U"ぽん", U"本"}, {U"まい", U"枚"}, {U"さい", U"歳才"}, {U"けん", U"件軒"}, {U"ばい", U"倍"},
-        {U"ぱーせんと", U"パ%"}, {U"ぺーじ", U"ペ頁"}, {U"めーとる", U"メm"}, {U"きろ", U"キk"}, {U"せんち", U"センc"},
-        {U"ぐらむ", U"グg"}, {U"どる", U"ド"}, {U"しゅうかん", U"週"}, {U"かげつ", U"かカ ヶヵ箇"}, {U"ひき", U"匹"},
-        {U"びき", U"匹"}, {U"ぴき", U"匹"}, {U"さつ", U"冊"}, {U"とう", U"頭"}, {U"わ", U"羽話"}, {U"てん", U"点"}};
+// 辞書に漢数字のままの 1 語で載っている所 (六本木・三回忌・二人三脚) は変えない。words = true なら、人名・地名のほかは変える (2 位に出す)
+ustr arabicize(const Lex& L, const ustr& r, const ustr& top, const std::vector<SegInfo>& segs, bool words) {
     static const ustr NUMK = U"〇一二三四五六七八九十百千万億兆";
     // 日の特別な読み。月のすぐ後ろのときだけ (5月三日 と混ざらないように。月の無い 一日 (ついたち) はそのまま)
     static const std::pair<ustr, int> DAYS[] = {
@@ -3636,6 +3770,11 @@ ustr arabicize(const ustr& r, const ustr& top, const std::vector<SegInfo>& segs)
                 if (starts_with(r, pe, c.first) && s0 + kj.size() < top.size() &&
                     c.second.find(top[s0 + kj.size()]) != ustr::npos) { ok = true; break; }
         if (!ok) continue;
+        if (const size_t w = number_word(L, r, r0, top, s0, s0 + kj.size() + 1, words)) {
+            out += top.substr(cur, s0 + w - cur);
+            cur = s0 + w;
+            continue;
+        }
         out += top.substr(cur, s0 - cur);
         out += v >= 10000 ? unit_mixed(v, false) : digits(v, false);
         cur = s0 + kj.size();
@@ -3866,6 +4005,16 @@ std::vector<ustr> date_candidates(const ustr& r) {
         }
         return false;
     };
+    // 月を足した日。その月に無い日は月末に (5/31 の 1 か月前 -> 4/30。mktime に任せると 5/1 になり、月まで変わる)
+    auto add_months = [&](int months) {
+        const std::tm t0 = local(now);
+        std::tm t = t0;
+        t.tm_mon += months;
+        t.tm_hour = 12;
+        time_t tt = std::mktime(&t);
+        if (t.tm_mday != t0.tm_mday) tt -= time_t(t.tm_mday) * 86400;
+        return tt;
+    };
     auto put_date = [&](time_t t) {
         const std::tm tm = local(t);
         const int y = tm.tm_year + 1900, m = tm.tm_mon + 1, dd = tm.tm_mday;
@@ -3973,10 +4122,7 @@ std::vector<ustr> date_candidates(const ustr& r) {
         int64_t v;
         if ((ends_with(body, U"かげつ") || ends_with(body, U"かげつかん")) && numof(body.substr(0, body.find(U"かげつ")), v) && v >= 1 && v <= 36) {
             // らいげつ と同じく月で (さんかげつご -> 1月・2027年1月)。日まで要るとき用に日付も後ろに
-            std::tm t = local(now);
-            t.tm_mon += int(v) * suf.second;
-            t.tm_hour = 12;
-            const time_t tt = std::mktime(&t);
+            const time_t tt = add_months(int(v) * suf.second);
             const std::tm u = local(tt);
             out.push_back(num(u.tm_mon + 1) + U"月");
             out.push_back(num(u.tm_year + 1900) + U"年" + num(u.tm_mon + 1) + U"月");
@@ -3985,10 +4131,7 @@ std::vector<ustr> date_candidates(const ustr& r) {
         }
         if (ends_with(body, U"ねん") && numof(body.substr(0, body.size() - 2), v) && v >= 1 && v <= 30) {
             // らいねん と同じく年で (いちねんご -> 2027年・令和9年)。日付も後ろに
-            std::tm t = local(now);
-            t.tm_year += int(v) * suf.second;
-            t.tm_hour = 12;
-            const time_t tt = std::mktime(&t);
+            const time_t tt = add_months(int(v) * 12 * suf.second);
             const int Y = local(tt).tm_year + 1900;
             out.push_back(num(Y) + U"年");
             if (Y >= 2019) out.push_back(U"令和" + (Y == 2019 ? ustr(U"元") : num(Y - 2018)) + U"年");
@@ -4019,7 +4162,9 @@ std::vector<ustr> date_candidates(const ustr& r) {
             t.tm_mon += mo.second;
             t.tm_mday = d;
             t.tm_hour = 12;
-            put_date(std::mktime(&t));
+            const time_t tt = std::mktime(&t);
+            if (t.tm_mday != d) return out;   // その月に無い日 (来月 31 日)
+            put_date(tt);
             return out;
         }
     }
@@ -4147,7 +4292,7 @@ static void prefer_by_context(kkc_engine* e, std::vector<Edge>& E, const ustr& r
 static int count_bucket(int n) { return n <= 0 ? 0 : n == 1 ? 1 : n == 2 ? 2 : n <= 4 ? 3 : n <= 9 ? 4 : n <= 19 ? 5 : 6; }
 static int rate_bucket(double s) { return s < .2 ? 1 : s < .4 ? 2 : s < .6 ? 3 : s < .8 ? 4 : 5; }
 
-static void personalize(kkc_engine* e, std::vector<Edge>& E) {
+static void personalize(kkc_engine* e, const ustr& r, std::vector<Edge>& E) {
     if (!e->var.empty()) {   // ラティスに表記ゆれの候補を足す (同じ区間に同じ表記があれば足さない)
         std::unordered_set<ustr> have;
         auto key = [](const Edge& x) { ustr k = x.surf; k.push_back(char32_t(0x110000 + x.s)); k.push_back(char32_t(0x110000 + x.e)); return k; };
@@ -4157,6 +4302,8 @@ static void personalize(kkc_engine* e, std::vector<Edge>& E) {
             if (E[i].kind == K_TYPO || E[i].kind == K_LATIN) continue;
             auto v = e->var.find(E[i].surf);
             if (v == e->var.end()) continue;
+            // 漢字の形は、この区間の読みが対のかなの形と同じときだけ (読みの違う 簾 (す) を すだれ に、他 (た) を ほか に替えていた)
+            if (v->second.kanji && v->second.other != r.substr(size_t(E[i].s), size_t(E[i].e - E[i].s))) continue;
             Edge ne = E[i];
             ne.surf = v->second.other;
             ne.kind = K_DICT;
@@ -4198,7 +4345,7 @@ KKC_API int kkc_path_variants(kkc_engine* e, const uint16_t* reading, int nr, co
     if (!e || e->var.empty() || nr <= 0 || nt <= 0) return 0;
     const ustr r = from16(reading, size_t(nr)), t = from16(text, size_t(nt));
     std::vector<Edge> E = edges(e->lex, r, &e->user);
-    personalize(e, E);
+    personalize(e, r, E);
     const int n = int(r.size()), G = int(t.size());
     std::vector<std::vector<int>> by_start(size_t(n) + 1);
     for (int i = 0; i < int(E.size()); i++) by_start[size_t(E[i].s)].push_back(i);
@@ -4247,13 +4394,21 @@ KKC_API int kkc_path_variants(kkc_engine* e, const uint16_t* reading, int nr, co
     return w;
 }
 
+static bool has_tofu(const ustr& s, int cf) {
+    for (char32_t ch : s)
+        if (((cf & 1) && ch >= 0x1B000 && ch <= 0x1B16F) || ((cf & 2) && ch >= 0x13000 && ch <= 0x1345F) ||
+            ((cf & 4) && ch >= 0x1F000 && ch <= 0x1F0FF && ch != 0x1F004 && ch != 0x1F0CF))
+            return true;
+    return false;
+}
+
 // 確定した文を読みのラティスの上でたどり、その文になる経路のうちコスト (語 + つながり) のいちばん低いものの語ごとに
 // 読みの終わり・表記の長さ (UTF-16)・品詞の左右 ID を返す (学習を品詞ごとに分ける。2026-11-06)。返り値は語の数 (経路が無ければ 0)
-KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
-                         int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap) {
+static int path_pos_in(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
+                       int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap, bool with_typo) {
     if (!e || nr <= 0 || nt <= 0) return 0;
     const ustr r = from16(reading, size_t(nr)), t = from16(text, size_t(nt));
-    std::vector<Edge> E = edges(e->lex, r, &e->user);
+    std::vector<Edge> E = edges(e->lex, r, &e->user, nullptr, nullptr, with_typo);
     const Lex& L = e->lex;
     const int n = int(r.size()), G = int(t.size());
     const size_t W = size_t(G) + 1;
@@ -4316,6 +4471,13 @@ KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const u
         rids[q] = x.rid;
     }
     return int(path.size());
+}
+
+// 打ち間違いの直しのエッジは作るのが重い (この関数の時間のほとんど) ので、打ったとおりの読みで経路が無いときだけ足す
+KKC_API int kkc_path_pos(kkc_engine* e, const uint16_t* reading, int nr, const uint16_t* text, int nt,
+                         int32_t* ends, int32_t* l16, int32_t* lids, int32_t* rids, int cap) {
+    const int n = path_pos_in(e, reading, nr, text, nt, ends, l16, lids, rids, cap, false);
+    return n != 0 || !e || !e->lex.typo ? n : path_pos_in(e, reading, nr, text, nt, ends, l16, lids, rids, cap, true);
 }
 
 KKC_API int kkc_set_variants(kkc_engine* e, const uint16_t* tsv, int n) {
@@ -4394,6 +4556,37 @@ bool typo_spans_are_words(const Lex&, const UserList& user, const ustr& reading,
     return false;
 }
 
+// 直しを 1 位にするのに要る差の倍率。正しく打った文を別の文に直さないように、打ったままの読みがもっともらしいときは多く求める:
+// 読み全体がちょうど辞書の語 (ねいき = 寝息、げざい = 下剤) なら 1 位にしない (提案には出す)。
+// 打ったままの道が、直した所を通る道 (TYPO_COST 込み) より TYPO_PLAIN 以上は高くない所 (怒って言う人 → 怒っている人) は倍。
+// 離れた所をいくつも直すときは、その数だけ。英字の残る所 (ありgsとう) は明らかな打ち間違いなので、打ったままの道は見ない
+const double TYPO_PLAIN = 1600, TYPO_PLAIN_NEED = 2;
+double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const std::vector<std::pair<int, int>>& spans, const std::vector<ustr>& surfs) {
+    std::vector<uint16_t> key;
+    to16(r, key);
+    uint32_t a, b;
+    if (L.find(key.data(), int(key.size()), a, b))
+        for (uint32_t j = a; j < b; j++) {
+            const Ent en = L.ent(j);
+            if (en.cost < ENG_COST && !pict_word(L, en)) return 1e9;
+        }
+    std::vector<Edge> plain;
+    for (const Edge& ed : E) if (ed.kind != K_TYPO) plain.push_back(ed);
+    typo::Ctx c;
+    typo::build_ctx(L, plain, int(r.size()), c);
+    double need = 1;
+    for (size_t i = 0; i < spans.size(); i++) {
+        const auto [s, t] = spans[i];
+        if (!std::all_of(r.begin() + s, r.begin() + t, is_kana)) continue;
+        double best = 1e18;
+        for (const Edge& ed : E)
+            if (ed.kind == K_TYPO && ed.s == s && ed.e == t && ed.surf == surfs[i])
+                best = std::min(best, typo::through(L, plain, c, s, t, ed.lid, ed.rid, ed.cost));
+        if (c.best - best < TYPO_PLAIN) { need = TYPO_PLAIN_NEED; break; }
+    }
+    return need * double(std::max<size_t>(1, spans.size()));
+}
+
 KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint16_t* kana, int nk,
                         int maxout, int use_model, uint16_t* out, int cap) {
     if (!e) return -2;
@@ -4460,7 +4653,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         }
         for (auto& ed : lat) E.push_back(std::move(ed));
     }
-    if (M.n_user > 0 || M.n_style > 0) personalize(e, E);   // M5: 表記ゆれの候補と、エッジごとのマーク
+    if (M.n_user > 0 || M.n_style > 0) personalize(e, r, E);   // M5: 表記ゆれの候補と、エッジごとのマーク
     e->times[0] = ms_since(t0);
     std::vector<ustr> res;
     e->suggest.clear();
@@ -4553,6 +4746,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
             nbest(e->lex, E, n, e->last_u.data(), M.beta, M.gamma, 1, 1, ty, &tsegs, tyc);
             // 直したエッジの読みの区間 (打った綴りの帯で、直したキーだけ色を変えるため)
             std::vector<std::pair<int, int>> spans;
+            std::vector<ustr> span_surfs;
             if (!ty.empty()) {
                 size_t ci = 0;
                 int s0 = 0;
@@ -4560,7 +4754,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                     ustr sf;
                     for (int u16n = 0; ci < ty[0].size() && u16n < sg.l16; ci++) { sf.push_back(ty[0][ci]); u16n += ty[0][ci] > 0xFFFF ? 2 : 1; }
                     for (const Edge& ed : E)
-                        if (ed.kind == K_TYPO && ed.s == s0 && ed.e == sg.e && ed.surf == sf) { spans.push_back({s0, sg.e}); break; }
+                        if (ed.kind == K_TYPO && ed.s == s0 && ed.e == sg.e && ed.surf == sf) { spans.push_back({s0, sg.e}); span_surfs.push_back(sf); break; }
                     s0 = sg.e;
                 }
             }
@@ -4606,9 +4800,19 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                 // (ユーザー 2026-10-23「長く打ちすぎると前の方の誤字訂正が戻ってしまう」)。割るのは 12 字まで
                 e->typo_margin = (e->last_cost[0] - tyc[0]) / std::clamp(n, 1, 12);
                 if (!ty.empty() && !res.empty() && ty[0] != res[0]) {
-                    if (e->typo_margin >= e->typo_promote) {
+                    // 直した所が、打ったままで 数 + 助数詞 (いっぽん・よじ・きゅうにん) と読めるなら打ち間違いとは言い切れない。提案にとどめる
+                    bool counted = false;
+                    for (const auto& sp : spans) {
+                        int64_t v;
+                        const size_t s = size_t(sp.first), t = size_t(sp.second);
+                        counted = counted || !counter_reading(r, s, t, v).empty() ||
+                                  (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
+                    }
+                    if (!counted && e->typo_margin >= e->typo_promote &&
+                        e->typo_margin >= e->typo_promote * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
+                        e->last_segs = tsegs;   // 語の区切りも直した道のもの (打ったままの道の区切りで表記を切ると、読みと表記がずれる)
                         // 1 位にした直しは種類 8 で知らせる (呼ぶ側が “ ” で囲んで、直した形だと分かるように。提案の帯には出さない)
                         e->suggest.push_back({KKC_SUGGEST_TYPO_TOP, ty[0]});
                     } else {
@@ -4619,9 +4823,28 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         } else {
             nbest(e->lex, E, n, e->last_u.data(), M.beta, M.gamma, 10, maxout, res, &e->last_segs, e->last_cost);
         }
+        // 数 + 助数詞の読み (よじ・じゅっこ・はっぴき) で、1 位が辞書に無い、かなのままの形のときは、候補にある漢数字の形 (十個) を 1 位に
+        // (下でアラビア数字にする)。前に文があると ハッピき・ハッピ来・六ぴき のように一部だけかなの形が 1 位になるので、それも見る
+        const bool small_tu = r.find(U'っ') != ustr::npos;   // じゅっ・ろっ・はっ + 助数詞は、ほかの語の読みになりにくい
+        const bool kana_top = !res.empty() && (res[0] == r || res[0] == to_kata(r) ||   // 例: ジュッコ
+                                               (small_tu && std::any_of(res[0].begin(), res[0].end(), is_kana_cp)));
+        if (kana_top &&
+            std::none_of(E.begin(), E.end(), [&](const Edge& ed) { return ed.kind == K_DICT && ed.s == 0 && ed.e == n && ed.surf == res[0]; })) {
+            int64_t v = 0;
+            const ustr heads = counter_reading(r, 0, size_t(n), v);
+            for (char32_t head : heads) {
+                auto it = std::find(res.begin(), res.end(), kanji(v) + head);
+                if (v >= 2 && it == res.end() && small_tu && heads.size() == 1) it = res.insert(res.end(), kanji(v) + head);   // 前の文によっては候補にも無い
+                if (v < 2 || it == res.end()) continue;
+                std::rotate(res.begin(), it, it + 1);
+                res.insert(res.begin(), digits(v, false) + head);
+                e->last_segs = {{n, int(res[0].size()), e->lex.num_arabic, e->lex.noun}};
+                break;
+            }
+        }
         if (!res.empty()) {
             // アラビア数字を 1 位、元の漢数字を 2 位、カンマつき (5,000兆円) を 3 位に
-            const ustr ar = arabicize(r, res[0], e->last_segs);
+            const ustr ar = arabicize(e->lex, r, res[0], e->last_segs, false), arw = arabicize(e->lex, r, res[0], e->last_segs, true);
             const ustr arc = with_commas_in(ar.empty() ? res[0] : ar);
             auto place = [&](const ustr& c, size_t rank) {
                 auto it = std::find(res.begin(), res.end(), c);
@@ -4629,6 +4852,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                 res.insert(res.begin() + std::min(rank, res.size()), c);
             };
             if (!ar.empty()) place(ar, 0);
+            if (!arw.empty() && arw != ar) place(arw, 1);
             // 数字を全部漢数字にした形 (十月二十七日) を 3 位までに。1 位が数字のときだけ (縦書き・手紙で使う)
             const ustr kj = kanjize(res.empty() ? ustr() : res[0]);
             if (!kj.empty() && std::find(res.begin(), res.begin() + std::min<size_t>(3, res.size()), kj) == res.begin() + std::min<size_t>(3, res.size()))
@@ -4644,12 +4868,15 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
             // 辞書の順は、読み全体で 1 語の語 (Mozc の単語の候補) を、文頭・文末とのつなぎを足したコストの順に先に。
             // 語のつなぎ (は死・は歯) はその後ろ
             std::vector<std::pair<int, ustr>> whole;
-            for (const Edge& ed : E)
+            // 打ち間違いのエッジは使わない (打ったとおりの読みでない語 (かれ の され・よむ の よう) が 4 位に並んでいた。直しは提案に出す)
+            std::vector<Edge> Ed;
+            for (const Edge& ed : E) if (ed.kind != K_TYPO) Ed.push_back(ed);
+            for (const Edge& ed : Ed)
                 if (ed.s == 0 && ed.e == n)
                     whole.push_back({e->lex.conn(0, ed.lid) + ed.cost + e->lex.conn(ed.rid, 0), ed.surf});
             std::stable_sort(whole.begin(), whole.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             std::vector<ustr> dict, merged;
-            nbest(e->lex, E, n, nullptr, 1.0, 1.0, 10, maxout, dict);
+            nbest(e->lex, Ed, n, nullptr, 1.0, 1.0, 10, maxout, dict);
             std::unordered_set<ustr> seen;
             auto add = [&](const ustr& s) { if (int(merged.size()) < maxout && seen.insert(s).second) merged.push_back(s); };
             for (size_t i = 0; i < res.size() && int(i) < SHORT_KEEP_MODEL; i++) add(res[i]);
@@ -4906,14 +5133,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
     // 端末のフォントに無く豆腐 (□) になる字を含む候補は出さない (2026-10-09 HarmonyOS で 𛀂 が豆腐に):
     // 変体仮名・かなの拡張 (U+1B000-1B16F)、ヒエログリフ (U+13000-1345F)、麻雀牌・ドミノ・トランプ (U+1F000-1F0FF、絵文字の 🀄 🃏 は残す)
     {
-        const int cf = e->char_filter;
-        auto tofu = [cf](const ustr& c) {
-            for (char32_t ch : c)
-                if (((cf & 1) && ch >= 0x1B000 && ch <= 0x1B16F) || ((cf & 2) && ch >= 0x13000 && ch <= 0x1345F) ||
-                    ((cf & 4) && ch >= 0x1F000 && ch <= 0x1F0FF && ch != 0x1F004 && ch != 0x1F0CF))
-                    return true;
-            return false;
-        };
+        auto tofu = [cf = e->char_filter](const ustr& c) { return has_tofu(c, cf); };
         res.erase(std::remove_if(res.begin(), res.end(), tofu), res.end());
         e->suggest.erase(std::remove_if(e->suggest.begin(), e->suggest.end(), [&](const std::pair<int, ustr>& x) { return tofu(x.second); }),
                          e->suggest.end());
@@ -4944,11 +5164,14 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
     }
     // 数字の後の「度」は ℃ の形も候補に (ななじゅうどで -> 70度で の直後に 70℃で。ユーザー 2026-10-14)
     for (size_t i = 0; i < res.size() && i < 3; i++) {
-        const ustr& c = res[i];
-        size_t p = c.find(U'度');
-        if (p == ustr::npos || p == 0 || !((c[p - 1] >= U'0' && c[p - 1] <= U'9') || (c[p - 1] >= 0xFF10 && c[p - 1] <= 0xFF19))) continue;
-        ustr v = c;
-        v[p] = U'℃';
+        ustr v = res[i];
+        // 数字の後でない 度 (温度・今度) は飛ばして探す。3度目 は回数なので替えない
+        for (size_t p = 1; p < v.size(); p++) {
+            const char32_t d = v[p - 1];
+            const bool digit = (d >= U'0' && d <= U'9') || (d >= 0xFF10 && d <= 0xFF19);
+            if (v[p] == U'度' && digit && (p + 1 == v.size() || v[p + 1] != U'目')) v[p] = U'℃';
+        }
+        if (v == res[i]) continue;
         if (std::find(res.begin(), res.end(), v) == res.end()) res.insert(res.begin() + long(i) + 1, v);
         break;
     }
@@ -5282,6 +5505,33 @@ KKC_API int kkc_has_word(kkc_engine* e, const uint16_t* r, int nr, const uint16_
     return 0;
 }
 
+KKC_API int kkc_words_of(kkc_engine* e, const uint16_t* r, int nr, int maxout, uint16_t* out, int cap) {
+    if (!e || nr <= 0) return 0;
+    uint32_t a, b;
+    if (!e->lex.find(r, nr, a, b)) return 0;
+    std::vector<std::pair<int32_t, ustr>> found;
+    for (uint32_t j = a; j < b; j++) {
+        const Ent en = e->lex.ent(j);
+        if (en.cost >= ENG_COST || pict_word(e->lex, en)) continue;
+        ustr s = from16(e->lex.s_blob + en.soff, en.slen);
+        if (!has_tofu(s, e->char_filter)) found.push_back({en.cost, std::move(s)});
+    }
+    std::stable_sort(found.begin(), found.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+    std::unordered_set<ustr> seen;
+    std::vector<uint16_t> buf;
+    int n = 0;
+    for (auto& f : found) {
+        if (n >= maxout) break;
+        if (!seen.insert(f.second).second) continue;
+        to16(f.second, buf);
+        buf.push_back(0);
+        n++;
+    }
+    if (int(buf.size()) > cap) return -1;
+    std::copy(buf.begin(), buf.end(), out);
+    return n;
+}
+
 KKC_API int kkc_latin_word(kkc_engine* e, const uint16_t* key, int nk, uint16_t* out, int cap) {
     if (!e || !e->latin || nk <= 0) return 0;
     std::string k;
@@ -5589,6 +5839,16 @@ static bool whole_word(int lid, int rid) {
     return (rid >= 1841 && rid <= 2056 && !(rid >= 1920 && rid <= 1929)) || (rid >= 2659 && rid <= 2671);
 }
 
+// 動詞の未然形 (Mozc の ID 577〜860 で、終わりがあ段) と形容詞の語幹・文語の形 (2388〜2590 で、い を足すと言い切る形) か
+template <class Listed>
+static bool unfinished(int lid, const ustr& sf, const Listed& listed) {
+    if (lid >= 2388 && lid <= 2590) return listed(sf + U"い");
+    if (lid < 577 || lid > 860) return false;
+    static const ustr A = U"かがさたなばまらわ", U = U"くぐすつぬぶむるう";
+    const size_t k = A.find(sf.back());
+    return k != ustr::npos && listed(sf.substr(0, sf.size() - 1) + U[k]);
+}
+
 // 予測で、打っていない性的な語・罵倒の語を足さない (ちゃっとえ → チャットエッチ が出た。ユーザー 2026-11-07)。
 // 表記にこの字列を含む語は、その読みを打っているとき (えっち まで打った) だけ出す。変換そのものには関わらない
 namespace {
@@ -5604,7 +5864,7 @@ const NgWord kNgPredict[] = {
     {u"ヌード", u"ぬーど"}, {u"全裸", u"ぜんら"}, {u"陰毛", u"いんもう"}, {u"陰部", u"いんぶ"}, {u"性器", u"せいき"},
     {u"性交", u"せいこう"}, {u"売春", u"ばいしゅん"}, {u"援交", u"えんこう"}, {u"援助交際", u"えんじょこうさい"}, {u"姦", u"かん"},
     {u"肉便器", u"にくべんき"}, {u"精液", u"せいえき"}, {u"愛液", u"あいえき"}, {u"潮吹き", u"しおふき"}, {u"クンニ", u"くんに"},
-    {u"アナル", u"あなる"}, {u"素股", u"すまた"}, {u"乱交", u"らんこう"}, {u"ビッチ", u"びっち"}, {u"熟女", u"じゅくじょ"},
+    {u"アナル", u"あなる"}, {u"素股", u"すまた"}, {u"スマタ", u"すまた"}, {u"乱交", u"らんこう"}, {u"ビッチ", u"びっち"}, {u"熟女", u"じゅくじょ"},
     {u"人妻", u"ひとづま"}, {u"ハメ撮り", u"はめどり"}, {u"夜這い", u"よばい"}, {u"獣姦", u"じゅうかん"}, {u"ロリコン", u"ろりこん"},
     {u"うんこ", u"うんこ"}, {u"ウンコ", u"うんこ"}, {u"死ね", u"しね"}, {u"キチガイ", u"きちがい"}, {u"気違い", u"きちがい"},
     {u"基地外", u"きちがい"}, {u"ガイジ", u"がいじ"}, {u"池沼", u"ちしょう"}, {u"土人", u"どじん"},
@@ -5623,9 +5883,56 @@ bool ng_predict(const ustr& sf, const std::u16string& pre) {
 }
 }  // namespace
 
+static int complete_words(kkc_engine* e, int left, bool titles_last, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                          int maxout, uint16_t* out, int cap, int32_t* costs);
+
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap) {
+    return complete_words(e, 0, false, prefix, np, nullptr, 0, max_extra, maxout, out, cap, nullptr);
+}
+
+// 読みの残り r (nr 字) が、0 区切りの next (nn 字) のどれかで始まるか
+static bool starts_with_any(const uint16_t* r, int nr, const uint16_t* next, int nn) {
+    if (nn <= 0) return true;
+    for (int a = 0, b; a < nn; a = b + 1) {
+        for (b = a; b < nn && next[b]; b++) {}
+        if (b > a && b - a <= nr && memcmp(r, next + a, size_t(b - a) * 2) == 0) return true;
+    }
+    return false;
+}
+
+// 左の語 (品詞の右 ID) から品詞 lid へのつながりのコスト。「を」のように、ふつうの名詞よりサ変の名詞 (開始・確認) に続く語の後ろでは、
+// サ変でない名詞を後ろに下げる (仕事を開始 の途中に 仕事を会社 を出さない。つながりのコストの差だけでは、よく使う語が残る)
+static int left_cost(const Lex& L, int left, int lid) {
+    const int c = L.conn(left, lid);
+    const bool noun = lid > 1841 && lid <= 2056;   // 1841 = サ変接続の名詞 (Mozc の ID)
+    return left > 0 && noun && c > L.conn(left, 1841) + 500 ? c + 2000 : c;
+}
+
+KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                              int maxout, uint16_t* out, int cap, int32_t* costs) {
+    return complete_words(e, left, true, prefix, np, next, nn, max_extra, maxout, out, cap, costs);
+}
+
+// 打った読み (entries の a から b まで) が感動詞として言い切れるなら、その読みの表記 (おはよう・お早う)。短い読みは、ただ同じ字で
+// 始まる語 (はい → 配置) の方が多いので見ない
+static std::vector<std::u16string_view> spoken_forms(const Lex& L, int np, uint32_t a, uint32_t b) {
+    std::vector<std::u16string_view> out;
+    bool spoken = false;
+    for (uint32_t j = a; np >= 4 && j < b; j++) {
+        const Ent en = L.ent(j);
+        if (en.cost >= ENG_COST || proper_noun_lid(en.lid)) continue;
+        spoken = spoken || en.lid == 2591;   // 感動詞 (Mozc の ID)
+        out.emplace_back(reinterpret_cast<const char16_t*>(L.s_blob + en.soff), en.slen);
+    }
+    if (!spoken) out.clear();
+    return out;
+}
+
+static int complete_words(kkc_engine* e, int left, bool titles_last, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                          int maxout, uint16_t* out, int cap, int32_t* costs) {
     if (!e || np <= 0) return 0;
     const Lex& L = e->lex;
+    if (left < 0 || left >= int(L.nconn)) left = 0;
     const std::u16string pre16(reinterpret_cast<const char16_t*>(prefix), size_t(np));
     // 読みは辞書の中で並んでいるので、prefix で始まる読みの範囲の先頭を二分探索で探す
     const int lo = L.lower_bound(prefix, np);
@@ -5641,7 +5948,13 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
                 if (en.slen == 1 && L.s_blob[en.soff] == ne && en.cost < best) best = en.cost, ne_lid = en.lid;
             }
     }
-    struct C { int32_t cost; uint32_t ent; };
+    std::vector<std::u16string_view> spoken;
+    auto title = [&](const Ent& en) {
+        const std::u16string_view s(reinterpret_cast<const char16_t*>(L.s_blob + en.soff), en.slen);
+        const bool noun = en.lid >= 1841 && en.lid <= 2056 && en.rid >= 1841 && en.rid <= 2056;
+        return noun && std::any_of(spoken.begin(), spoken.end(), [&](std::u16string_view w) { return s.size() > w.size() && s.compare(0, w.size(), w) == 0; }) ? int(KKC_TITLE_COST) : 0;
+    };
+    struct C { int32_t cost; uint32_t ent; bool shown; };   // shown = next に合う (合わない語も、言いかけの形を見分けるのに要る)
     std::vector<C> found;
     uint16_t rbuf[Lex::MAXR];
     for (int i = lo, scanned = 0; i < L.nread && scanned < 50000; i++, scanned++) {
@@ -5649,25 +5962,33 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         int rn;
         const uint16_t* r = (L.ver == 1 || i == lo) ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
         if (rn < np || memcmp(r, prefix, size_t(np) * 2)) break;          // prefix で始まる読みが尽きた
+        if (rn == np && titles_last) spoken = spoken_forms(L, np, L.e_first[i], L.e_first[i + 1]);
         if (rn == np || rn > np + max_extra) continue;                      // 打った読みそのもの・長すぎる読みは除く
-        // 順位は語のコスト (よく使う語ほど低い)。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
+        // 順位は語のコスト (よく使う語ほど低い) + 文の頭からその品詞へのつながりのコスト。語のコストは品詞の中での出やすさなので、
+        // それだけで並べると、めったに使わない活用形 (悪しかれ・解しろ・信ぜよ) が 明日・会社・審査 より上に来る。ただし後ろに終助詞「ね」が付きにくい語 (よろしけれ・いただい など
         // 活用の途中の形) は、言い切れないので除く
         for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++)
             if (L.ent(j).cost < ENG_COST && (whole_word(L.ent(j).lid, L.ent(j).rid) || L.conn(L.ent(j).rid, ne_lid) <= KKC_FRAG) && !proper_noun_lid(L.ent(j).lid))
-                found.push_back({L.ent(j).cost, j});
+                found.push_back({L.ent(j).cost + left_cost(L, left, L.ent(j).lid) + title(L.ent(j)), j, starts_with_any(r + np, rn - np, next, nn)});
     }
-    std::sort(found.begin(), found.end(), [](const C& a, const C& b) { return a.cost < b.cost; });
-    std::unordered_set<ustr> all;   // 候補の表記すべて (言いかけの形を見分けるため)
-    for (const C& c : found) {
-        const Ent en = L.ent(c.ent);
-        all.insert(from16(L.s_blob + en.soff, en.slen));
-    }
+    const auto shown_end = std::partition(found.begin(), found.end(), [](const C& c) { return c.shown; });
+    std::sort(found.begin(), shown_end, [](const C& a, const C& b) { return a.cost < b.cost; });
+    // 表記 w が候補にあるか (言いかけの形を見分けるため。1 打ごとに全部の表記の表を作ると重いので、要るときだけ探す)
+    std::vector<uint16_t> w16;
+    auto listed = [&](const ustr& w) {
+        w16.clear();
+        to16(w, w16);
+        return std::any_of(found.begin(), found.end(), [&](const C& c) {
+            const Ent en = L.ent(c.ent);
+            return en.slen == w16.size() && memcmp(L.s_blob + en.soff, w16.data(), w16.size() * 2) == 0;
+        });
+    };
     std::vector<uint16_t> buf;
     std::unordered_set<ustr> seen;
     int n = 0;
-    for (const C& c : found) {
+    for (auto it = found.begin(); it != shown_end; ++it) {
         if (n >= maxout) break;
-        const Ent en = L.ent(c.ent);
+        const Ent en = L.ent(it->ent);
         ustr sf = from16(L.s_blob + en.soff, en.slen);
         // 言い切れない形を表記の終わりで除く (ありゃ・すみゃ・ありがたかっ・よろしけれ・よろしかろ)
         const char32_t last = sf.back();
@@ -5676,11 +5997,14 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
         if (sf.size() >= 3 && sf.compare(sf.size() - 3, 3, U"しから") == 0) continue;   // よろしから・宜しから (未然形)
         // 歩こ・楽しも・住み着こ (後ろに う の付いた 歩こう が候補にあれば、言いかけの形は出さない)。
         // 感動詞・接続詞 (Mozc の ID 2591・2593: おはよ / おはよう) は別の語なので除かない
-        if (en.lid != 2591 && en.lid != 2593 && all.count(sf + U"う")) continue;
+        if (en.lid != 2591 && en.lid != 2593 && listed(sf + U"う")) continue;
+        // 使わ・美味し (後ろに ない・そう が要る形) も、言い切る形の 使う・美味しい が候補にあれば出さない
+        if (unfinished(en.lid, sf, listed)) continue;
         if (ng_predict(sf, pre16)) continue;
         if (!seen.insert(sf).second) continue;
         to16(sf, buf);
         buf.push_back(0);
+        if (costs) costs[n] = it->cost;
         n++;
     }
     if (int(buf.size()) > cap) return -1;

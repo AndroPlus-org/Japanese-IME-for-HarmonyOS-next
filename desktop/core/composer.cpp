@@ -8,6 +8,8 @@
 #include <ctime>
 
 #include "datetime.h"
+#include "engine.h"
+#include "pc_phrases.h"
 #include "tables.h"
 #include "pos_classes.h"
 #include <memory>
@@ -31,6 +33,14 @@ uint32_t next_notice_id() { return ++g_notice_seq; }
 bool is_digit(char16_t c) { return c >= u'0' && c <= u'9'; }
 bool is_upper(char16_t c) { return c >= u'A' && c <= u'Z'; }
 bool is_lower(char16_t c) { return c >= u'a' && c <= u'z'; }
+
+// 半角か全角の数字 (「数字を全角で入れる」をオンにしていると全角)
+bool is_num(char16_t c) { return is_digit(c) || (c >= u'０' && c <= u'９'); }
+// 数字のすぐ後の記号 (03-1234・1,000・3.14・12:30・9/27) を、前の数字と同じ幅にする。数の続きでなければ 0
+char16_t number_mark(char16_t prev, char16_t c) {
+    if (!is_num(prev) || u16(u"-,.:/").find(c) == u16::npos) return 0;
+    return is_digit(prev) ? c : char16_t(c + 0xFEE0);
+}
 
 u16 tail(const u16& s, size_t n) { return s.size() > n ? s.substr(s.size() - n) : s; }
 
@@ -146,6 +156,8 @@ void add_brackets(const u16& reading, std::vector<u16>& cands) {
     }
 }
 
+// 濁点・半濁点を足したかなの記号 (ん゙)。1 字の自立語 (ん|だけど・の|を) だけの変換に出るが、付属語にはつながない
+bool marked_kana(const u16& s) { return s.size() == 2 && s[1] >= 0x3099 && s[1] <= 0x309C; }
 bool is_kana_cp16(char16_t c) { return (c >= 0x3041 && c <= 0x3096) || (c >= 0x30A1 && c <= 0x30FA) || c == 0x30FC; }
 bool is_kanji_cp16(char16_t c) { return (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0x3400 && c <= 0x4DBF); }
 char16_t hira_cp16(char16_t c) { return c >= 0x30A1 && c <= 0x30FA ? char16_t(c - 0x60) : c; }
@@ -546,20 +558,20 @@ char16_t Composer::punct_char(char16_t c) const {
     return options.punct == 1 || options.punct == 2 ? u'．' : u'。';
 }
 
-// 半角数字の直後に打った . と , の字 (before = その前の読み): 句読点の設定に合わせる。半角にした記号と、
+// 数字の直後に打った . と , の字 (before = その前の読み): 句読点の設定に合わせる。半角にした記号と、
 // 行の先頭の番号 (1.りんご・10.みかん。2 桁まで) の . は半角のまま
 char16_t Composer::punct_after_digit(char16_t c, const u16& before) const {
     if (options.half_symbols.find(c) != u16::npos) return c;
-    if (c == u'.' && line_head_ && before.size() <= 2 && std::all_of(before.begin(), before.end(), is_digit)) return c;
+    if (c == u'.' && line_head_ && !before.empty() && before.size() <= 2 && std::all_of(before.begin(), before.end(), is_num)) return number_mark(before.back(), c);
     return punct_char(c);
 }
 
-// 半角数字の後に打った 。、(．，) の後に数字が続いた: 小数点・桁区切りなので半角に戻す (3。 + 1 → 3.1)。t の終わりを見る
+// 数字の後に打った 。、(．，) の後に数字が続いた: 小数点・桁区切りなので、前の数字と同じ幅の . , に戻す (3。 + 1 → 3.1)。t の終わりを見る
 static void punct_to_decimal(u16& t, size_t end) {
-    if (end < 2 || !is_digit(t[end - 2])) return;
+    if (end < 2 || !is_num(t[end - 2])) return;
     char16_t& p = t[end - 1];
-    if (p == u'。' || p == u'．') p = u'.';
-    else if (p == u'、' || p == u'，') p = u',';
+    if (p == u'。' || p == u'．') p = number_mark(t[end - 2], u'.');
+    else if (p == u'、' || p == u'，') p = number_mark(t[end - 2], u',');
 }
 
 void Composer::insert(const u16& t) {
@@ -624,11 +636,11 @@ void Composer::type_char(char16_t c, bool raw) {
         insert(u16(1, c));
         return;
     }
-    if (romaji_.pending().empty() && is_digit(prev) && (c == u'-' || c == u',' || c == u'.' || c == u':' || c == u'/')) {
+    if (const char16_t m = number_mark(prev, c); m && romaji_.pending().empty()) {
         // 数の続きの記号 (03-1234・12:30・9/27)。. と , は文末かもしれないので句読点の設定に合わせておき、
-        // 次に数字が来たら半角にする (3.14・1,000。punct_to_decimal)。前は「100。」も「100.」になっていた
+        // 次に数字が来たら . , に戻す (3.14・1,000。punct_to_decimal)。前は「100。」も「100.」になっていた
         const bool mark = c == u'.' || c == u',';
-        insert(u16(1, mark ? punct_after_digit(c, frozen_reading() + kana_.substr(0, caret_)) : c));
+        insert(u16(1, mark ? punct_after_digit(c, frozen_reading() + kana_.substr(0, caret_)) : m));
         return;
     }
     // - を半角にしていれば、ローマ字の長音 (ー) にせずそのまま (詳細設定の記号の全角/半角)
@@ -704,7 +716,7 @@ void Composer::commit_at_punct() {
     if (state_ != State::Input || kana_.empty() || caret_ != kana_.size() || !romaji_.pending().empty()) return;
     // 感嘆符・疑問符でも文を切る (ユーザー 2026-11-03)。数字の後の . などは句読点にならないので続ける
     if (u16(u"、。，．！？!?").find(kana_.back()) == u16::npos) return;
-    if (kana_.size() >= 2 && is_digit(kana_[kana_.size() - 2]) && u16(u"、。，．").find(kana_.back()) != u16::npos) return;   // 3.5 の途中かもしれない
+    if (kana_.size() >= 2 && is_num(kana_[kana_.size() - 2]) && u16(u"、。，．").find(kana_.back()) != u16::npos) return;   // 3.5 の途中かもしれない
     if (options.live_display || options.space_literal) update_live();
     if (!live_shown()) {
         convert_all();
@@ -778,8 +790,16 @@ bool Composer::press_input(const KeyEvent& ev) {
             return true;
         case Key::Down:
         case Key::Tab:   // 打っている間の候補を選び始める。予測 (読みの続く語) があればそこから (MS-IME と同じ)
-            flush_romaji();
-            update_live();
+            // 予測は打ちかけのローマ字を含まない読みのもの。ここで読みに流し込むと予測が消え、すまーと + f が スマートf になる
+            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty()) update_live();
+            if (ev.key == Key::Tab && !romaji_.pending().empty() && !kana_.empty() && (!live_pred_.empty() || !live_phrase_.empty())) {
+                const size_t n = romaji_.pending().size();
+                if (raw_valid_ && raw_.size() >= n) raw_.resize(raw_.size() - n);
+                romaji_.reset();   // 候補は子音で絞ったままのもの (見えていた一覧) から選ぶ
+            } else {
+                flush_romaji();
+                update_live();
+            }
             if (!live_cands_.empty()) {
                 int sel = 0;
                 pred_tab_.clear();
@@ -837,9 +857,10 @@ bool Composer::press_input(const KeyEvent& ev) {
                 raw_valid_ = false;
             }
             // 小数の続きの数字を消した (3.1 → 3.): 文末かもしれないので、打ったときと同じ句読点に戻す
-            if (caret_ >= 2 && caret_ == kana_.size() && romaji_.pending().empty() && is_digit(kana_[caret_ - 2])) {
+            if (caret_ >= 2 && caret_ == kana_.size() && romaji_.pending().empty() && is_num(kana_[caret_ - 2])) {
                 const char16_t p = kana_[caret_ - 1];
-                if (p == u'.' || p == u',') kana_[caret_ - 1] = punct_after_digit(p, frozen_reading() + kana_.substr(0, caret_ - 1));
+                for (char16_t c : {u'.', u','})
+                    if (p == number_mark(kana_[caret_ - 2], c)) kana_[caret_ - 1] = punct_after_digit(c, frozen_reading() + kana_.substr(0, caret_ - 1));
             }
             if (kana_.empty() && romaji_.pending().empty() && frozen_.empty()) {
                 unknown_note_abandoned();
@@ -1168,6 +1189,7 @@ bool Composer::press_convert(const KeyEvent& ev) {
 }
 
 u16 Composer::sugg_note(const u16& x) const {
+    if (state_ == State::Input && contains(n_cands_, x)) return u16();   // 打ちかけの n を「ん」と読めば、そのままの変換
     if (contains(live_quasi_, x)) return u"組み立て中";
     // 候補の右に薄い字で添える種類 (Windows・Linux。スマホの青枠の代わり。2026-10-14)
     for (auto& pn : proof_notes_) if (pn.first == x) return pn.second;   // 校正: 理由 (二重敬語・慣用句・重言 …)
@@ -1175,7 +1197,9 @@ u16 Composer::sugg_note(const u16& x) const {
     if (contains(date_cands_, x)) return u"日付";
     if (!contains(sugg_set_, x)) return u16();
     int k = 0;
-    for (size_t i = 0; i < live_sugg_.size(); i++) if (live_sugg_[i] == x) { k = live_sugg_kinds_[i]; break; }
+    bool found = false;
+    for (size_t i = 0; i < live_sugg_.size(); i++) if (live_sugg_[i] == x) { k = live_sugg_kinds_[i]; found = true; break; }
+    if (!found) return u16();   // 数字の書き換え (二千・③)
     if (k == 2) return u"日付";
     if (k == 3) return u"住所";
     if (k == 4) return u"英語";
@@ -1191,8 +1215,17 @@ u16 Composer::sugg_note(const u16& x) const {
 
 void Composer::add_datetime(const u16& reading, std::vector<u16>& list, const u16& suffix, bool mark_existing) {
     std::vector<u16> ds = datetime_predict(reading, std::time(nullptr));
+    const std::vector<u16> nums = number_forms(reading);   // 数字の書き換え (二千・2,000・③) は日付ではない
     for (auto& d : ds) {
-        const u16 x = d + suffix;
+        const bool number = contains(nums, d);
+        u16 x = d + suffix;
+        if (number && !suffix.empty() && d.back() == u'年') {   // 2026 の和暦は、後ろが 年 のときだけ (2026円 -> 令和8年円 にしない)
+            if (suffix[0] != u'年') continue;
+            x = d + suffix.substr(1);
+        } else if (number && d.back() != u'年') {
+            if (!contains(list, x)) { list.push_back(x); sugg_set_.push_back(x); }
+            continue;
+        }
         if (contains(list, x)) {
             if (!mark_existing) continue;
             if (!contains(date_cands_, x)) date_cands_.push_back(x);
@@ -1380,6 +1413,22 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     if (keep_hit) fixed_extras.push_back(x);
 }
 
+// ユーザー辞書の読みが英数字・記号の語を、打ったキーで引く。ローマ字でかなに変わった読み (addr → あっdr) では当たらない。
+// 全部かなに読める綴りと同じ語 (sakura → Sakura) は入れない (add_latin_hint が 2 番目に出す)
+std::vector<u16> Composer::typed_words() const {
+    std::vector<u16> out;
+    if (!dict_ || !raw_valid_ || raw_.empty() || !frozen_.empty()) return out;
+    const bool all_kana = romaji_.pending().empty() && std::none_of(kana_.begin(), kana_.end(), [](char16_t c) { return c < 0x80; });
+    for (auto* es : {&dict_->entries(), &dict_->extra_entries()})
+        for (auto& e : *es) {
+            if (e.reading.size() != raw_.size() || to_halfwidth_ascii(e.reading) != raw_) continue;
+            if (all_kana && latin_key(e.word) == latin_key(raw_)) continue;
+            if (!learning_ || !learning_->hidden(kana_, e.word)) push_unique(out, e.word);
+        }
+    if (learning_ && out.size() > 1) out = learning_->apply_order(kana_, out);
+    return out;
+}
+
 void Composer::select_suggestion(int index) {
     if (state_ != State::Input || index < 0 || index >= int(live_sugg_.size())) return;
     flush_romaji();
@@ -1400,6 +1449,7 @@ void Composer::select_candidate(int index) {
     if (state_ == State::Input) {   // 打っている間の候補: それを確定する
         if (live_pending_ || index < 0 || index >= int(live_cands_.size())) return;   // 待っている間の候補は今の読みと合わない
         u16 c = live_cands_[size_t(index)];
+        if (contains(n_cands_, c)) flush_romaji();   // 打ちかけの n を「ん」と読んだ候補
         romaji_.reset();   // 候補は打ちかけの字を含まない読みのもの
         {
             LogEvent e{"commit", kana_, c, ctx_, live_cands_, index};
@@ -1415,6 +1465,8 @@ void Composer::select_candidate(int index) {
         unknown_observe_tail(kana_, c);
         unknown_save();
         if (flow && !quiet() && contains(sugg_set_, c)) flow->record_suggest(c);
+        completed_ = is_completion(kana_, c);
+        if (completed_) learn_completion(c);
         commit_text(frozen_surface() + c);
         to_idle();
         rebuild_view();
@@ -1435,6 +1487,10 @@ void Composer::select_candidate(int index) {
 }
 
 // ---------------------------------------------------------------- 打っている間の変換
+
+// 打ちかけの n を「ん」と読んだ変換のコストが、読まない変換よりこれだけ大きくなければ 1 位にする (TOP)・2 位に出す (LIST)。
+// TAIL は、前の 1 位に「ん」が付いただけのとき。文 1,070 の途中で n 1 つになった所を全部数えて決めた
+constexpr double N_TOP = 0, N_TAIL = -500, N_LIST = 3000;
 
 // 語の並びの読みをつないだもの
 static u16 frozen_prefix_reading(const std::vector<Word>& ws) {
@@ -1472,27 +1528,8 @@ u16 Composer::live_key_now() const {
     return key;
 }
 
-void Composer::update_live() {
-    // 打っている間の変換は、候補の窓 (live) かリアルタイム変換 (live_display) のどちらかで要る。窓とは別に選べる (ユーザー 2026-10-14)
-    if (!(options.live || options.live_display) || state_ != State::Input || !conv_ || kana_.empty()) {
-        live_cands_.clear();
-        live_quasi_.clear();
-        live_key_.clear();
-        return;
-    }
-    u16 key = live_key_now();
-    if (key == live_key_) { add_english(); return; }   // 打ちかけの子音だけが増えた (Gi → Git)
-    auto perf_t = std::chrono::steady_clock::now();
-    auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
-        const auto now = std::chrono::steady_clock::now();
-        const double ms = std::chrono::duration<double, std::milli>(now - perf_t).count();
-        if (perf_hook && ms >= 10) perf_hook(name, ms);
-        perf_t = now;
-    };
-    sync_user_dict();
-    perf_mark("live_userdict");
-    if (!calibrated_) calibrate();
-    perf_mark("live_calibrate");
+// 今の読みの変換。長い文や句読点の後では、前の結果の語をそのまま使い、後ろだけを変換する (使った字数を live_from_ に残す)
+Conversion Composer::live_conversion() {
     Conversion c;
     // 前の方の固定 (live_commit) をオフにしていると、長く打つほど 1 打ごとに読み全体を変換し直して打鍵が引っかかった
     // (132 字で 1 打 0.1 秒超・ブログの方の設定)。表示用には、前の結果の語の区切りのうち末尾から keep_ 字より前の分を使い回し、
@@ -1561,11 +1598,72 @@ void Composer::update_live() {
         }
         c.sugg = t.sugg;
         c.sugg_kinds = t.sugg_kinds;
+        c.cost = t.cost;
     } else {
         prime_keys(kana_);
         c = conv_->convert(conv_ctx(), kana_, kCandidates);
         typo_spans_ = conv_->typo_spans();
     }
+    live_from_ = pre_r;
+    live_pre_ = pre_s;
+    return c;
+}
+
+// 変換の候補を、覚えた語・括弧・挨拶などの決まりで並べ直す
+std::vector<u16> Composer::order_live(std::vector<u16> cands) {
+    if (unknown_.enabled()) {
+        size_t at = std::min<size_t>(1, cands.size());
+        for (auto& x : unknown_.candidates(kana_))
+            if (!contains(cands, x)) {
+                cands.insert(cands.begin() + long(at++), x);
+            }
+    }
+    add_brackets(kana_, cands);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
+    if (learning_) cands = learning_->apply_order(kana_, cands);
+    prefer_greetings(kana_, cands);
+    // 短縮よみ (よ → よろしくお願いします) は打っている途中の 1 位にしない (「よろこんで」の「よ」で一瞬出た。ブログの報告 2026-10-24)。
+    // 候補には残し、空白で変換したときは 1 位 (単発で変換したときだけ出る)
+    if (dict_ && cands.size() > 1) {
+        auto abbrev_top = [&](const std::vector<UserDict::Entry>& es) {
+            for (auto& e : es)
+                if (e.pos == "abbrev" && e.reading == kana_ && cands[0] == e.word) return true;
+            return false;
+        };
+        if (abbrev_top(dict_->entries()) || abbrev_top(dict_->extra_entries()))   // 追加の辞書 (userdict.d) の短縮よみも
+            std::rotate(cands.begin(), cands.begin() + 1, cands.begin() + 2);
+    }
+    return cands;
+}
+
+void Composer::update_live() {
+    // 打っている間の変換は、候補の窓 (live) かリアルタイム変換 (live_display) のどちらかで要る。窓とは別に選べる (ユーザー 2026-10-14)
+    if (!(options.live || options.live_display) || state_ != State::Input || !conv_ || kana_.empty()) {
+        live_cands_.clear();
+        live_quasi_.clear();
+        live_key_.clear();
+        n_cands_.clear();
+        n_top_.clear();
+        return;
+    }
+    u16 key = live_key_now();
+    if (key == live_key_) {   // 打ちかけの子音だけが増えた (Gi → Git)
+        if (romaji_.pending() != live_pend_) list_live();   // 英語の予測もこの中で入れ直す
+        else add_english();
+        return;
+    }
+    auto perf_t = std::chrono::steady_clock::now();
+    auto perf_mark = [&](const char* name) {   // 10ms 以上かかった段階だけ知らせる (12/06 初期ロードの調べ)
+        const auto now = std::chrono::steady_clock::now();
+        const double ms = std::chrono::duration<double, std::milli>(now - perf_t).count();
+        if (perf_hook && ms >= 10) perf_hook(name, ms);
+        perf_t = now;
+    };
+    sync_user_dict();
+    perf_mark("live_userdict");
+    if (!calibrated_) calibrate();
+    perf_mark("live_calibrate");
+    Conversion c = live_conversion();
+    live_cost_ = c.cost;
     perf_mark("live_convert");
     live_paths_ = c.paths;
     apply_learned_words(c, conv_ctx());
@@ -1591,6 +1689,7 @@ void Composer::update_live() {
         }
         live_paths_ = c.paths;
         live_words_ = c.words;
+        live_cost_ = INFINITY;
         key = conv_ctx() + u'\x01' + kana_;
         std::vector<std::pair<int, int>> spans;
         for (auto& sp : typo_spans_)
@@ -1612,68 +1711,187 @@ void Composer::update_live() {
         live_sugg_kinds_.push_back(i < c.sugg_kinds.size() ? c.sugg_kinds[i] : 0);
     }
     sort_sugg_flow();
-    std::vector<u16> cands = c.cands;
+    live_base_ = order_live(c.cands);
+    live_raw_ = raw_valid_ && frozen_.empty() ? raw_ : u16();
+    list_live();
+}
+
+// 決まり文句の予測のうち、候補の先頭ではなく 1 位の後ろに出すもの (2 つまで): PC 版だけの行と、先頭に出すにはまだ早い行。
+// 読み全体が決まり文句の頭のとき (おはよう) のほか、文の途中で文節の頭から当たるとき (明日は|よろしくお) も、前の文につないで出す
+std::vector<u16> Composer::greeting_preds(const std::vector<u16>& next) const {
+    constexpr size_t MIN = 4, MAX = 2;
+    std::vector<u16> out;
+    if (kana_.size() < MIN) return out;
+    const auto add = [&](const char16_t* reading, const char16_t* text, size_t at, const u16& head) {
+        const std::u16string_view r = reading, typed = std::u16string_view(kana_).substr(at);
+        if (out.size() < MAX && r.size() > typed.size() && r.compare(0, typed.size(), typed) == 0 && continues_with(u16(r), typed.size(), next))
+            push_unique(out, head + text);
+    };
+    size_t at = 0;
+    u16 head;
+    for (const Phrase& p : group_phrases(live_words_)) {
+        if (kana_.size() < at + MIN || live_top_.compare(0, head.size(), head) != 0) break;
+        each_set_phrase([&](const char16_t* reading, const char16_t* text) { add(reading, text, at, head); });
+        at += p.reading.size();
+        head += p.surface;
+    }
+    return out;
+}
+
+// 打ちかけの n を「ん」と読んだときの候補を作る (hon → 本。n を打ち切るまで ほ・ホ しか出なかった)。このまま Enter を押したときと
+// 同じ答えになるよう、読みと打ちかけを一時だけその形にして変換する。続けて母音を打てば、な行の読みで変換し直す
+void Composer::list_n() {
+    n_cands_.clear();
+    n_top_.clear();
+    n_read_ = kana_;
+    if (romaji_.pending() != u"n" || romaji_.next_kana().empty() || romaji_.next_kana().back() != u"ん" || caret_ != kana_.size() || live_key_ != live_key_now()) return;
+    const Romaji rom = romaji_;
+    const std::vector<std::pair<int, int>> spans = typo_spans_;
+    const size_t from = live_from_;
+    const u16 pre = live_pre_;
+    double cost = live_cost_;
+    Conversion c;
+    std::vector<u16> cands;
+    kana_ += romaji_.flush();
+    caret_ = kana_.size();
+    c = live_conversion();
+    if (std::find(c.sugg_kinds.begin(), c.sugg_kinds.end(), 8) == c.sugg_kinds.end()) {   // 打ち間違いの直しになるものは出さない
+        apply_learned_words(c, conv_ctx());
+        fix_homophones(conv_ctx(), c);
+        drop_hidden(kana_, c);
+        cands = order_live(c.cands);
+    }
+    const bool same = live_from_ == from;
+    kana_ = n_read_;
+    caret_ = kana_.size();
+    romaji_ = rom;
+    if (!cands.empty() && (std::isinf(cost) || !same)) {   // 前の方を固定した直後など: 比べる変換も同じ区切りでする
+        Conversion k = conv_->convert(conv_ctx() + live_pre_, kana_.substr(live_from_), 1);
+        cost = k.cost;
+    }
+    live_from_ = from;
+    live_pre_ = pre;
+    typo_spans_ = spans;
+    if (cands.empty()) return;
+    const double d = c.cost - cost;
+    const bool tail = !live_base_.empty() && cands[0] == live_base_[0] + u"ん";   // 痛い + ん は 痛いの・痛いな の途中のことが多い
+    if (d >= (tail ? N_TAIL : N_LIST)) return;
+    const bool top = d < (tail ? N_TAIL : N_TOP);
+    if (top) n_top_ = cands[0];
+    cands.resize(std::min<size_t>(cands.size(), top ? 3 : 1));
+    n_cands_ = std::move(cands);
+}
+
+void Composer::list_live() {
+    std::vector<u16> cands = live_base_;
     std::vector<u16> fixed_extras;
-    if (unknown_.enabled()) {
-        size_t at = std::min<size_t>(1, cands.size());
-        for (auto& x : unknown_.candidates(kana_))
-            if (!contains(cands, x)) {
-                cands.insert(cands.begin() + long(at++), x);
-            }
-    }
-    add_brackets(kana_, cands);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
-    if (learning_) cands = learning_->apply_order(kana_, cands);
-    prefer_greetings(kana_, cands);
-    // 短縮よみ (よ → よろしくお願いします) は打っている途中の 1 位にしない (「よろこんで」の「よ」で一瞬出た。ブログの報告 2026-10-24)。
-    // 候補には残し、空白で変換したときは 1 位 (単発で変換したときだけ出る)
-    if (dict_ && cands.size() > 1) {
-        auto abbrev_top = [&](const std::vector<UserDict::Entry>& es) {
-            for (auto& e : es)
-                if (e.pos == "abbrev" && e.reading == kana_ && cands[0] == e.word) return true;
-            return false;
-        };
-        if (abbrev_top(dict_->entries()) || abbrev_top(dict_->extra_entries()))   // 追加の辞書 (userdict.d) の短縮よみも
-            std::rotate(cands.begin(), cands.begin() + 1, cands.begin() + 2);
-    }
     live_top_ = cands.empty() ? kana_ : cands[0];
-    // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで
+    list_n();
+    for (auto& x : n_cands_) cands.erase(std::remove(cands.begin(), cands.end(), x), cands.end());
+    if (!n_top_.empty()) cands.insert(cands.begin(), n_top_);
+    // 打ちかけの子音があれば、次のかながそれに合う語だけを予測に出す (さい + k → さいか…・さいき…)。
+    // 合う語が無ければ何も出さない (打った字と食い違う語が残っても選べない)
+    live_pend_ = romaji_.pending();
+    const std::vector<u16> next = caret_ == kana_.size() ? romaji_.next_kana() : std::vector<u16>();
+    live_next_ = next;
+    live_mid_.clear();
+    // 予測 (スマホ版と同じ置き方): 決まり文句は先頭に、読みの続く語 (学習した語・辞書の語) は 1 位の直後に 3 つまで (学習した語があれば 4 つ)
+    // 消した予測は、読みを続けて打っても・打ち直して短い読みになっても出さない (消した記録の読みは、消したときまでに打った分)
+    std::vector<std::pair<u16, u16>> removed;
+    if (learning_) removed = learning_->hidden_list();
+    auto gone = [&](const u16& reading, const u16& x) {
+        if (learning_ && learning_->hidden(reading, x)) return true;
+        for (auto& [r, s] : removed)
+            if (s == x && r.compare(0, std::min(r.size(), reading.size()), reading, 0, std::min(r.size(), reading.size())) == 0) return true;
+        return false;
+    };
     const Phrase2* phrase = nullptr;
+    std::vector<u16> phrases;   // 2 つ目からの決まり文句 (お疲れ様でした の次の お疲れ様です)。読みの続く語と一緒に並べる
     for (auto& p : PREDICTIVE_PHRASES) {
         u16 r = p.reading;
-        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0) { phrase = &p; break; }
+        if (kana_.size() < r.size() && !continues_with(r, kana_.size(), next)) continue;
+        if (kana_.size() >= size_t(p.min_prefix) && kana_.size() < r.size() && r.compare(0, kana_.size(), kana_) == 0 && !gone(kana_, p.text)) {
+            if (phrase) phrases.push_back(p.text);
+            else phrase = &p;
+        }
     }
     live_pred_.clear();
+    std::vector<u16> titles;   // あいさつなどに続く作品名 (おはようクジラ)。候補の最後に回す
     live_phrase_ = phrase ? u16(phrase->text) : u16();
     if (kana_.size() >= 2) {
         std::vector<u16> comp;
-        if (learning_) for (auto& x : learning_->completions(kana_, 2)) push_unique(comp, x);
-        for (auto& x : conv_->complete(kana_, 4)) push_unique(comp, x);
+        if (dict_) for (auto& x : dict_->completions(kana_, 2, next)) push_unique(comp, x);   // 自分で登録した語
+        for (auto& x : phrases) push_unique(comp, x);
+        const std::vector<u16> learned = learning_ ? learning_->completions(kana_, 2, next) : std::vector<u16>();
+        for (auto& x : learned) push_unique(comp, x);
+        const int most = learned.empty() ? 3 : 4;   // 学習した語があれば 1 つ増やす (会議室 を選んだ後、かいぎ で 会議 が押し出されて出なくなった)
+        for (auto& x : greeting_preds(next)) push_unique(comp, x);
+        std::vector<int32_t> comp_costs;
+        const std::vector<u16> dict_comp = conv_->complete_next(kana_, next, 4, 6, 0, &comp_costs);
+        for (size_t i = 0; i < dict_comp.size(); i++) (comp_costs[i] < KKC_TITLE_COST ? comp : titles).push_back(dict_comp[i]);
         // 文の途中: 最後の文節が付属語の無い語なら、その表記で始まる長い語に替えた文も (新しいスマート → 新しいスマートフォン)。
-        // 表記まで続く語だけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
+        // 表記の続かない語は、左の文に合うものだけ (開始 → 会社 のような読みだけの続きは、文の中では邪魔になる) (ユーザー 2026-12-24)
         const std::vector<Phrase> ph = group_phrases(live_words_);
         if (ph.size() >= 2) {
             const Phrase& p = ph.back();
             const size_t n = p.surface.size();
-            if (p.reading.size() >= 3 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
-                std::vector<u16> tail_comp;
-                if (learning_) tail_comp = learning_->completions(p.reading, 2);
-                for (auto& x : conv_->complete(p.reading, 8)) push_unique(tail_comp, x);
-                for (auto& x : tail_comp)
-                    if (x.size() > n && x.compare(0, n, p.surface) == 0 && !(learning_ && learning_->hidden(p.reading, x)))
-                        push_unique(comp, live_top_.substr(0, live_top_.size() - n) + x);
+            if (p.reading.size() >= 2 && p.head_r == p.reading.size() && live_top_.size() > n && live_top_.compare(live_top_.size() - n, n, p.surface) == 0) {
+                const u16 head = live_top_.substr(0, live_top_.size() - n);
+                live_mid_s_ = head.size();
+                live_mid_r_ = kana_.size() - p.reading.size();
+                const size_t whole = comp.size();
+                auto longer = [&](const u16& x) { return p.reading.size() >= 3 && x.size() > n && x.compare(0, n, p.surface) == 0; };
+                const std::vector<u16> picked = learning_ ? learning_->completions(p.reading, 2, next) : std::vector<u16>();
+                for (auto& x : picked)
+                    if (longer(x) && !gone(p.reading, x)) push_unique(comp, head + x);
+                int left = 0;   // 最後の文節のすぐ左の語
+                size_t r = p.reading.size();
+                for (size_t i = live_words_.size(); i-- > 0 && r > 0; r -= std::min(r, live_words_[i].reading.size())) left = i ? live_words_[i - 1].rid : 0;
+                std::vector<int32_t> costs;
+                const std::vector<u16> words = conv_->complete_next(p.reading, next, 8, 6, left, &costs);
+                for (size_t i = 0; i < words.size(); i++)
+                    if (longer(words[i]) && costs[i] < KKC_TITLE_COST && !gone(p.reading, words[i])) push_unique(comp, head + words[i]);
+                // 表記の続かない語 (資料を書くに → 資料を確認) は、左に合うよく使う語だけを 2 つまで。打った字が少ないうちは厳しく、
+                // 2 つ目はさらに厳しく見る (コストの上限は、文 1,142 の途中の 1 打ごとに、当たった語と外れた語を数えて決めた)
+                int limit = 4000 + 1000 * (int(p.reading.size()) - 2 + (next.empty() ? 0 : 1)), shown = 0;
+                // 前に選んだ語は先に見て、上限を 1 字分だけ緩める (左の文に合わない語は、選んだことがあっても出さない)
+                std::vector<size_t> order;
+                for (bool mine : {true, false})
+                    for (size_t i = 0; i < words.size(); i++) if (contains(picked, words[i]) == mine) order.push_back(i);
+                for (size_t i : order) {
+                    const u16 x = head + words[i];
+                    if (shown >= 2) break;
+                    if (costs[i] > limit + (contains(picked, words[i]) ? 1000 : 0)) continue;
+                    if (longer(words[i]) || gone(p.reading, words[i]) || contains(cands, x)) continue;
+                    push_unique(comp, x);
+                    limit -= 1000;
+                    shown++;
+                }
+                live_mid_.assign(comp.begin() + long(whole), comp.end());
             }
         }
         size_t at = std::min<size_t>(1, cands.size());
         int inserted = 0;
         for (auto& x : comp) {
-            if (inserted >= 3) break;
+            if (inserted >= most) break;
             if (contains(cands, x) || (phrase && x == phrase->text)) continue;
-            if (learning_ && learning_->hidden(kana_, x)) continue;
+            if (gone(kana_, x)) continue;
             cands.insert(cands.begin() + long(at++), x);
             live_pred_.push_back(x);
             inserted++;
         }
     }
+    if (!n_cands_.empty()) {   // ん と読んだ候補の残りは予測の後ろ。1 位にしないときは 1 位のすぐ後ろ
+        const bool top = !n_top_.empty();
+        const size_t at = std::min(cands.size(), top ? 1 + live_pred_.size() : size_t(1));
+        for (auto& x : n_cands_) cands.erase(std::remove(cands.begin() + long(std::min<size_t>(1, cands.size())), cands.end(), x), cands.end());
+        cands.insert(cands.begin() + long(std::min(at, cands.size())), n_cands_.begin() + (top ? 1 : 0), n_cands_.end());
+    }
+    for (auto& x : titles)
+        if (!contains(cands, x) && !gone(kana_, x)) {
+            cands.push_back(x);
+            live_pred_.push_back(x);
+        }
     if (phrase) {
         u16 t = phrase->text;
         cands.erase(std::remove(cands.begin(), cands.end(), t), cands.end());
@@ -1689,6 +1907,11 @@ void Composer::update_live() {
             if (*it == live_phrase_) live_phrase_.clear();   // 自分で登録した語なら予測として除かない
         }
     }
+    {   // 打っている途中は 1 位にしない (ローマ字の途中の綴りと同じことがある: ok と おかね)。空白で変換したときに 1 位
+        size_t at = std::min<size_t>(1, cands.size());
+        for (auto& x : typed_words())
+            if (!contains(cands, x)) cands.insert(cands.begin() + long(at++), x);
+    }
     if (cands.empty()) cands.push_back(kana_);
     // 提案は別の行をやめて候補に混ぜる (種類は View::cand_notes で右に添える) (スマホ版と同じ。ユーザー 2026-10-14)。選んでも学習はしない
     // 候補と交互に 1 つずつ (2 位の後ろから): ひと固めにすると惜しい 2 位以降が遠くなった (ユーザー 2026-10-14)
@@ -1702,8 +1925,7 @@ void Composer::update_live() {
     add_datetime(kana_, cands);   // 日付・時刻の候補は最後の方に (きょう→今日 は 1 位のまま)
     // ユーザー辞書の英字の語: 打ったキー (小文字・空白なし) が綴りと同じなら 2 番目に (sakura → さくら・Sakura。2026-10-23)。
     // 綴りが全部かなに読めると (sakura・shuntilettuce) 英字の辺ができないので、ここで出す
-    if (dict_ && raw_valid_ && !raw_.empty() && frozen_.empty())
-        add_latin_hint(kana_, raw_, u16(), cands, fixed_extras, false);
+    add_latin_hint(kana_, live_raw_, u16(), cands, fixed_extras, false);
     live_quasi_.clear();
     if (unknown_.enabled()) {
         live_quasi_ = unknown_.quasi_candidates(kana_);
@@ -1841,6 +2063,12 @@ void Composer::learn_english(const u16& committed) {
     if (!word.empty()) new_learn_.push_back(learning_->record(english::lower(word), word));
 }
 
+std::vector<Word> Composer::take_words(const std::vector<Word>& words, size_t& at, const Phrase& p) {
+    std::vector<Word> out;
+    for (size_t r = 0; r < p.reading.size() && at < words.size(); r += words[at++].reading.size()) out.push_back(words[at]);
+    return out;
+}
+
 // 長い入力の前の方を固定する (スマホ版 AiConverter.maybeFreeze と同じ決まり、既定の保留と同じ見せ方)。固定したら true。
 // 以前は入力欄に確定していた (次々確定) が、文節で直せなくなるのでやめた (2026-10-09 ユーザー)
 bool Composer::live_commit(const Conversion& c) {
@@ -1870,7 +2098,14 @@ bool Composer::live_commit(const Conversion& c) {
     froze_r_ = freeze_end;
     froze_s_ = freeze_len;
     // 固定する語を文節にまとめて頭の文節にする (挨拶のかな書きも当てる: ここで「今日は」が固まらないように)
+    // 前に固定した最後の文節も含めてまとめ直す (固定は語の切れ目で起きるので、続く付属語が別の文節になっていた: 台風|が)
     std::vector<Word> fw;
+    size_t held = 0;
+    if (!frozen_.empty() && !frozen_.back().words.empty()) {
+        fw = std::move(frozen_.back().words);
+        held = frozen_.back().surface.size();
+        frozen_.pop_back();
+    }
     size_t rr = 0;
     for (auto& w : c.words) {
         if (rr >= freeze_end) break;
@@ -1878,8 +2113,10 @@ bool Composer::live_commit(const Conversion& c) {
         rr += w.reading.size();
     }
     u16 fs;
+    size_t wi = 0;
     for (auto& p : group_phrases(fw)) {
         Seg s{p.reading, greeting_fix(p.reading, p.surface)};
+        s.words = take_words(fw, wi, p);
         if (p.head_r < p.reading.size() && p.head_s < p.surface.size()) {
             s.tail_r = p.reading.substr(p.head_r);
             s.tail_s = p.surface.substr(p.head_s);
@@ -1887,6 +2124,7 @@ bool Composer::live_commit(const Conversion& c) {
         fs += s.surface;
         frozen_.push_back(std::move(s));
     }
+    fs.erase(0, held);
     {
         std::vector<u16> cs(c.cands.begin(), c.cands.begin() + long(std::min<size_t>(c.cands.size(), 5)));
         LogEvent e{"auto", kana_.substr(0, freeze_end), fs, ctx_, cs, -1};
@@ -1950,6 +2188,20 @@ bool Composer::writable(const u16& reading, const u16& surface) const {
     return conv_ && (!conv_->path_pos(reading, surface).empty() || surface == to_halfwidth_kana(reading));
 }
 
+// 人名 (Mozc の ID: 人名 1921・名 1922・姓 1923)
+static bool is_name(const Word& w) { return w.lid >= 1921 && w.lid <= 1923; }
+
+// 名前の書き方は人で決まっていて、後ろに付く語 (さん・は・に) では変わらない。文節の読み (さいとうさんに) で選んだことが
+// 無くても、名前だけ (さいとう → 齋藤) で選んだ表記にする。名前どうしのときだけ替える
+u16 Composer::learned_name(const Word& w, const u16& left) const {
+    if (!learning_ || !is_name(w)) return u16();
+    const u16 t = learning_->top(w.reading, left, w.lid);
+    if (t.empty() || t == w.surface || !writable(w.reading, t)) return u16();
+    Word n = w;
+    n.lid = learning_->lid_of(w.reading, t);
+    return is_name(n) ? t : u16();
+}
+
 void Composer::apply_learned_words(Conversion& c, const u16& ctx) {
     if (!learning_ || c.cands.empty() || c.words.empty()) return;
     std::vector<Word> out;
@@ -1971,6 +2223,12 @@ void Composer::apply_learned_words(Conversion& c, const u16& ctx) {
             changed = true;
         } else {
             out.insert(out.end(), c.words.begin() + long(first), c.words.begin() + long(i));
+            const u16 name = t.empty() ? learned_name(c.words[first], left) : u16();
+            if (!name.empty()) {
+                p.surface.replace(0, c.words[first].surface.size(), name);
+                out[out.size() - (i - first)].surface = name;
+                changed = true;
+            }
         }
         const u16& s = t.empty() ? p.surface : t;
         left += s;
@@ -2086,25 +2344,6 @@ void Composer::prime_keys(const u16& reading) {
     conv_->set_keys(raw_.substr(size_t(ks)), sp, reading.size());
 }
 
-// 打ったキーを最後の 1 つ抜いて打ち直す (Backspace)。打ち直した読み (と打ちかけのローマ字) が今の形と合うとき (= キーがそのまま
-// 読みになっている) だけ。合わなければ false (呼ぶ側が 1 字消す)
-namespace {
-// 打ったキーの並びを Romaji に通し直す (kana に決まった分を足し、打ちかけは rom に残る)
-void replay(const u16& keys, u16& kana, Romaji& rom) {
-    rom.reset();
-    for (char16_t key : keys) {
-        const char16_t lk = key >= u'A' && key <= u'Z' ? char16_t(key + 32) : key;
-        if ((lk >= u'a' && lk <= u'z') || lk == u'-' || lk == u'\'' || rom.is_prefix(u16(1, lk))) {   // ; : は AZIK の綴り
-            if (key != lk) { kana += rom.flush(); kana += key; continue; }   // 大文字は英字のまま (caps_alpha の続きは合わないので下で弾く)
-            kana += rom.process(lk).committed;
-        } else {
-            kana += rom.flush();
-            kana += key;
-        }
-    }
-}
-}  // namespace
-
 // 物理キーの打ち間違いの直し: 打鍵の単位の打ち直しを読みに直し、打ったとおりの読みとの違いを今の読みに当てはめて変換に渡す
 // (typo_alts.h の alt_readings)。キー配列は呼ぶ側 (layout_typo) が単位を返す。配列を使っていないとき (lt.qwerty・呼ぶ側なし) は、
 // 打ったキーの並び (raw_) を QWERTY のローマ字の単位にする (2026-11-15: 測ってローマ字の打ち直しより直る数が多く、誤爆が増えない)
@@ -2116,34 +2355,44 @@ void Composer::prime_alts(const u16& reading) {
         if (!layout_typo(lt)) return;
         use_keys = lt.qwerty;
     }
+    std::vector<std::string> units;
     if (use_keys) {
-        std::vector<std::string> units;
         if (!options.typo_keys || !raw_valid_ || !units_from_keys(raw_, units)) return;
         const Layout& Q = qwerty_layout();
         lt.letters = true;
         lt.orig.clear();
         for (auto& u : units) lt.orig.push_back(Q.unit_text(u));
-        lt.alts = Q.typo_variants(units);
     }
-    const u16 all = frozen_reading() + kana_;
-    const size_t n = all.size();
+    u16 all = frozen_reading() + kana_;
+    size_t n = all.size();
     if (n < reading.size() || all.compare(n - reading.size(), reading.size(), reading) != 0) return;
     Romaji rom = romaji_;
+    if (use_keys) {
+        size_t kana = 0;
+        const size_t cut = settled_units(lt.orig, rom, n - reading.size(), kana);
+        units.erase(units.begin(), units.begin() + long(cut));
+        lt.orig.erase(lt.orig.begin(), lt.orig.begin() + long(cut));
+        all.erase(0, kana);
+        n -= kana;
+        lt.alts = qwerty_layout().typo_variants(units);
+    }
     std::vector<u16> out;
     if (!alt_readings(lt.orig, lt.alts, lt.letters, rom, all, n - reading.size(), out)) return;
     conv_->set_alt_readings(out, reading.size());
 }
 
+// 打ったキーを最後の 1 つ抜いて打ち直す (Backspace)。打ち直した読み (と打ちかけのローマ字) が今の形と合うとき (= キーがそのまま
+// 読みになっている) だけ。合わなければ false (呼ぶ側が 1 字消す)
 bool Composer::undo_last_key() {
     if (!raw_valid_ || raw_.empty()) return false;
     const u16 fr = frozen_reading();
     u16 all;
     Romaji rom = romaji_;
-    replay(raw_, all, rom);
+    replay_keys(raw_, all, rom);
     if (all != fr + kana_ || rom.pending() != romaji_.pending()) return false;
     u16 shorter;
     Romaji rom2 = romaji_;
-    replay(raw_.substr(0, raw_.size() - 1), shorter, rom2);
+    replay_keys(raw_.substr(0, raw_.size() - 1), shorter, rom2);
     if (shorter.size() < fr.size() || shorter.compare(0, fr.size(), fr) != 0) return false;
     raw_.pop_back();
     kana_ = shorter.substr(fr.size());
@@ -2160,23 +2409,23 @@ bool Composer::delete_last_char() {
     const u16 fr = frozen_reading();
     u16 all;
     Romaji rom = romaji_;
-    replay(raw_, all, rom);
+    replay_keys(raw_, all, rom);
     if (all != fr + kana_ || !rom.pending().empty()) return false;
     const u16 target = all.substr(0, all.size() - 1);
     for (size_t n = raw_.size(); n-- > 0;) {
         u16 head;
         Romaji r = romaji_;
-        replay(raw_.substr(0, n), head, r);
+        replay_keys(raw_.substr(0, n), head, r);
         if (!r.pending().empty() || head.size() > target.size() || target.compare(0, head.size(), head) != 0) continue;
         u16 rest = r.to_romaji(target.substr(head.size()));
         for (int extra = 0; extra < 2; extra++, rest += u'n') {   // 最後の ん は n 1 つだと打ちかけに残る
             u16 got;
             Romaji r2 = romaji_;
             const u16 keys = raw_.substr(0, n) + rest;
-            replay(keys, got, r2);
-            if (got != target || !r2.pending().empty() || got.size() < fr.size()) continue;
+            replay_keys(keys, got, r2);
+            if (got + r2.pending() != target || got.size() < fr.size()) continue;   // 残った子音 (githubか → githu + b) は打ちかけに戻す
             raw_ = keys;
-            kana_ = target.substr(fr.size());
+            kana_ = got.substr(fr.size());
             caret_ = kana_.size();
             romaji_ = r2;
             return true;
@@ -2189,10 +2438,17 @@ bool Composer::delete_last_char() {
 // 打ったキー (raw_) を PC 版の Romaji に通し直した読みと、読みの字ごとの「その字までのキーの数」
 void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
     Romaji rom = romaji_;
+    replay_keys(raw_, sim, rom, &span);
+    sim += rom.flush();
+    span.resize(sim.size(), int32_t(raw_.size()));
+}
+
+// キーの並びを type_char と同じ手順で通し直す (決まった分を sim に足し、打ちかけは rom に残る)
+void Composer::replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span) const {
     rom.reset();
     int k = 0;
-    auto emit = [&](const u16& out, int end) { for (char16_t ch : out) { sim.push_back(ch); span.push_back(end); } };
-    for (char16_t key : raw_) {
+    auto emit = [&](const u16& out, int end) { for (char16_t ch : out) { sim.push_back(ch); if (span) span->push_back(end); } };
+    for (char16_t key : keys) {
         // 大文字は type_char と同じくその字だけ英字のまま (Revolution → Rえゔぉ…)。ローマ字として読むと読みと合わず、
         // キーの並びを渡せなかった (12/06 ユーザー「大文字の後を英語にする設定をオフにしていると evolution だけが IME に渡されて」)
         if (is_upper(key) && !options.caps_alpha) {
@@ -2201,19 +2457,22 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
             emit(u16(1, key), k);
             continue;
         }
+        if (const char16_t m = number_mark(sim.empty() ? 0 : sim.back(), key); m && rom.pending().empty()) {
+            // 数字の後の . , は句読点にして、次も数字なら戻す (3.14)
+            emit(u16(1, key == u',' || key == u'.' ? punct_after_digit(key, sim) : m), ++k);
+            continue;
+        }
         const char16_t lk = key >= u'A' && key <= u'Z' ? char16_t(key + 32) : key;
-        const bool romaji_key = (lk >= u'a' && lk <= u'z') || lk == u'-' || lk == u'\'' || rom.is_prefix(u16(1, lk));   // ; : は AZIK の綴り
+        const bool half_minus = lk == u'-' && rom.pending().empty() && options.half_symbols.find(u'-') != u16::npos;
+        const bool romaji_key = !half_minus && (is_lower(lk) || rom.accepts(lk) || lk == u'-');   // ; : は AZIK の綴り
         if (!romaji_key) {
             emit(rom.flush(), k);
             k++;
             // 記号は type_char と同じ字にする (_ → ＿・. → 。・# → ＃)。打ったままの字だと読みと合わず、キーの並びを渡せなかった
-            // (user_id が英字の語に当たらなかった。12/06)。数字の後の - : / と半角にした記号は打ったまま。
-            // 数字の後の . , は句読点にして、次も数字なら半角に戻す (3.14)
-            const char16_t prev = sim.empty() ? 0 : sim.back();
+            // (user_id が英字の語に当たらなかった。12/06)。半角にした記号は打ったまま
             u16 o(1, key);
-            if (key > 0x20 && key < 0x7F && !is_digit(key) && !(is_digit(prev) && u16(u"-:/").find(key) != u16::npos) &&
-                options.half_symbols.find(key) == u16::npos) {
-                if (key == u',' || key == u'.') o = u16(1, is_digit(prev) ? punct_after_digit(key, sim) : punct_char(key));
+            if (key > 0x20 && key < 0x7F && !is_digit(key) && options.half_symbols.find(key) == u16::npos) {
+                if (key == u',' || key == u'.') o = u16(1, punct_char(key));
                 else if (!is_lower(key) && !is_upper(key)) o = u16(1, japanese_symbol(key));
             } else if (is_digit(key)) {
                 punct_to_decimal(sim, sim.size());
@@ -2226,7 +2485,6 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
         Romaji::Result r = rom.process(lk);
         emit(r.committed, rom.pending().empty() ? k : k - 1);
     }
-    emit(rom.flush(), k);
 }
 
 // 固定した最後の文節を読みに戻して、入力中の頭につなぐ (固定した所を Backspace・← で直すとき)。戻したら true
@@ -2375,12 +2633,17 @@ void Composer::drop_hidden(const u16& reading, Conversion& c) {
     if (!learning_ || c.cands.empty()) return;
     const auto list = learning_->hidden_list();
     if (list.empty()) return;
-    // 文の候補は語の区切りが分からないので、読みに隠した読みが、表記に隠した表記が両方含まれていれば外す
+    // 読みに隠した読みが、表記に隠した表記が両方含まれている文は、語に分けて、隠した語そのものがあるときだけ外す
+    // (気 を隠しても、天気・気持ち を含む文は残す)。語に分けられなければ外す
     auto in_sentence = [&](const u16& s) {
         if (learning_->hidden(reading, s)) return true;
-        for (auto& h : list)
-            if (!h.second.empty() && s.find(h.second) != u16::npos && (h.first.empty() || reading.find(h.first) != u16::npos)) return true;
-        return false;
+        if (std::none_of(list.begin(), list.end(), [&](const std::pair<u16, u16>& h) {
+                return !h.second.empty() && s.find(h.second) != u16::npos &&
+                       // 消した予測 (すまーと → スマートフォン) は、その読みでは書けない語。打ち切った すまーとふぉん の変換からは外さない
+                       (h.first.empty() || (reading.find(h.first) != u16::npos && writable(h.first, h.second)));
+            })) return false;
+        const std::vector<Word> ws = conv_ ? conv_->path_pos(reading, s) : std::vector<Word>();
+        return ws.empty() || std::any_of(ws.begin(), ws.end(), [&](const Word& w) { return learning_->hidden(w.reading, w.surface); });
     };
     bool top_hidden = in_sentence(c.cands[0]);
     for (auto& w : c.words) if (learning_->hidden(w.reading, w.surface)) { top_hidden = true; break; }
@@ -2413,9 +2676,10 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
     u16 left = ctx;
     size_t wi = 0;
     for (auto& p : group_phrases(words)) {
+        const size_t first = wi;
         const int plid = wi < words.size() ? words[wi].lid : -1;
-        for (size_t r = 0; r < p.reading.size() && wi < words.size(); r += words[wi++].reading.size()) {}
         Seg s{p.reading, greeting_fix(p.reading, p.surface)};
+        s.words = take_words(words, wi, p);
         if (p.head_r < p.reading.size() && p.head_s < p.surface.size()) {
             s.tail_r = p.reading.substr(p.head_r);
             s.tail_s = p.surface.substr(p.head_s);
@@ -2424,6 +2688,8 @@ std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& 
         if (learning_) {
             u16 t = learning_->top(p.reading, left, plid);
             if (!t.empty() && t != s.surface && writable(p.reading, t)) s.surface = t;   // 読みから書けない記録は当てない
+            const u16 name = t.empty() && first < words.size() ? learned_name(words[first], left) : u16();
+            if (!name.empty() && s.surface.compare(0, words[first].surface.size(), words[first].surface) == 0) s.surface.replace(0, words[first].surface.size(), name);
         }
         left += s.surface;
         out.push_back(std::move(s));
@@ -2460,6 +2726,15 @@ void Composer::convert_all() {
         // 文節が 1 つなら予測も候補に (スマート → スマートフォン)。1 位と近い候補の邪魔をしないよう 4 番目から (ユーザー 2026-12-24)
         if (segs_.empty() && rest.size() == 1)
             whole_.insert(whole_.begin() + long(std::min<size_t>(3, whole_.size())), live_pred_.begin(), live_pred_.end());
+    }
+    if (segs_.empty()) {
+        const std::vector<u16> typed = typed_words();
+        if (!typed.empty()) {
+            rest.assign(1, Seg{kana_, typed[0]});
+            tree_.clear();
+            whole_.erase(std::remove_if(whole_.begin(), whole_.end(), [&](const u16& x) { return contains(typed, x); }), whole_.end());
+            whole_.insert(whole_.begin(), typed.begin(), typed.end());
+        }
     }
     // まるにじゅういち は 丸|二十一 に分かれて、文全体の候補の ㉑ が出せなくなる。丸数字があるときは 1 つの文節で出す (2026-12-24)
     if (rest.size() > 1 && std::any_of(whole_.begin(), whole_.end(), [](const u16& x) {
@@ -2498,6 +2773,24 @@ void Composer::convert_all() {
         for (auto& x : first_cands_) x = fs + x;
     }
     first_via_ = "space";
+    // 固定した所との境目が文節の途中なら (外出|は控えた)、つないで 1 つの文節にする
+    if (rest.size() < segs_.size()) {
+        const size_t k = segs_.size() - rest.size();
+        Seg &a = segs_[k - 1], &b = segs_[k];
+        std::vector<Word> joined = a.words;
+        joined.insert(joined.end(), b.words.begin(), b.words.end());
+        const std::vector<Phrase> ph = group_phrases(joined);
+        if (!a.words.empty() && !b.words.empty() && ph.size() == 1) {
+            a.reading += b.reading;
+            a.surface += b.surface;
+            a.tail_r = ph[0].reading.substr(ph[0].head_r);
+            a.tail_s = ph[0].surface.substr(ph[0].head_s);
+            a.words = std::move(joined);
+            a.loaded = false;
+            segs_.erase(segs_.begin() + long(k));
+            whole_.clear();
+        }
+    }
     base_.clear();
     for (auto& s : segs_) base_.push_back({s.reading, s.surface});
     if (segs_.size() != 1) whole_.clear();
@@ -2582,12 +2875,28 @@ void Composer::load_cands(size_t i) {
         // 付属語が無い文節 (または分けられない文節) は文節ごと変換する
         ch = conv_->convert(left_context(i), head, kCandidates);
         have_conv = true;
-        for (auto& c : ch.cands) push_unique(list, c + s.tail_s);
+        for (auto& c : ch.cands) {
+            if (!s.tail_r.empty() && marked_kana(c)) continue;
+            push_unique(list, c + s.tail_s);
+        }
         if (!s.tail_r.empty()) push_unique(list, head + s.tail_s);
         // 付属語まで含めて文節ごと変換した上位も足す (付属語に見えた所が別の語のことがある: せいでしたが → せいで下が。
         // 自立語だけの変換では付属語が固定で出せなかった。ユーザー 2026-10-27)
         if (!s.tail_r.empty())
             for (auto& c : conv_->convert(left_context(i), s.reading, 5).cands) push_unique(list, c);
+    }
+    // 打ったキーから戻した英字の語 (うぃんどws → windows): 読みだけを変換し直しても出ないので、書き方の違いをここで足す
+    if (conv_ && s.surface.size() > s.tail_s.size() && s.reading != s.surface) {
+        const u16 word = s.surface.substr(0, s.surface.size() - s.tail_s.size());
+        if (word.size() >= 2 && head != word && std::all_of(word.begin(), word.end(), [](char16_t c) { return is_digit(c) || is_upper(c) || is_lower(c); }) &&
+            std::any_of(word.begin(), word.end(), [](char16_t c) { return is_upper(c) || is_lower(c); })) {
+            const u16 low = lower(word), known = conv_->latin_word(low);
+            std::vector<u16> forms;
+            for (const u16& x : {word, known, capital(low), low, upper(low)})
+                if (!x.empty()) push_unique(forms, x + s.tail_s);
+            for (auto& x : list) push_unique(forms, x);
+            list.swap(forms);
+        }
     }
     add_brackets(s.reading, list);   // 学習の並べ替えより前に (よく選ぶ括弧が上に来るように)
     if (learning_) list = learning_->apply_order(s.reading, list);
@@ -2628,6 +2937,8 @@ void Composer::load_cands(size_t i) {
         else hs.resize(hs.size() - ts);
         if (!hs.empty() && !(hs.size() == 1 && is_reading_char(hs[0])))
             for (auto& w : syn_->lookup(hs, 8)) {
+                // 付属語の形で終わる類義語 (おはよう の おはようございます) には重ねない (おはようございますございます になっていた)
+                if (ts >= 2 && w.size() > ts && w.compare(w.size() - ts, ts, s.tail_s) == 0) continue;
                 u16 x = w + s.tail_s;
                 if (contains(list, x) || gone(s.reading, x)) continue;
                 s.rephr.push_back(x);
@@ -2717,10 +3028,12 @@ void Composer::load_more(size_t i) {
     if (segs_.size() == 1 && !whole_.empty()) {   // 文全体の候補: 変換の上位をもっと
         for (auto& c : conv_->convert(left_context(i), s.reading, s.limit).cands) more.push_back(c);
     } else {
-        for (auto& c : conv_->convert(left_context(i), head, s.limit).cands) more.push_back(c + s.tail_s);
+        for (auto& c : conv_->convert(left_context(i), head, s.limit).cands)
+            if (s.tail_r.empty() || !marked_kana(c)) more.push_back(c + s.tail_s);
     }
     // その読みの辞書の語を全部 (読みがちょうどその語。打ち切らない)
-    for (auto& w : conv_->complete(head, s.limit, 0)) more.push_back(w + s.tail_s);
+    for (auto& w : conv_->words_of(head, s.limit))
+        if (s.tail_r.empty() || !marked_kana(w)) more.push_back(w + s.tail_s);
     for (auto& c : more)
         if (!learning_ || !learning_->hidden(s.reading, c)) push_unique(s.cands, c);
 }
@@ -2748,6 +3061,15 @@ void Composer::resize_focus(int delta) {
     if (!rest.empty()) {
         std::vector<Seg> after = convert_phrases(left_context(focus_ + 1), rest, nullptr);
         segs_.insert(segs_.end(), after.begin(), after.end());
+    }
+    // 元の区切りに戻したら、表記も空白で変換した直後のものに戻す (前だけ・後ろだけの変換は文全体の変換と違うことがある)
+    bool same = base_.size() == segs_.size();
+    for (size_t k = 0; same && k < segs_.size(); k++) same = base_[k].first == segs_[k].reading && (k >= focus_ || base_[k].second == segs_[k].surface);
+    for (size_t k = focus_; same && k < segs_.size(); k++) {
+        Seg& x = segs_[k];
+        x.surface = base_[k].second;
+        const size_t n = x.tail_s.size();
+        if (x.surface.size() <= n || x.surface.compare(x.surface.size() - n, n, x.tail_s) != 0) { x.tail_r.clear(); x.tail_s.clear(); }
     }
     whole_.clear();
     replace_hidden(focus_);
@@ -2814,6 +3136,26 @@ bool Composer::is_completion(const u16& reading, const u16& surface) const {
     return reading == kana_ && (contains(live_pred_, surface) || (!live_phrase_.empty() && surface == live_phrase_));
 }
 
+// 予測で選んだ語を、打ちかけの読みではなく語の読みで数える (さい で選んだ 最近 は さいきん)。文の途中の予測は最後の語だけ。
+// 読みは予測の出どころ (登録した語・決まり文句・学習)、辞書の順に探し、決まらなければ覚えない
+void Composer::learn_completion(const u16& surface) {
+    if (!learning_ || quiet()) return;
+    const bool mid = contains(live_mid_, surface);
+    const u16 word = mid ? surface.substr(live_mid_s_) : surface, prefix = mid ? kana_.substr(live_mid_r_) : kana_;
+    auto fits = [&](const u16& r) { return r.size() > prefix.size() && r.compare(0, prefix.size(), prefix) == 0 && continues_with(r, prefix.size(), live_next_); };
+    u16 reading;
+    auto look = [&](const u16& r, const u16& s) { if (reading.empty() && s == word && fits(r)) reading = r; };
+    if (dict_) {
+        for (auto& e : dict_->entries()) look(e.reading, e.word);
+        for (auto& e : dict_->extra_entries()) look(e.reading, e.word);
+    }
+    each_set_phrase([&](const char16_t* r, const char16_t* s) { look(r, s); });
+    if (reading.empty()) reading = learning_->completion_reading(prefix, word, live_next_);
+    if (reading.empty() && conv_)
+        for (auto& r : conv_->readings_of(word)) if (conv_->has_word(r, word)) look(r, word);
+    if (!reading.empty()) new_learn_.push_back(learning_->record_next(reading, word));
+}
+
 // 選んだ文の経路と 1 位の語を比べて、両方の語の区切りがそろう所ごとに、表記が違えば数える (読み全体だけだと次の文に効かない)
 void Composer::learn_picked_words(const u16& picked) {
     for (auto& path : live_paths_) {
@@ -2855,6 +3197,16 @@ void Composer::confirm_learned(const u16& reading, const u16& surface, const u16
         new_learn_.push_back(learning_->confirm(reading, surface, left, lid));
 }
 
+// 読みの位置 r0 から len 字の文節が 名前 + 付属語 (齋藤さん) なら、名前だけも数える (picked = 選び直した)
+void Composer::learn_name(const std::vector<Word>& ws, size_t r0, size_t len, const u16& left, bool picked) {
+    size_t r = 0, i = 0;
+    while (i < ws.size() && r < r0) r += ws[i++].reading.size();
+    if (i >= ws.size() || r != r0 || !is_name(ws[i]) || ws[i].reading.size() >= len) return;
+    const Word& w = ws[i];
+    if (picked) new_learn_.push_back(learning_->record(w.reading, w.surface, 2, left, w.lid));
+    else confirm_learned(w.reading, w.surface, left, w.lid);
+}
+
 u16 Composer::confirm_frozen() {
     u16 left = ctx_;
     for (auto& s : frozen_) {
@@ -2876,12 +3228,15 @@ void Composer::confirm_live(const u16& top) {
     size_t r0 = 0;
     for (auto& p : ph) {
         confirm_learned(p.reading, p.surface, left, head_lid(live_words_, r0));
+        learn_name(live_words_, r0, p.reading.size(), left, false);
         left += p.surface;
         r0 += p.reading.size();
     }
 }
 
 void Composer::commit_all() {
+    for (auto& s : segs_)   // Tab で選んだ、打ちかけの n を「ん」と読んだ候補: 覚える読みにも「ん」を足す
+        if (s.reading == n_read_ && contains(n_cands_, s.surface)) s.reading += u'ん';
     u16 t, reading;
     std::vector<u16> segs;
     int changed = 0;
@@ -2895,16 +3250,25 @@ void Composer::commit_all() {
     for (auto& s : segs_) {
         const u16 left = ctx_ + t;
         const int lid = pw.empty() ? -1 : head_lid(pw, reading.size());
+        const size_t r0 = reading.size();
         t += s.surface;
         reading += s.reading;
         segs.push_back(s.surface);
+        if (is_completion(s.reading, s.surface)) {
+            completed_ = true;
+            learn_completion(s.surface);
+        }
         if (s.changed) {
             changed++;
-            if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
+            if (learning_ && !quiet() && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) && !is_completion(s.reading, s.surface)) {
+                new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
+                learn_name(pw, r0, s.reading.size(), left, true);
+            }
             if (flow && !quiet() && contains(s.sugg_set, s.surface)) flow->record_suggest(s.surface);
             log({"bseg", s.reading, s.surface, u16(), s.cands, s.sel});
         } else {
             confirm_learned(s.reading, s.surface, left, lid, &s.sugg_set);
+            learn_name(pw, r0, s.reading.size(), left, false);
         }
         if (unknown_eligible(s.reading, s.surface) && !contains(s.sugg_set, s.surface) && !contains(s.rephr, s.surface) &&
             !is_completion(s.reading, s.surface))
@@ -3020,10 +3384,11 @@ void Composer::commit_text(const u16& t0) {
         learning_->note_commit(frozen_reading() + kana_, t, ctx_);
     // AI学習 (設定でオンのときだけ Converter が学ぶ)。パスワードの欄・学習を止めている間は学ばない
     if (conv_ && !quiet() && !t.empty() && !kana_.empty() && t != kana_) conv_->ai_learn(ctx_, frozen_reading() + kana_, t);
-    if (!t.empty() && !kana_.empty() && !quiet()) {   // 再変換のための (表記, 読み)
+    if (!t.empty() && !kana_.empty() && !quiet() && !completed_) {   // 再変換のための (表記, 読み)。予測で選んだ語は辞書から読みを引く
         recent_.push_back({t, frozen_reading() + kana_});
         if (recent_.size() > 200) recent_.erase(recent_.begin());
     }
+    completed_ = false;
     if (flow && !quiet()) {
         flow->feed(t);
         post_ = flow->predict();
@@ -3041,7 +3406,9 @@ u16 Composer::reading_of(const u16& text) const {
         if (it->first == text) return it->second;
     // 覚えが無い文 (ほかの人の文・前に入れた文・確定した文の一部): ユーザー辞書、無ければ変換の辞書から読みを推し量る。
     // 1 回のキーで何度か聞かれる (押す前の確かめと実行) ので、同じ文の答えは取っておく
-    if (reading_memo_.first == text) return reading_memo_.second;
+    if (dict_) dict_->refresh();
+    const uint64_t dv = dict_ ? dict_->version() : 0;   // 語を登録したら、前の答えは使わない
+    if (reading_memo_.first == text && reading_memo_dict_ == dv) return reading_memo_.second;
     u16 r;
     bool kanji = false;   // 英数字・記号だけの文は読みに戻さない (キーはアプリに渡す)
     for (char16_t c : text) {
@@ -3049,7 +3416,6 @@ u16 Composer::reading_of(const u16& text) const {
         kanji = kanji || is_hira(c) || (c >= 0x30A1 && c <= 0x30FE) || c == u'々' || (c >= 0x3400 && c <= 0x9FFF) || (c >= 0xD800 && c <= 0xFAFF);
     }
     if (kanji && dict_) {
-        dict_->refresh();
         for (auto& e : dict_->entries())
             if (e.word == text && e.pos != "abbrev" && e.pos != "kaomoji") { r = e.reading; break; }
     }
@@ -3070,6 +3436,7 @@ u16 Composer::reading_of(const u16& text) const {
         if (r.empty() && !rs.empty()) r = rs[0];
     }
     reading_memo_ = {text, r};
+    reading_memo_dict_ = dv;
     return r;
 }
 
@@ -3365,14 +3732,17 @@ void Composer::rebuild_view() {
                 }
                 if (same) pv.clear();
             }
-            v.text = fz + (options.space_literal ? settle_spaces(live_top_) : live_top_) + pv;
+            const bool nn = !n_top_.empty() && p == u"n";   // n を「ん」と読んだ変換には、打ちかけの n を重ねない
+            const u16& top = nn ? n_top_ : live_top_;
+            if (nn) pv.clear();
+            v.text = fz + (options.space_literal ? settle_spaces(top) : top) + pv;
             v.caret = int(v.text.size());
             if (!live_top_.empty()) {
                 // 打ち間違いを直して 1 位にしたときは、直した所 (打ったままの変換 = 次の候補と違う所) を別の印で見せる
                 // (ユーザー 2026-10-23「一瞬 打ち間違えた? と思う。一発で直ってるときはわかるように」)
-                const int n = int(live_top_.size());
+                const int n = int(top.size());
                 int a = 0, b = n;
-                if (!typo_top_.empty() && live_top_ == typo_top_) {
+                if (!nn && !typo_top_.empty() && live_top_ == typo_top_) {
                     u16 lit;
                     for (auto& x : live_cands_) if (x != typo_top_) { lit = x; break; }
                     if (!lit.empty()) {
@@ -3389,10 +3759,12 @@ void Composer::rebuild_view() {
                     v.spans.push_back({f, n, SpanKind::Converted});
                 }
             }
-            if (!p.empty()) v.spans.push_back({f + int(live_top_.size()), int(p.size()), SpanKind::Input});
+            if (!p.empty() && !nn) v.spans.push_back({f + int(live_top_.size()), int(p.size()), SpanKind::Input});
         } else if (live_stale()) {
-            const u16 top = options.space_literal ? settle_spaces(live_top_) : live_top_;
-            const u16 rest = kana_.substr(live_read_.size()) + p;
+            const bool n = !n_top_.empty() && kana_ + p != live_read_ && kana_.compare(live_read_.size(), 1, u"ん") == 0;   // 「ん」と読んで見せていて、そのとおり打たれた
+            const u16& lt = n ? n_top_ : live_top_;
+            const u16 top = options.space_literal ? settle_spaces(lt) : lt;
+            const u16 rest = kana_.substr(live_read_.size() + (n ? 1 : 0)) + p;
             v.text = fz + top + rest;
             v.caret = int(v.text.size());
             v.spans.push_back({f, int(top.size()), SpanKind::Converted});
