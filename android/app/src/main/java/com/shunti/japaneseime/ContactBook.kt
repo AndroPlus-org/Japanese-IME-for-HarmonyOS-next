@@ -72,12 +72,27 @@ object ContactBook {
 
     private val TOKEN = Regex("(?:^|[^A-Za-z0-9._%+@-])([A-Za-z0-9._%+-]{2,}@?[A-Za-z0-9.-]*)$")
 
-    /** 英字で打っているメールアドレスの続き。before = カーソルの前の字。返すのは残りの字 */
-    fun emailRest(before: String): List<String> {
-        if (people.isEmpty()) return emptyList()
-        val t = (TOKEN.find(before) ?: return emptyList()).groupValues[1].lowercase()
-        if (t.length < 3 && '@' !in t) return emptyList()
-        return people.asSequence().flatMap { it.emails }.filter { it.length > t.length && it.lowercase().startsWith(t) }.distinct().take(4).map { it.substring(t.length) }.toList()
+    /** 打った英字 (2 字から) で始まるメールアドレス。自分のものが先 */
+    fun emailsFrom(keys: String): List<String> {
+        if (people.isEmpty() || keys.length < 2) return emptyList()
+        return people.asSequence().flatMap { it.emails }.filter { it.length > keys.length && it.startsWith(keys, ignoreCase = true) }.distinct().take(4).toList()
+    }
+
+    /** 入力欄に英字で打っているメールアドレスの続き。before = カーソルの前の字。残りの字 → 全体 */
+    fun emailRest(before: String): Map<String, String> {
+        if (people.isEmpty()) return emptyMap()
+        val t = (TOKEN.find(before) ?: return emptyMap()).groupValues[1]
+        return emailsFrom(t).associateBy { it.substring(t.length) }
+    }
+
+    /**
+     * 変換中の候補に足す分。keys = 打ったキー (ローマ字で「ほ」と打っても ho で探す)。
+     * 2 字だけのときはふつうの言葉の打ち始めにも当たるので、2 つまでにして、ほかの提案の後ろに置く
+     */
+    fun withContacts(reading: String, cands: List<String>, keys: String, others: List<Pair<Int, String>>): List<Pair<Int, String>> {
+        val named = suggest(reading, cands)
+        val mails = emailsFrom(keys).map { KIND to it }
+        return (if (keys.length > 2) named + mails + others else named + others + mails.take(2)).distinct()
     }
 
     /** 自分のメールアドレス (メールアドレスの欄に入ったときに出す) */
