@@ -163,16 +163,20 @@ class QwertyKeyboardView(
     /** 左右に分けるときの片側の幅 (0 = 分けない)。段ごとに「左 5 つ分・間・右 5 つ分」に並べる (SplitKeys) */
     var split = 0f
 
+    /** Gboard の分割と同じ並び: v は左右の両方に置き、空白は間をまたぐ。gap = 間の幅 (キーいくつ分か) */
     private fun splitRows(rs: List<List<Key>>, gap: Float): List<List<Key>> {
         fun List<Key>.of(a: String) = first { it.action == a }
-        fun join(l: List<Key>, r: List<Key>) = l + Key("", "gap", gap + 5f - l.sumOf { it.w.toDouble() }.toFloat()) + r + Key("", "gap", 5f - r.sumOf { it.w.toDouble() }.toFloat())
+        fun List<Key>.width() = sumOf { it.w.toDouble() }.toFloat()
+        fun join(l: List<Key>, r: List<Key>) = l + Key("", "gap", gap + 5f - l.width()) + r + Key("", "gap", 5f - r.width())
         val z = rs[3]
+        val letters = z.subList(1, z.size - 1)   // z x c v b n m
         val b = rs[4]
         val p = b.filter { it.action.startsWith("punct:") }
+        val l = listOf(b.of("mode").copy(w = 1.2f), b.of("symbol").copy(w = 1f), p[0].copy(w = 0.9f))
+        val r = listOf(p[1].copy(w = 0.9f), b.of("left").copy(w = 0.9f), b.of("right").copy(w = 0.9f), b.of("enter").copy(w = 1.4f))
         return rs.take(3).map { join(it.take(5), it.drop(5)) } + listOf(
-            join(listOf(z.of("shift").copy(w = 1f)) + z.subList(1, 5), z.subList(5, z.size - 1) + z.of("del").copy(w = 2f)),
-            join(listOf(b.of("mode").copy(w = 1.2f), b.of("symbol").copy(w = 1f), p[0].copy(w = 0.8f), b.of("space").copy(w = 2f)),
-                listOf(b.of("space").copy(w = 1.2f), b.of("left").copy(w = 0.8f), b.of("right").copy(w = 0.8f), p[1].copy(w = 0.8f), b.of("enter").copy(w = 1.4f))),
+            join(listOf(z.of("shift").copy(w = 1f)) + letters.take(4), letters.drop(3) + z.of("del").copy(w = 1f)),
+            l + b.of("space").copy(w = gap + 10f - l.width() - r.width()) + r,
         )
     }
 
