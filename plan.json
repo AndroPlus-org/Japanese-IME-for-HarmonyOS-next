@@ -42,9 +42,33 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/04-segments",
       "sha": "1231242184a5b6ae01ba4f3cca9698a7d4d32711"
+    },
+    {
+      "number": 126,
+      "title": "Android: キーボードを打ちやすくする (左右に分ける・長押しの記号・あA1 キーの字)",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/126",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/17-keyboard",
+      "sha": "41db63d65d48aacc282393ab5e65c57f2b9868da"
+    },
+    {
+      "number": 127,
+      "title": "Android: 端末の自動入力の候補を候補の帯に出す・「貼り付け」を印にする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/127",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/18-strip",
+      "sha": "46d4be2aeede1ee232ed45e56bbead848c35819d"
+    },
+    {
+      "number": 128,
+      "title": "Android: 確定した後に、文の続きを候補の帯に出す (今 → から帰る)",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/128",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/19-next-phrases",
+      "sha": "c85892e071f0800612ec57ead260c82bacaa1faa"
     }
   ],
   "conflicts": [],
   "content_key": "4a92882ccd05f6f85eb00ef7270ce4006fc453b2ae6dc8c9d1a875d4cc5c3903",
-  "android_key": "4a94d787d88117b46946f449bd45fd1409191f1e3926da22906a86a3161b5876"
+  "android_key": "21b119ab204e6fda2714c92e540440e7659f16e00c4685ae4b7da218ad72df5d"
 }
