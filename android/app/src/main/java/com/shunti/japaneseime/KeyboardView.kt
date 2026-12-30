@@ -55,6 +55,7 @@ class KeyboardView(
     private var lastAlpha = ""  // 英字: 最後に打った小文字 (a/A キーで大文字にする)
 
     private val timers = Handler(Looper.getMainLooper())
+    private var repeating: Runnable? = null
 
     init {
         applyTheme()
@@ -248,9 +249,9 @@ class KeyboardView(
             c == 4 && r == 2 -> armLong("onehand-right")
         }
         when {
-            c == 4 && r == 0 -> startRepeat { h.handleBackspace() }
-            c == 0 && r == 1 -> startRepeat(1) { h.handleCursorLeft() }
-            c == 4 && r == 1 -> startRepeat(1) { h.handleCursorRight() }
+            c == 4 && r == 0 -> startRepeat(500, 100, 100) { h.handleBackspace() }
+            c == 0 && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorLeft() }
+            c == 4 && r == 1 -> startRepeat(400, 110, 40) { h.handleCursorRight() }
         }
     }
 
@@ -331,9 +332,23 @@ class KeyboardView(
         }
     }
 
-    private val repeat = KeyRepeat(timers)
-    private fun startRepeat(most: Int = 2, action: () -> Unit) = repeat.start(most, action)
-    private fun stopRepeat() = repeat.stop()
+    private fun startRepeat(delay: Long, interval: Long, fast: Long, action: () -> Unit) {
+        action()
+        val started = System.currentTimeMillis()
+        val r = object : Runnable {
+            override fun run() {
+                action()
+                timers.postDelayed(this, if (System.currentTimeMillis() - started > delay + 600) fast else interval)
+            }
+        }
+        repeating = r
+        timers.postDelayed(r, delay)
+    }
+
+    private fun stopRepeat() {
+        repeating?.let { timers.removeCallbacks(it) }
+        repeating = null
+    }
 
     private fun dir(dx: Float, dy: Float): Int {
         if (abs(dx) < threshold && abs(dy) < threshold) return 0
