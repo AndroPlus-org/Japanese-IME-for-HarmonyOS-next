@@ -16,7 +16,9 @@
 
 ## フォークだけの機能
 
-- 既定のブランチに入れ、`.github/own-features.txt` に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
+- 既定のブランチに入れ、`.github/own-features.txt` (Android 版の分は `.github/own-features-android.txt`) に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
+- Windows 版と Android 版は、1 つの Release にまとめて自動で公開される。中身が変わった側だけを作り、変わっていない側は前の Release から引き継ぐ。版の番号も自動で付くので、`forkBuild` は手で上げない
+- Android 版の署名の鍵は GitHub の環境 `android-signing` の秘密にあり、署名だけの手順で使う。鍵を使う手順で、上流や PR のコードを動かさない
 - 同じ変更を、上流への PR とフォークだけの機能の両方に入れない
 - 画面の文言の番号 (`desktop/windows/strings.json`) は 9001 から後ろを使う
 - 上流の長い行に書き足さず、なるべく別の行に分ける (上流の更新とのコンフリクトを減らすため)
