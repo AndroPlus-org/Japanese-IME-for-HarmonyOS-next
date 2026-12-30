@@ -5,6 +5,9 @@
     <!-- 声の入力 (設定でオンにした時だけ使う。声は端末の外に出さない) -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- 連絡先の名前とメールアドレスを候補に出す (設定でオンにした時だけ求める。端末の外に出さない) -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- SMS の認証コード: 確認の画面が Google Play 開発者サービスのものかを確かめるため (Android 11 以降) -->
     <queries><package android:name="com.google.android.gms" /></queries>
 
