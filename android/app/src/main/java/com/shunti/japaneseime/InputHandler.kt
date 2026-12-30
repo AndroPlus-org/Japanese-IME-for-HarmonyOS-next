@@ -767,6 +767,19 @@ class InputHandler(
     }
 
     /** 候補の帯をタップ */
+    private var contactRest: Map<String, String> = emptyMap()   // 連絡先のメールアドレスの、残りの字 → 全体
+
+    /** 確定の後の帯に見せる字。連絡先のメールアドレスは、入れるのは残りの字でも、どれか分かるように全体を見せる */
+    fun predictionLabel(s: String) = if (predictions == lastEmailStrip) contactRest[s] ?: s else s
+
+    /** 変換中に打った英字 (連絡先のメールアドレスを探す)。英字のまま入れているならその字、ローマ字なら打ったキー。分からなければ空 */
+    private fun typedLetters(): String = when {
+        conversionEnd != 0 -> ""
+        composingText.all { it.code in 0x21..0x7e } -> composingText + romaji.pending()
+        keysValid && inputMode != InputMode.ALPHANUMERIC -> rawKeys.toString().replace('。', '.')
+        else -> ""
+    }
+
     /** 連絡先の名前・メールアドレスを入れる (フォークだけの機能)。学習にも文の流れにも残さない */
     private fun insertContact(text: String) {
         val (_, tail) = splitAtConversionEnd(composingText)
@@ -1581,7 +1594,8 @@ class InputHandler(
     /** 入力欄のカーソルの前が「…@打ちかけのドメイン」なら、ドメインの続き (gmail.com …) */
     private fun emailStrip(): List<String> {
         val before = host.ic?.getTextBeforeCursor(64, 0)?.toString() ?: return emptyList()
-        if (!passwordField) ContactBook.emailRest(before).let { if (it.isNotEmpty()) return it }   // 連絡先のメールアドレスの続き (フォークだけの機能)
+        contactRest = if (passwordField) emptyMap() else ContactBook.emailRest(before)   // 連絡先のメールアドレスの続き (フォークだけの機能)
+        if (contactRest.isNotEmpty()) return contactRest.keys.toList()
         val m = EMAIL_TAIL.find(before) ?: return emptyList()
         val typed = m.groupValues[1].lowercase()
         return EMAIL_DOMAINS.filter { it.startsWith(typed) && it != typed }.take(6).map { it.substring(typed.length) }
@@ -1938,7 +1952,7 @@ class InputHandler(
         val inferred = ArrayList<String>()
         for (i in candidates.indices) if (flags[i]) inferred.add(candidates[i])
         inferredCandidates = inferred
-        if (!passwordField) suggestions = ContactBook.suggest(target, candidates) + suggestions   // 連絡先 (フォークだけの機能)
+        if (!passwordField) suggestions = ContactBook.withContacts(target, candidates, typedLetters(), suggestions)   // 連絡先 (フォークだけの機能)
         orderSuggestions(target, candidates)
         if (inputState != InputState.SELECTING) selectedCandidateIndex = 0
         else selectedCandidateIndex = selectedCandidateIndex.coerceAtMost(cands.size - 1)
