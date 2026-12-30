@@ -133,3 +133,6 @@ buildKkc.configure {   // 辞書の同期 (Windows 版と同じ core/dict_sync.h
     inputs.files(file("src/main/cpp/dict_sync_jni.cpp"), File(core, "dict_sync.h"), File(core, "store.cpp"), File(core, "text.cpp"))
     args("-fexceptions", file("src/main/cpp/dict_sync_jni.cpp").path)
 }
+dependencies {   // SMS の認証コード (SmsCode.kt)。フォーク版だけで使う、Google Play 開発者サービスの部品
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.1.0")
+}
