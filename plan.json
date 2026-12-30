@@ -2,7 +2,32 @@
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
   "upstream_sha": "489b49191a99721c7046b25c9d47e725df34c8e1",
   "base_sha": "489b49191a99721c7046b25c9d47e725df34c8e1",
-  "included": [],
+  "included": [
+    {
+      "number": 120,
+      "title": "変換に使うメモリを減らす",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/120",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/01-memory-all",
+      "sha": "aa21c8bcffa60aa12069949536e0063073af27f6"
+    },
+    {
+      "number": 121,
+      "title": "Windows: Excel でセルを選んだだけの所から打つと、最初の子音が切り離されるのを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/121",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/02-excel",
+      "sha": "16b44c72875871496155469ef057dc7a3c0b73b7"
+    },
+    {
+      "number": 122,
+      "title": "スマホ版: 見えている変換と違う候補が確定する不具合などを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/122",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/03-mobile",
+      "sha": "fe84a222e483d69733967961b03e21519136e48d"
+    }
+  ],
   "conflicts": [],
-  "content_key": "0ac1002b92b41b6626b6fc3fecd9c53624b252ed3e7236f21e44906c53d49362"
+  "content_key": "e20d20c0b69e100e3dab55280084957ed5e9d99954832b29b40094d238a6d73a"
 }
