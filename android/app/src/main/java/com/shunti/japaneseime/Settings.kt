@@ -36,7 +36,7 @@ class Settings(context: Context) {
     /** 0 端末に合わせる, 1 ライト, 2 ダーク */
     var theme: Int
         get() = p.getInt("theme", 0)
-        set(v) = p.edit().putInt("theme", v).apply()
+        set(v) = p.edit().putInt("theme", v).remove("wallpaperDark").apply()   // 後ろはフォークだけのテーマの印 (WallpaperDark)
 
     /** キーボードの高さ (100 = 標準) */
     var heightPercent: Int

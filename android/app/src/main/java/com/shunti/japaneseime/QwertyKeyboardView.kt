@@ -214,7 +214,7 @@ class QwertyKeyboardView(
                         else -> "keyBg"
                     },
                 )
-                canvas.drawRoundRect(rect, 7 * dp, 7 * dp, keyPaint)
+                WallpaperDark.drawKey(canvas, rect, 7 * dp, dp, keyPaint, k.action == "mode" || k.action == "enter")
                 val onAccent = (k.action == "enter" && h.inputState != InputHandler.InputState.IDLE) || (k.action == "shift" && shift > 0)
                 text.color = theme.getValue(if (onAccent) "onAccent" else "textPrimary")
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
