@@ -89,7 +89,7 @@ object SentenceFlow {
             return
         }
         if (punct.isNotEmpty()) bump("P$c", punct)
-        if (c.length in 2..MAX_CONT) bump("C$c", "")   // 節そのもの (途中まで打ったときの続きに。continuations)
+        if (keepClauses && c.length in 2..MAX_CONT) bump("C$c", "")   // 節そのもの (途中まで打ったときの続きに。continuations)
         if (prev.isNotEmpty()) bump("N$prev", c)
         prev = c
         dirty = true
@@ -106,11 +106,14 @@ object SentenceFlow {
     private fun top(key: String, n: Int): List<String> =
         table[key]?.entries?.filter { it.value >= MIN_COUNT }?.sortedByDescending { it.value }?.take(n)?.map { it.key } ?: emptyList()
 
+    /** 節そのものも覚えるか (設定「確定した後に続きを出す」がオフなら覚えない) */
+    var keepClauses = true
+
     /** いまの節の、カーソルの前まで */
     @Synchronized
     fun current(): String = buf.toString().trimStart()
 
-    /** 前に 2 回以上打った節のうち、いまの節で始まるものの残り: 「今」→「から帰る」(フォークだけの機能) */
+    /** 前に 2 回以上打った節のうち、いまの節で始まるものの残り: 「今」→「から帰る」 */
     fun continuations(n: Int = 3): List<String> {
         val cur = "C" + current()
         if (cur.length < 2) return emptyList()

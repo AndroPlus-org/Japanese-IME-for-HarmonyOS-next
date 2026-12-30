@@ -3,7 +3,7 @@ package com.shunti.japaneseime
 import android.content.res.AssetManager
 
 /**
- * 確定した後に出す続き (フォークだけの機能): 「今」を確定したら「から帰る」。
+ * 確定した後に出す続き: 「今」を確定したら「から帰る」。
  * 自分が前に打った文の続きは SentenceFlow.continuations が出す。ここは、まだ覚えていないうちに出す分で、
  * assets/next_phrases.tsv (自作の表: 前の語 TAB 続き TAB 続き…。~ は語の終わりの形) と、名詞の後の助詞
  */

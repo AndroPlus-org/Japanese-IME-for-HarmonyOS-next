@@ -6,7 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 
-/** 「あA1」キーの字 (フォークだけの機能)。並びは いつも あ・A・1 のままで、今のモードの字だけを大きく太く出す */
+/** 「あA1」キーの字。並びは いつも あ・A・1 のままで、今のモードの字だけを大きく太く出す */
 class ModeKey(context: Context) {
     private val now = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create(JpFont.get(context), Typeface.BOLD) }
     private val rest = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = JpFont.get(context) }

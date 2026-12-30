@@ -1,6 +1,6 @@
 package com.shunti.japaneseime
 
-/** QWERTY の字のキーを長押しして打つ記号 (並びは Gboard と同じ。フォークだけの機能) */
+/** QWERTY の字のキーを長押しして打つ記号 (並びは Gboard と同じ) */
 object KeySymbols {
     private const val KEYS = "qwertyuiopasdfghjkl-zxcvbnm"
     private const val SYMBOLS = "%\\|=[]<>{}@#¥_&-+()/*\"':;!?"

@@ -156,6 +156,8 @@ class MainActivity : Activity() {
             settings.kanaLayout = kanaLayouts[it]
         })
         col.addView(switch("GODAN を左右反転", settings.godanMirror) { settings.godanMirror = it }, lp(top = 4))
+        with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
+        col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))
         col.addView(text("英字の配列", 14f, secondary = true), lp(top = 8))
         col.addView(radios(listOf("QWERTY", "フリック"), if (settings.alphaLayout == "FLICK") 1 else 0) {
             settings.alphaLayout = if (it == 1) "FLICK" else "QWERTY"
@@ -193,28 +195,24 @@ class MainActivity : Activity() {
         into(Part.GLIDE)
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
-
-        into(Part.CANDS)
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
             col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))
         }
+
+        into(Part.CANDS)
         col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; showSmsStatus() }, lp(top = 8))
         col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
         smsStatus = text("", 12f, secondary = true)
         col.addView(smsStatus)
-        into(Part.GLIDE)
-        with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
-        col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))
-        into(Part.CANDS)
-        col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
-        col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
 
         into(Part.MODEL)
         col.addView(radios(listOf("標準 (S8)", "軽量 (XS5)"), if (settings.model == "light") 1 else 0) {
             settings.model = if (it == 1) "light" else "standard"
         })
         col.addView(text("変換が遅いと感じる端末では軽量にしてください。次にキーボードを開いたときから変わります。", 12f, secondary = true))
+        col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
+        col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
 
         into(Part.HAPTIC)
         section("振動")

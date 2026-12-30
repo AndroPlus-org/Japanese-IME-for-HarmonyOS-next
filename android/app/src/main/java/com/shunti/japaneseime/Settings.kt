@@ -196,7 +196,7 @@ class Settings(context: Context) {
 
     val prefs get() = p
 
-    /** 確定した後に、文の続きを候補の帯に出す (フォークだけの機能。NextPhrases) */
+    /** 確定した後に、文の続きを候補の帯に出す (NextPhrases) */
     var nextPhrases: Boolean
         get() = p.getBoolean("nextPhrases", true)
         set(v) = p.edit().putBoolean("nextPhrases", v).apply()

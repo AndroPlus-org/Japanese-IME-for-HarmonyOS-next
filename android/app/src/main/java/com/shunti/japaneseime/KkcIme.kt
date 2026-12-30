@@ -57,13 +57,13 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var viewSig = ""   // 画面の作りに効く設定。変わったら作り直す
 
     private var bar: LinearLayout? = null
-    private val fill by lazy { if (android.os.Build.VERSION.SDK_INT >= 30) InlineFill(this) { render() } else null }
+    private val fill by lazy { if (android.os.Build.VERSION.SDK_INT >= 30) InlineFill(this) { render() } else null }   // 端末の自動入力の候補
     private var fillStrip: View? = null
-    private val sms by lazy { SmsCode(this) { render() } }
-    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var micSlot: TextView? = null   // 右端のマイク (設定「マイクを候補バーの右端に置く」。⚙ の左に固定。issue #93)
     // 提案の行 (候補の帯の上。提案があるときだけ出す)
     private var suggBox: FrameLayout? = null
+    private val sms by lazy { SmsCode(this) { render() } }   // SMS の認証コード (フォークだけの機能)
+    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var suggRow: LinearLayout? = null
     private var suggKey = ""
     private val suggShow = Runnable { showSuggestions() }
@@ -502,6 +502,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         qwerty?.glide = settings.glideEnabled   // グライド入力 (設定で変えた)
         if (settings.glideEnabled) ai?.glidePrepare(0)
         Suppressed.load(this)   // 設定の画面で戻した候補を読み直す
+        SentenceFlow.keepClauses = settings.nextPhrases
         UnknownWordLearner.learn = settings.learnUnknownWords
         UnknownWordLearner.infer = settings.inferReadings
         if (settings.learnUnknownWords) UnknownWordLearner.registerLearnedWords()
@@ -1047,11 +1048,15 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         }
 
         // 自動入力の候補は、何も打っていないときだけ出す (打ち始めたら変換の候補)
-        val filling = fill?.any == true && sms.label == null && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
+        val filling = fill?.any == true && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
         fillStrip?.visibility = if (filling) View.VISIBLE else View.GONE
         scroll?.visibility = if (filling) View.GONE else View.VISIBLE
 
         val pending = input.pendingInferred
+        if (sms.label != null) {   // 届いた認証コードの札は、端末の自動入力の候補 (上流に出した変更) より先に出す
+            fillStrip?.visibility = View.GONE
+            scroll?.visibility = View.VISIBLE
+        }
         if (pending != null && !input.pendingEditActive && input.inputState == InputHandler.InputState.IDLE) {
             renderPendingConfirm(b, pending)
             return

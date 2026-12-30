@@ -2,7 +2,7 @@ package com.shunti.japaneseime
 
 import android.content.Context
 
-/** キーボードを左右に分けて出す (タブレット・折りたたみスマホ。フォークだけの機能) */
+/** キーボードを左右に分けて出す (タブレット・折りたたみスマホ) */
 object SplitKeys {
     const val MIN_DP = 560      // これより狭い画面では、分けるとキーが小さくなりすぎる
     private const val WIDE_DP = 600   // タブレット・開いた折りたたみスマホ

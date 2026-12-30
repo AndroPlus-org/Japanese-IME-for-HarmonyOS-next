@@ -19,7 +19,7 @@ import android.widget.inline.InlineContentView
 import android.widget.inline.InlinePresentationSpec
 
 /**
- * 端末の自動入力 (SMS の認証コード・パスワード管理アプリの ID やパスワードなど) の候補を、候補の帯に出す (フォークだけの機能)。
+ * 端末の自動入力 (SMS の認証コード・パスワード管理アプリの ID やパスワードなど) の候補を、候補の帯に出す。
  * 候補は端末が別に描く部品で、選ぶまで中身はキーボードに渡らない。SMS もパスワードもこのアプリは読まない。Android 11 以降
  */
 @android.annotation.TargetApi(30)

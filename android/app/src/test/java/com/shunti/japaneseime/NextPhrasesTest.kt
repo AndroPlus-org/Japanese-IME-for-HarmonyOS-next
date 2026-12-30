@@ -40,4 +40,15 @@ class NextPhrasesTest {
         SentenceFlow.reset()
         assertEquals(emptyList<String>(), SentenceFlow.continuations())
     }
+
+    @Test
+    fun offMeansNotKept() {   // 設定がオフの間は、打った文を続きとして覚えない
+        SentenceFlow.reset()
+        SentenceFlow.keepClauses = false
+        repeat(2) { SentenceFlow.feed("駅前で待っているよ"); SentenceFlow.feed("。") }
+        SentenceFlow.keepClauses = true
+        SentenceFlow.feed("駅前で")
+        assertEquals(emptyList<String>(), SentenceFlow.continuations())
+        SentenceFlow.reset()
+    }
 }
