@@ -63,6 +63,24 @@ public:
         return out;
     }
 
+    // key (小文字) と同じ綴りの語があるか
+    bool has(const u16& key) const {
+        const char *p = data_, *end = data_ + size_;
+        while (!key.empty() && p < end) {
+            const char* w = p;
+            const void* nl = std::memchr(p, '\n', size_t(end - p));
+            p = nl ? static_cast<const char*>(nl) : end;
+            size_t n = size_t(p - w);
+            if (p < end) p++;
+            if (n && w[n - 1] == '\r') n--;
+            if (n != key.size()) continue;
+            size_t i = 0;
+            while (i < n && english::lower(char16_t(static_cast<unsigned char>(w[i]))) == key[i]) i++;
+            if (i == n) return true;
+        }
+        return false;
+    }
+
 private:
     const char* data_ = nullptr;
     size_t size_ = 0;

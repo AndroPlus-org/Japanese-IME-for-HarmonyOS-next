@@ -648,6 +648,21 @@ int main(int argc, char** argv) {
         auto f2 = proof.check(u"的を得た意見で汚名挽回した");
         expect("proof 2 つ", f2.size() == 2 ? f2[0].text + u"|" + f2[1].text : u16(), u"的を得た意見で汚名返上した|的を射た意見で汚名挽回した");
         if (!proof.check(u"今日はいい天気ですね").empty()) { printf("FAIL proof false alarm\n"); failures++; }
+        // さ入れ・ら抜き (設定でオフにできる)・日付と曜日の食い違い
+        auto one = [](const std::vector<Proofreader::Fix>& f) { return f.empty() ? u16() : f[0].text + u"/" + f[0].reason; };
+        expect("proof さ入れ", one(proof.check(u"明日は休まさせていただきます")), u"明日は休ませていただきます/さ入れ");
+        expect("proof さ入れでない", one(proof.check(u"経験を活かさせていただきます")), u"");
+        expect("proof ら抜き", one(proof.check(u"明日は食べれる")), u"明日は食べられる/ら抜き");
+        expect("proof ら抜き オフ", one(proof.check(u"明日は食べれる", 2, u"ら抜き")), u"");
+        expect("proof 仮定の形", one(proof.check(u"見れば分かるし食べればいい")), u"");
+        std::tm tm{};
+        tm.tm_year = 126; tm.tm_mon = 11; tm.tm_mday = 30; tm.tm_hour = 12;   // 2026-12-30
+        const std::time_t now = std::mktime(&tm);
+        expect("weekday 来年", one(weekday_fixes(u"3月5日（木）に会う", now)), u"3月5日（金）に会う/2027年は金曜");
+        expect("weekday 合っている", one(weekday_fixes(u"3月5日（金）と12月30日(水)", now)), u"");
+        expect("weekday 年つき", one(weekday_fixes(u"2026年3月5日金曜日の会議", now)), u"2026年3月5日木曜日の会議/2026年は木曜");
+        expect("weekday 漢数字", one(weekday_fixes(u"十二月三十一日の金曜", now)), u"十二月三十一日の木曜/2026年は木曜");
+        expect("weekday 日付だけ", one(weekday_fixes(u"3月5日日本に行く。2月30日（月）", now)), u"");
     }
 
     // ---- 日付・時刻 (2026-10-17 土曜 14:05 を固定して。HarmonyOS 版 DateTimePredictor と同じ決まり)
@@ -2590,6 +2605,30 @@ int main(int argc, char** argv) {
             const u16 fixed = after(*d, 2);
             check("doubtful: the next space fixes the doubtful phrase", fixed == u"夏の思い出を絵日記に描いた。", to_utf8(fixed));
             Composer::doubtful_first = false;
+
+            // 英字が残った打ち間違いを、文全体で変換し直す。英単語・略語は直さない (英単語の表が無ければ、もしかしてに出すだけ)
+            const std::string words = "Facebook\nHotel\nBudget\n";
+            EnglishWords ew;
+            ew.attach(words.data(), words.size());
+            auto slip = [&](const char* keys, bool table, bool live) {
+                auto p = fresh();
+                if (table) p->set_english(&ew);
+                p->options.live = p->options.live_display = live;
+                type(*p, keys);
+                if (!live) key(*p, Key::Space);
+                return p->view().text;
+            };
+            for (bool live : {false, true}) {
+                const char* at = live ? " (live)" : " (space)";
+                u16 x = slip("dencihgakiresounanodejuudennsuru.", true, live);
+                check((std::string("slip: leftover letters") + at).c_str(), x == u"電池が切れそうなので充電する。", to_utf8(x));
+                x = slip("dencihgakiresounanodejuudennsuru.", false, live);
+                check((std::string("slip: only offered without the word list") + at).c_str(), x.find(u"dencih") != u16::npos, to_utf8(x));
+                x = slip("facebookdedousoukainorenrakugakita.", true, live);
+                check((std::string("slip: English word kept") + at).c_str(), x.find(u"ファセ") == u16::npos, to_utf8(x));
+                x = slip("kpinosuujiwokakuninshitekudasai.", true, live);
+                check((std::string("slip: short letters kept") + at).c_str(), english::lower(x).find(u"kpi") != u16::npos, to_utf8(x));
+            }
         }
 
         // 1 つずつ最後まで

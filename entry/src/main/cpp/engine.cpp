@@ -2817,7 +2817,9 @@ struct kkc_engine {
     float typo_bias = 0;
     // 直しを候補の 1 位にする差 (1 字あたりのコスト)。kkc_set_typo_promote。200 で web の文 400 のうち 1 位を替えたのは 0、
     // キーの打ち間違いの 53%・フリックの隣の 43% を 1 位で直す (0 なら 62%・54% だが web で 9 文を替えた。2026-10-14 測定)
-    double typo_promote = 200;
+    // 今は 100: 打ち間違いを 1 か所入れた文で、1 位が正しい数は ローマ字 503 文で 295 → 319・フリック 700 文で 247 → 285。正しく打った 1395 文は、
+    // どちらも悪くならなかった。直す所が読みの終わりにかかるとき (まだ打っている途中) は 2 倍を求める (このふくはわ → この福沢)
+    double typo_promote = 100;
     // 英字のエッジ (K_LATIN) を 1 位にするのに要る差 (1 字あたり、12 字まで)。英字のエッジのスコアから引いておくので、際どいときは日本語が 1 位、
     // 英字は 2 位以下 (候補の木の別の表記・別の区切り) に出る (ユーザー 2026-10-23「誤爆不安」「2 番目に文節分けを変えてでも英語」)。
     // KKC_LATIN_PROMOTE で調整 (測定用)
@@ -4561,6 +4563,8 @@ bool typo_spans_are_words(const Lex&, const UserList& user, const ustr& reading,
 // 打ったままの道が、直した所を通る道 (TYPO_COST 込み) より TYPO_PLAIN 以上は高くない所 (怒って言う人 → 怒っている人) は倍。
 // 離れた所をいくつも直すときは、その数だけ。英字の残る所 (ありgsとう) は明らかな打ち間違いなので、打ったままの道は見ない
 const double TYPO_PLAIN = 1600, TYPO_PLAIN_NEED = 2;
+// 1 打違いの形も文法に合い、どちらも普通に書く所 (怒って言う・怒っている)。前の字のどれか + 打った字。さらに倍を求める
+const std::pair<const char32_t*, const char32_t*> TYPO_BOTH_OK[] = {{U"てで", U"いう"}};
 double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const std::vector<std::pair<int, int>>& spans, const std::vector<ustr>& surfs) {
     std::vector<uint16_t> key;
     to16(r, key);
@@ -4582,6 +4586,9 @@ double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const 
         for (const Edge& ed : E)
             if (ed.kind == K_TYPO && ed.s == s && ed.e == t && ed.surf == surfs[i])
                 best = std::min(best, typo::through(L, plain, c, s, t, ed.lid, ed.rid, ed.cost));
+        for (const auto& [before, piece] : TYPO_BOTH_OK)
+            if (s > 0 && ustr(before).find(r[size_t(s - 1)]) != ustr::npos && r.compare(size_t(s), size_t(t - s), piece) == 0) need = TYPO_PLAIN_NEED * 2;
+        if (need > TYPO_PLAIN_NEED) break;
         if (c.best - best < TYPO_PLAIN) { need = TYPO_PLAIN_NEED; break; }
     }
     return need * double(std::max<size_t>(1, spans.size()));
@@ -4808,8 +4815,10 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                         counted = counted || !counter_reading(r, s, t, v).empty() ||
                                   (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
                     }
-                    if (!counted && e->typo_margin >= e->typo_promote &&
-                        e->typo_margin >= e->typo_promote * typo_need(e->lex, E, r, spans, span_surfs)) {
+                    const bool at_end = std::any_of(spans.begin(), spans.end(), [&](const std::pair<int, int>& sp) { return sp.second >= n; });
+                    const double need = e->typo_promote * (at_end ? 2 : 1);
+                    if (!counted && e->typo_margin >= need &&
+                        e->typo_margin >= need * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());
                         res.insert(res.begin(), ty[0]);
                         e->last_segs = tsegs;   // 語の区切りも直した道のもの (打ったままの道の区切りで表記を切ると、読みと表記がずれる)
