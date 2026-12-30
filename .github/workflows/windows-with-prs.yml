@@ -2,6 +2,7 @@
 #
 # - 上流へは出さない、このリポジトリの版だけの機能は、既定のブランチに入れておくと取り込む (説明は .github/own-features.txt に 1 行足す)
 # - 6 時間ごとに見て、Windows 版の中身が前の Release と変わっていれば出す (Android・Linux・サイトだけの変更では出さない)
+# - Android 版の APK は、いちばん新しいものを前の Release から引き継いで、同じ Release に付ける (作るのは鍵のある PC)
 # - 下書きの PR は取り込まない
 # - コンフリクトがあれば Release は出さずに失敗で終わり、内容を windows-build-state ブランチの plan.json に書く。
 #   PR のブランチを直して push すれば、次の回で出る
@@ -19,10 +20,10 @@ on:
         default: false
   push:
     branches: [claude/harmonyos-japanese-ime-app-3OaxO]
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features.txt', 'desktop/**', 'entry/src/main/cpp/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'entry/src/main/cpp/**']
   # このリポジトリの PR では、その中身も取り込んでビルドと試験だけする (Release は出さない。zip は実行結果の Artifacts から取れる)
   pull_request:
-    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features.txt', 'desktop/**', 'entry/src/main/cpp/**']
+    paths: ['.github/workflows/windows-with-prs.yml', '.github/scripts/**', '.github/own-features*.txt', 'desktop/**', 'entry/src/main/cpp/**']
 
 permissions:
   contents: read
@@ -47,6 +48,9 @@ jobs:
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       changed: ${{ steps.prepare.outputs.changed }}
+      title: ${{ steps.prepare.outputs.title }}
+      apk_tag: ${{ steps.prepare.outputs.apk_tag }}
+      apk_name: ${{ steps.prepare.outputs.apk_name }}
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -217,8 +221,16 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION: ${{ needs.merge.outputs.version }}
+      TITLE: ${{ needs.merge.outputs.title }}
+      APK_TAG: ${{ needs.merge.outputs.apk_tag }}
+      APK_NAME: ${{ needs.merge.outputs.apk_name }}
     steps:
       - uses: actions/download-artifact@v4
+      # Android 版は署名の鍵が要るのでここでは作らない。いちばん新しい APK を前の Release から取って、同じ Release に付ける
+      - name: Android 版の APK を取る
+        run: |
+          mkdir -p android
+          if [ -n "$APK_NAME" ]; then gh release download "$APK_TAG" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -D android; fi
       - name: ソースを windows-build ブランチに入れる
         id: source
         run: |
@@ -237,5 +249,6 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Release を出す
         run: |
-          gh release create "windows-v$VERSION" windows/*.zip -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
-            --title "Windows $VERSION (PR 取り込み版)" --notes-file source/notes.md
+          shopt -s nullglob
+          gh release create "windows-v$VERSION" windows/*.zip android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
+            --title "$TITLE" --notes-file source/notes.md
