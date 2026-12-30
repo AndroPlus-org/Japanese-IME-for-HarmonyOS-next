@@ -4594,6 +4594,22 @@ double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const 
     return need * double(std::max<size_t>(1, spans.size()));
 }
 
+// 打ったままの変換 lit にある英単語 (辞書にある 3 字からの綴り) が、直した形 fixed には無いか
+bool loses_latin_word(const Lex& L, const ustr& lit, const ustr& fixed) {
+    const auto letter = [](char32_t c) { return (c >= U'a' && c <= U'z') || (c >= U'A' && c <= U'Z'); };
+    const auto low = [&](const ustr& s) { ustr o = s; for (auto& c : o) if (c >= U'A' && c <= U'Z') c += 32; return o; };
+    const ustr a = low(lit), b = low(fixed);
+    for (size_t i = 0; i < a.size();) {
+        size_t t = i;
+        std::string k;
+        while (t < a.size() && letter(a[t])) k.push_back(char(a[t++]));
+        LatinWord w;
+        if (k.size() >= 3 && b.find(a.substr(i, t - i)) == ustr::npos && L.latin_words.get(k, w)) return true;
+        i = std::max(t, i + 1);
+    }
+    return false;
+}
+
 KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint16_t* kana, int nk,
                         int maxout, int use_model, uint16_t* out, int cap) {
     if (!e) return -2;
@@ -4816,7 +4832,9 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
                                   (t > s + 2 && ustr(U"にでのをはがもとか").find(r[t - 1]) != ustr::npos && !counter_reading(r, s, t - 1, v).empty());
                     }
                     const bool at_end = std::any_of(spans.begin(), spans.end(), [&](const std::pair<int, int>& sp) { return sp.second >= n; });
-                    const double need = e->typo_promote * (at_end ? 2 : 1);
+                    // 打ったままの形にある英単語 (新しい team) が、直した形で消えるときも 2 倍
+                    const bool word_lost = !at_end && loses_latin_word(e->lex, res[0], ty[0]);
+                    const double need = e->typo_promote * (at_end || word_lost ? 2 : 1);
                     if (!counted && e->typo_margin >= need &&
                         e->typo_margin >= need * typo_need(e->lex, E, r, spans, span_surfs)) {
                         res.erase(std::remove(res.begin(), res.end(), ty[0]), res.end());

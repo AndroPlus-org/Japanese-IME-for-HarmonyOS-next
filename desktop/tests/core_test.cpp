@@ -1777,6 +1777,7 @@ int main(int argc, char** argv) {
             {"okotteiuhito", u"怒って言う人"},              // 怒っている人
             {"sinnpaisiteiunoda", u"心配して言うのだ"},     // 心配しているのだ
             {"herikudatteiubaai", u"へりくだっていう場合"},   // へりくだっている場合
+            {"atarashiiteamnihairimashita", u"新しいteamに入りました"},   // 新しい手間に
         };
         for (auto& [k, want] : cases) {
             keys(s, std::string(k) + "{sp}{enter}");
