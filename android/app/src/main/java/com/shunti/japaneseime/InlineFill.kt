@@ -89,7 +89,8 @@ internal class InlineFill(private val c: Context, private val changed: () -> Uni
         r.removeAllViews()
         for (v in views) {
             (v.parent as? ViewGroup)?.removeView(v)
-            r.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = px(4) })
+            // 大きさは端末が決めて layoutParams に入れてある (自動にすると 0 になって見えない)
+            r.addView(v, LinearLayout.LayoutParams(v.layoutParams.width, v.layoutParams.height).apply { leftMargin = px(4) })
         }
         val tail = r.tag as View
         (tail.parent as? ViewGroup)?.removeView(tail)
