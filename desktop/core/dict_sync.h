@@ -517,7 +517,7 @@ inline Restore restored_since(const Options& op, const std::string& seen) {
     if (op.restored.empty()) return r;
     const auto mark = fs::last_write_time(op.restored, ec);
     if (ec) { r.stamp = seen; return r; }
-    r.stamp = std::to_string(mark.time_since_epoch().count());
+    r.stamp = std::to_string(static_cast<long long>(mark.time_since_epoch().count()));
     if (r.stamp == seen) return r;
     // 印の時刻を控えていない: 同期を始めたときか、この仕組みの無い版の控え。控えより新しい印だけを見る
     if (seen.empty()) {
@@ -685,7 +685,7 @@ inline Result sync(const Options& op) {
         if (dict.empty() || state.empty() || file.empty()) return std::string();
         std::error_code e;
         const auto mark = op.restored.empty() ? fs::file_time_type::min() : fs::last_write_time(op.restored, e);
-        return dict + " " + state + " " + file + " " + (e ? "-" : std::to_string(mark.time_since_epoch().count())) + (op.auto_words ? " auto" : "");
+        return dict + " " + state + " " + file + " " + (e ? "-" : std::to_string(static_cast<long long>(mark.time_since_epoch().count()))) + (op.auto_words ? " auto" : "");
     };
     const bool plain = !op.repair && op.deletes == Options::Deletes::Hold;
     if (op.memo && plain && !op.memo->empty() && *op.memo == memo_of(hash_file(op.dict), hash_file(op.state), hash_file(op.file))) return res;
