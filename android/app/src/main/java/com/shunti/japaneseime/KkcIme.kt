@@ -510,7 +510,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
         DictSync.auto(this)
-        sms.onField(info, settings.smsCode, ::insertCode)
+        if (settings.smsCode) sms.onShown(info, ::insertCode)
         if (sms.label != null) render()
     }
 
@@ -544,6 +544,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         input.onInputStart(attribute, restarting)
+        sms.onFocus(attribute, settings.smsCode)   // キーボードが出る前から、認証コードの SMS を待つ
     }
 
     /** キーボードだけを隠したとき (ナビゲーションバーの ∨ など)。標準の処理より先に、入力中の文字を確定して状態を空にする */

@@ -14,6 +14,7 @@ import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import android.widget.Toast
 import com.google.android.gms.auth.api.phone.SmsRetriever
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Status
 import java.text.Normalizer
@@ -38,7 +39,14 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
         else -> null
     }
 
-    private val expire = Runnable { stop(); changed() }
+    private val expire = Runnable {
+        if (since != 0L) note("5 分の間に、受け取れる SMS は届きませんでした")
+        stop()
+        changed()
+    }
+
+    /** 設定の画面に出す、最後の待ち受けの結果 (時刻と結果だけ。SMS の中身は書かない) */
+    private fun note(s: String) { Settings(c).smsStatus = android.text.format.DateFormat.format("M/d H:mm", System.currentTimeMillis()).toString() + "  " + s }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, i: Intent) {
@@ -49,23 +57,31 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
             // 開くのは Google の確認の画面だけ (よそのアプリの画面を、このアプリの名前で開かされないように)
             if (status.statusCode == CommonStatusCodes.SUCCESS && next != null && next.resolveActivity(c.packageManager)?.packageName == GMS) {
                 consent = next
+                note("SMS が届き、札を出しました")
                 main.postDelayed(expire, WAIT_MS)
-            }
+            } else note("合図は届きましたが、使えませんでした (番号 ${status.statusCode})")
             changed()
         }
     }
 
-    /** 欄に入った。コードを入れそうな欄なら待ち始める。insert = コードをそのまま入れる (学習しない) */
-    fun onField(info: EditorInfo?, on: Boolean, insert: (String) -> Unit) {
+    /**
+     * 欄にカーソルが入った。コードを入れそうな欄なら待ち始める。キーボードが出る前に呼ぶ
+     * (欄に入ってから押すまでの間に届いた SMS を取り逃していた。2026-12-30)
+     */
+    fun onFocus(info: EditorInfo?, on: Boolean) {
         val names = listOf(info?.hintText, info?.label, info?.fieldName)
         val wait = on && info != null && looksLikeCode(info.inputType, names)
         showable = wait && !isPhoneNumber(names)   // 電話番号の欄では待つだけ (番号の欄にコードを入れない)
         if (!on) { stop(); code = null; return }
+        if (wait && consent == null && (since == 0L || SystemClock.elapsedRealtime() - since > WAIT_MS - RENEW_MS)) listen()
+    }
+
+    /** キーボードが出た。許可してもらったコードがあれば入れる。insert = そのまま入れる (学習しない) */
+    fun onShown(info: EditorInfo?, insert: (String) -> Unit) {
         val got = code
         if (got != null && SystemClock.elapsedRealtime() - codeAt > KEEP_MS) code = null
         // 許可してもらって、元の欄に戻ってきた
         else if (got != null && showable && info?.packageName == target) { code = null; insert(got) }
-        if (wait && consent == null && (since == 0L || SystemClock.elapsedRealtime() - since > WAIT_MS - RENEW_MS)) listen()
     }
 
     private fun listen() {
@@ -76,8 +92,10 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
         else @Suppress("UnspecifiedRegisterReceiverFlag") c.registerReceiver(receiver, f, SmsRetriever.SEND_PERMISSION, null)
         since = SystemClock.elapsedRealtime()
         main.postDelayed(expire, WAIT_MS)
-        // 開発者サービスの無い端末では失敗する。何も出さないだけにする
-        runCatching { SmsRetriever.getClient(c).startSmsUserConsent(null).addOnFailureListener { stop() } }.onFailure { stop() }
+        note("待っています (5 分)")
+        // 開発者サービスの無い端末などでは失敗する。札は出さず、理由を設定の画面に出す
+        val failed = { e: Throwable -> stop(); note("待ち受けを頼めませんでした (" + ((e as? ApiException)?.let { "番号 ${it.statusCode}" } ?: e.javaClass.simpleName) + ")") }
+        runCatching { SmsRetriever.getClient(c).startSmsUserConsent(null).addOnFailureListener { failed(it) } }.onFailure { failed(it) }
     }
 
     fun stop() {
@@ -157,6 +175,11 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
 internal var Settings.smsCode: Boolean
     get() = prefs.getBoolean("smsCode", false)
     set(v) = prefs.edit().putBoolean("smsCode", v).apply()
+
+/** 最後の待ち受けの結果 (設定の画面に出す) */
+internal var Settings.smsStatus: String
+    get() = prefs.getString("smsStatus", "") ?: ""
+    set(v) = prefs.edit().putString("smsStatus", v).apply()
 
 /** Google の確認の画面を開いて、許可された 1 通を受け取るだけの透明な画面 */
 class SmsConsentActivity : Activity() {
