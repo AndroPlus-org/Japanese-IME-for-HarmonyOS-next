@@ -90,9 +90,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/23-key-repeat",
       "sha": "65bb038cf9fe4c8bafb0aec824a60693f43e0bf6"
+    },
+    {
+      "number": 132,
+      "title": "Windows の設定を 1 つの窓にまとめ、カテゴリに分ける",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/132",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/26-win-settings",
+      "sha": "0afbb303583d37f9b6739ad72db0ab6e3ce8e524"
     }
   ],
   "conflicts": [],
-  "content_key": "1779899dfe06e81eb541461715af4d78c63c7f61e2b60530d681bf9ff64454b6",
+  "content_key": "b8d553892545e8330dfa718731f3f82f84447954e3d944569c2ac0f1cbd857f7",
   "android_key": "a1b25dce29850dfcb2a1217f5115ebef0f52c73bbe7186b7a5c515d0bbdafc5e"
 }
