@@ -48,7 +48,7 @@ enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
     ID_ADVANCED, ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICEON, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
 };
-enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
+enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
 
 // 変換モデル (settings.json の model の値と、画面の表示)。名前は配布の呼び名 (開発名は出さない)
 std::vector<std::string> g_models = {"light", "standard", "s2", "m5", "pure"};   // 変換モデルの欄の並び
@@ -701,6 +701,7 @@ void save() {
     g_s.show_meaning = checked(ID_MEANING);
     g_s.english_predict = checked(ID_ENGLISH);
     g_s.doubtful_first = checked(ID_DOUBT);
+    g_s.proof_ranuki = checked(ID_RANUKI);
     g_s.space_literal = checked(ID_SPACELIT);
     g_s.latin_auto = checked(ID_LATIN);
     g_s.caps_alpha = checked(ID_CAPS);
@@ -3738,7 +3739,7 @@ void build() {
     combo(200, y + 52, 250, ID_DICT, {T(281), T(282)});   // 辞書 (2026-11-19。クリーン (PureXS2) のモデルはいつもクリーン辞書)
     y += 97;
 
-    group(T(50), y, 562);
+    group(T(50), y, 587);
     make(L"STATIC", T(104), 0, 24, y + 27, 170, 20, 0);
     combo(200, y + 23, 120, ID_PUNCT, {T(105), T(106), T(107), T(108)});
     make(L"STATIC", T(112), 0, 24, y + 56, 170, 20, 0);
@@ -3768,7 +3769,8 @@ void build() {
     make(L"BUTTON", T(9071), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 508, 430, 22, ID_MEANING);
     make(L"BUTTON", T(9072), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 533, 430, 22, ID_ENGLISH);
     make(L"BUTTON", T(9073), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 558, 430, 22, ID_DOUBT);
-    y += 595;
+    make(L"BUTTON", T(9074), BS_AUTOCHECKBOX | WS_TABSTOP, 24, y + 583, 430, 22, ID_RANUKI);
+    y += 620;
 
     // ユーザー辞書は「辞書の管理」の窓にまとめた (登録・ファイルから登録・パック。2026-11-18 ユーザー)
     group(T(13), y, 60);
@@ -3827,6 +3829,7 @@ void show_settings() {
     check(ID_MEANING, g_s.show_meaning);
     check(ID_ENGLISH, g_s.english_predict);
     check(ID_DOUBT, g_s.doubtful_first);
+    check(ID_RANUKI, g_s.proof_ranuki);
     check(ID_SPACELIT, g_s.space_literal);
     check(ID_LATIN, g_s.latin_auto);
     check(ID_CAPS, g_s.caps_alpha);
@@ -3908,7 +3911,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             }
             else if (id == ID_ADVANCED) open_advanced();
             else if (id == ID_POLISH) open_polish();
-            else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT) && code == BN_CLICKED) save();
+            else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_UPDATE) check_update(true);
             else if (id == ID_EXPORT) open_export();
             else if (id == ID_IMPORT) do_import();

@@ -83,6 +83,10 @@ public:
     void set_suggest(bool on);
     // ローマ字の打ち間違いの直し (既定オン)。bias = 打ち間違いの辺の点数から引く値 (0 = 学習どおり、大きいほど控えめ。typo_bias_of)
     void set_typo(bool on, float bias = 0.f);
+    bool typo() const { return typo_; }
+    // 打ち間違いの直しを使わずに変換した 1 位の経路のコスト。model = false は辞書だけ (速い。候補を絞るのに使う)
+    double plain_cost(const u16& ctx, const u16& reading, bool model);
+    Conversion convert_as_typed(const u16& ctx, const u16& kana, int max);   // 打ち間違いの直しを使わない変換
     void set_latin(bool on);   // 英字の打ち分け (既定オン)
     void set_latin_mid2(bool on) { mid2_ = on; }   // M5 の世代のモデル: 英字の語の後ろのキーを読み直す辺 (次の open で効く)
     // M5 の個人化 (版 6 のモデルのときだけ効く)。書き方の対の表 (TSV)・表記ごとの使う人の印
