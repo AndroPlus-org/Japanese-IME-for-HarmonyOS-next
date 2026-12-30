@@ -2587,15 +2587,15 @@ int main(int argc, char** argv) {
                 return p->view().text;
             };
             for (bool live : {false, true}) {
-                const std::string at = live ? " (live)" : " (space)";
+                const char* at = live ? " (live)" : " (space)";
                 u16 x = slip("dencihgakiresounanodejuudennsuru.", true, live);
-                check("slip: leftover letters" + at, x == u"電池が切れそうなので充電する。", to_utf8(x));
+                check((std::string("slip: leftover letters") + at).c_str(), x == u"電池が切れそうなので充電する。", to_utf8(x));
                 x = slip("dencihgakiresounanodejuudennsuru.", false, live);
-                check("slip: only offered without the word list" + at, x.find(u"dencih") != u16::npos, to_utf8(x));
+                check((std::string("slip: only offered without the word list") + at).c_str(), x.find(u"dencih") != u16::npos, to_utf8(x));
                 x = slip("facebookdedousoukainorenrakugakita.", true, live);
-                check("slip: English word kept" + at, x.find(u"ファセ") == u16::npos, to_utf8(x));
+                check((std::string("slip: English word kept") + at).c_str(), x.find(u"ファセ") == u16::npos, to_utf8(x));
                 x = slip("kpinosuujiwokakuninshitekudasai.", true, live);
-                check("slip: short letters kept" + at, english::lower(x).find(u"kpi") != u16::npos, to_utf8(x));
+                check((std::string("slip: short letters kept") + at).c_str(), english::lower(x).find(u"kpi") != u16::npos, to_utf8(x));
             }
         }
 
