@@ -118,3 +118,18 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
+val forkBuild = 2   // 上流の同じ版から作り直すたびに 1 つ増やす
+android {
+    defaultConfig {
+        applicationId = "com.androplus.japaneseime"
+        versionCode = versionCode!! * 100 + forkBuild
+        versionName = versionName + "." + forkBuild
+    }
+}
+buildKkc.configure {   // 辞書の同期 (Windows 版と同じ core/dict_sync.h)
+    val core = File(repo, "desktop/core")
+    inputs.files(file("src/main/cpp/dict_sync_jni.cpp"), File(core, "dict_sync.h"), File(core, "store.cpp"), File(core, "text.cpp"))
+    args("-fexceptions", file("src/main/cpp/dict_sync_jni.cpp").path)
+}
