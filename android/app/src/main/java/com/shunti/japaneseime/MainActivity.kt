@@ -178,7 +178,7 @@ class MainActivity : Activity() {
             if (on && !ContactBook.allowed(this)) requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
         }
         col.addView(contactSwitch, lp(top = 8))
-        col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
+        col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。メールアドレスは、先頭の英字を 2 文字打っても出ます。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
         into(Part.COMPOSE)
         col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
         if (android.os.Build.VERSION.SDK_INT >= 30) {

@@ -37,12 +37,25 @@ class ContactBookTest {
 
     @Test
     fun mails() {
-        assertEquals(listOf("o.y@example.com"), ContactBook.emailRest("宛先: tar"))
-        assertEquals(listOf("@example.jp"), ContactBook.emailRest("hanako"))
-        assertEquals(listOf("example.com"), ContactBook.emailRest("me@"))
-        assertEquals(emptyList<String>(), ContactBook.emailRest("ta"))
-        assertEquals(emptyList<String>(), ContactBook.emailRest("xx@tar"))
+        assertEquals(mapOf("o.y@example.com" to "taro.y@example.com"), ContactBook.emailRest("宛先: tar"))
+        assertEquals(mapOf("@example.jp" to "hanako@example.jp"), ContactBook.emailRest("hanako"))
+        assertEquals(mapOf("example.com" to "me@example.com"), ContactBook.emailRest("me@"))
+        assertEquals(mapOf("ro.y@example.com" to "taro.y@example.com"), ContactBook.emailRest("Ta"))   // 2 字から
+        assertEquals(emptyMap<String, String>(), ContactBook.emailRest("t"))
+        assertEquals(emptyMap<String, String>(), ContactBook.emailRest("xx@tar"))
         assertEquals(listOf("me@example.com"), ContactBook.mine())
+    }
+
+    /** ローマ字で打っている間は、読み (は) ではなく打ったキー (ha) でメールアドレスを探す */
+    @Test
+    fun mailsByKeys() {
+        val other = listOf(1 to "直し")
+        fun t(r: String, keys: String) = ContactBook.withContacts(r, listOf("葉"), keys, other).map { it.second }
+        assertEquals(listOf("直し", "hanako@example.jp", "hana@example.com"), t("は", "ha"))
+        assertEquals(listOf("hanako@example.jp", "hana@example.com", "直し"), t("はn", "han"))
+        assertEquals(listOf("直し"), t("は", "h"))
+        assertEquals(listOf("直し"), t("は", ""))
+        assertEquals(listOf("直し"), t("は", "は"))   // フリック
     }
 
     @Test
