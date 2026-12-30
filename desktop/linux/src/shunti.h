@@ -56,6 +56,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<int, fcitx::IntConstrain> pageSize{this, "PageSize", "1 ページに出す候補の数", 9, fcitx::IntConstrain(5, 9)};
     fcitx::Option<bool> rephrase{this, "Rephrase", "言い換えの候補を出す", true};
     fcitx::Option<bool> proofread{this, "Proofread", "校正の候補を出す (二重敬語・慣用句の誤りなど)", true};
+    fcitx::Option<bool> englishPredict{this, "EnglishPredict", "英単語の続きを予測する (Git → GitHub)", true};
     fcitx::Option<bool> privateMode{this, "PrivateMode", "プライベートモード (学習しない)", false};
     fcitx::ExternalOption openUserDict{this, "OpenUserDict", "ユーザー辞書を編集する", "shunti-ime-dict"};
     fcitx::ExternalOption openExtraDicts{this, "OpenExtraDicts", "追加の辞書のフォルダを開く", "shunti-ime-open extra"};
@@ -83,6 +84,8 @@ struct Core {
     StyleLog style;      // 書き方の記録 (style.json)
     Synonyms synonyms;   // 言い換えの表 (kkc_synonyms.tsv)
     Proofreader proof;   // 校正の表 (kkc_proof.tsv)
+    EnglishWords english;   // 英語の予測の語の一覧 (english_words.tsv)
+    std::string english_tsv;
     Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     Core();
     // 変換モデルを設定の値 (light・standard・high) のものにする。今と同じなら何もしない。

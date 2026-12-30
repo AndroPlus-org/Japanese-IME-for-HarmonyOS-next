@@ -76,6 +76,8 @@ public:
         c_.set_style_log(&k.style);
         c_.set_rephrase(&k.synonyms, &k.proof);
         c_.set_homophones(&k.homophones);
+        c_.set_meanings(&k.meanings);
+        c_.set_english(&k.english);
         c_.set_app(app);
         c_.flow = &k.flow;
         c_.set_context_provider([this] { return left_ctx ? left_ctx() : u16(); });
@@ -517,6 +519,12 @@ void launch_host() {
 }
 
 }  // namespace
+
+bool start_host() {
+    if (in_package() || process_restricted()) return false;
+    launch_host();
+    return true;
+}
 
 bool save_user_file(const std::wstring& name, const std::string& data) {
     if (!in_package()) return write_file_atomic(user_dir() / name, data);

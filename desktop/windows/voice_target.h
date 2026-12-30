@@ -12,6 +12,7 @@ namespace voice_target {
 
 constexpr const wchar_t* kMapName = L"Local\\shunti_voice_target";
 constexpr UINT kMsgHold = WM_APP + 70;   // wParam: 1 = 長押しが始まった、0 = 離した
+constexpr UINT kMsgPolish = WM_APP + 71;   // 推敲の長押し (右 Ctrl)
 
 struct Target {
     uint64_t inbox = 0;   // IME の受け取り窓 (HWND)

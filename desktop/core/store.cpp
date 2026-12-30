@@ -314,7 +314,8 @@ void Learning::note(Entry& e, const u16& key, const u16& surface, int add) {
     if (it == e.ctx.end()) {
         if (add < 0) return;
         e.ctx.push_back({key, {}});
-        if (e.ctx.size() > MAX_CONTEXTS) e.ctx.erase(e.ctx.begin());
+        const auto next = std::find_if(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.first == NEXT_KEY; });
+        if (e.ctx.size() > MAX_CONTEXTS + (next != e.ctx.end())) e.ctx.erase(next == e.ctx.begin() ? next + 1 : e.ctx.begin());
         it = e.ctx.end() - 1;
     } else if (add > 0) {
         std::rotate(it, it + 1, e.ctx.end());
@@ -337,10 +338,24 @@ void Learning::drop_ctx(Entry& e, const u16& surface) {
     e.ctx.erase(std::remove_if(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.second.empty(); }), e.ctx.end());
 }
 
+// 予測で選んだ回数 (手で選ぶのと同じく 1 度を 2 と数える)
+int Learning::next_count(const Entry& e, const u16& surface) {
+    for (auto& x : e.ctx)
+        if (x.first == NEXT_KEY)
+            for (auto& c : x.second) if (c.first == surface) return c.second;
+    return 0;
+}
+
+// 予測で選んだだけで、変換ではまだ何も選んでいない読みか
+bool Learning::next_only(const Entry& e) {
+    return std::none_of(e.counts.begin(), e.counts.end(), [](auto& c) { return c.second != 0; }) &&
+           std::any_of(e.ctx.begin(), e.ctx.end(), [](auto& x) { return x.first == NEXT_KEY; });
+}
+
 Learning::Undo Learning::confirm(const u16& reading, const u16& surface, const u16& left, int lid) {
     refresh();
     Entry* e = find(reading);
-    if (!e) return {};
+    if (!e || next_only(*e)) return {};
     for (auto& c : e->counts) if (c.first == surface && c.second < 0) return {};   // 消した候補は選び直すまで戻さない
     return record(reading, surface, 1, left, lid);
 }
@@ -363,9 +378,22 @@ int Learning::lid_of(const u16& reading, const u16& surface) {
 Learning::Undo Learning::record(const u16& reading, const u16& surface, int add, const u16& left, int lid) {
     // かなのままの表記も数える。数えないと、かなで打ち続けても 1 回選んだ漢字に勝てない (ユーザー 2026-10-31)
     if (reading.empty() || surface.empty()) return {};
+    return count_up(reading, surface, add, left_key(left), lid);
+}
+
+Learning::Undo Learning::record_next(const u16& reading, const u16& surface) {
+    if (reading.empty() || surface.empty()) return {};
+    refresh();
+    if (Entry* e = find(reading))
+        for (auto& c : e->counts) if (c.first == surface && c.second < 0) return {};   // 消した表記は戻さない
+    return count_up(reading, surface, 2, NEXT_KEY, -1);
+}
+
+// key = 票を入れる文脈の行。NEXT_KEY なら変換の票には足さない
+Learning::Undo Learning::count_up(const u16& reading, const u16& surface, int add, const u16& key, int lid) {
     refresh();
     Undo undo{reading, surface};
-    undo.left = left_key(left);
+    undo.left = key;
     undo.add = add;
     Entry* e = find(reading);
     undo.snap = true;   // 無かった読みは空の表が控え
@@ -412,6 +440,13 @@ Learning::Undo Learning::record(const u16& reading, const u16& surface, int add,
         entries_.push_back({reading, {}});
         idx_[reading] = entries_.size() - 1;
         e = &entries_.back();
+    }
+    if (key == NEXT_KEY) {
+        if (e->counts.empty() || next_only(*e)) e->day = today();   // 変換で選んだ日は動かさない
+        note(*e, key, surface, add);
+        if (std::none_of(e->counts.begin(), e->counts.end(), [&](auto& c) { return c.first == surface; })) e->counts.push_back({surface, 0});
+        save();
+        return undo;
     }
     e->day = today();
     note(*e, undo.left, surface, add);
@@ -468,6 +503,7 @@ void Learning::restore(const std::vector<Undo>& us) {
         e->day = u.day;
         if (u.snap) { e->ctx = u.ctx; e->pos = u.pos; }                // record の前の表へ (押し出した文脈・上書きした品詞も戻る)
         else if (u.add != 0) note(*e, u.left, u.surface, -u.add);   // 負 = demote で引いた分を足し戻す
+        if (u.count == 0 && next_count(*e, u.surface) > 0) e->counts.push_back({u.surface, 0});   // 予測の票が残っているうちは項目を残す
         changed = true;
         if (e->counts.empty()) {
             entries_.erase(entries_.begin() + (e - entries_.data()));
@@ -658,20 +694,34 @@ std::vector<u16> Learning::apply_order(const u16& reading, const std::vector<u16
     return boosted;
 }
 
-std::vector<u16> Learning::completions(const u16& prefix, size_t max) {
+std::vector<u16> Learning::completions(const u16& prefix, size_t max, const std::vector<u16>& next) {
     std::vector<u16> out;
     if (prefix.empty()) return out;
     refresh();
     std::vector<std::pair<u16, int>> all;
     for (auto& e : entries_)
-        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0)
-            for (auto& c : e.counts) if (c.second >= 4) all.push_back(c);   // 手で 2 回分以上だけ (1 回きりの長い文が続きに出ないように。スマホ版と同じ)
+        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0 && continues_with(e.reading, prefix.size(), next))
+            for (auto& c : e.counts) {
+                const int picked = c.second < 0 ? 0 : next_count(e, c.first);
+                if (c.second >= 4 || picked >= NEXT_MIN_COUNT) all.push_back({c.first, c.second + picked});   // 手で 2 回分以上だけ (1 回きりの長い文が続きに出ないように。スマホ版と同じ)
+            }
     std::stable_sort(all.begin(), all.end(), [](auto& a, auto& b) { return a.second > b.second; });
     for (auto& c : all) {
         if (out.size() >= max) break;
         if (std::find(out.begin(), out.end(), c.first) == out.end()) out.push_back(c.first);
     }
     return out;
+}
+
+u16 Learning::completion_reading(const u16& prefix, const u16& surface, const std::vector<u16>& next) {
+    refresh();
+    const Entry* best = nullptr;
+    int n = -1;
+    for (auto& e : entries_)
+        if (e.reading.size() > prefix.size() && e.reading.compare(0, prefix.size(), prefix) == 0 && continues_with(e.reading, prefix.size(), next))
+            for (auto& c : e.counts)
+                if (c.first == surface && c.second >= 0 && c.second + next_count(e, surface) > n) best = &e, n = c.second + next_count(e, surface);
+    return best ? best->reading : u16();
 }
 
 std::vector<std::pair<u16, int>> Learning::counts(const u16& reading) {
@@ -723,6 +773,8 @@ std::vector<Learning::Strong> Learning::strong(int min) {
     // 用途の違う所まで引っぱった (していない -> し/ていない。ユーザー 2026-11-06)。そういう読みは top の文脈ごとの置き換えだけ
     // 品詞ごとに分ける (2026-11-06): ほかの票は同じ品詞の仲間の表記だけで数える (か の助詞と 化 の接尾は取り合わない)
     for (auto& e : entries_) {
+        // 品詞の記録の無い表記は網をたどって品詞を決めるので重い (長い読みで数十 ms)。回数の足りない読みでは調べない
+        if (std::none_of(e.counts.begin(), e.counts.end(), [&](auto& c) { return c.second >= min; })) continue;
         std::vector<int> lids;
         for (auto& c : e.counts) lids.push_back(c.second > 0 ? lid_in(e, c.first) : -1);
         for (size_t i = 0; i < e.counts.size(); i++) {
@@ -791,14 +843,17 @@ bool ends_with(const u16& s, const u16& t) { return s.size() >= t.size() && s.co
 }  // namespace
 
 namespace {
-void parse_entries(const std::string& s, std::vector<UserDict::Entry>& out) {
-    json::Value v;
-    if (!json::Parser(s).parse(v) || v.type != json::Value::Array) return;
-    for (auto& o : v.arr) {
-        if (o.type != json::Value::Object) continue;
+// 読めた語を out に足す。JSON の配列でなければ何も足さずに false
+bool parse_entries(const std::string& s, std::vector<UserDict::Entry>& out) {
+    const size_t before = out.size();
+    json::Parser p(s);
+    const bool ok = p.each_item([&](const json::Value& o) {
+        if (o.type != json::Value::Object) return;
         UserDict::Entry e{from_utf8(o.get_str("r")), from_utf8(o.get_str("w")), o.get_str("p", "noun"), o.get_str("g"), o.get_str("k")};
         if (!e.reading.empty() && !e.word.empty()) out.push_back(std::move(e));
-    }
+    }) && p.at_end();
+    if (!ok) out.resize(before);
+    return ok;
 }
 }  // namespace
 
@@ -825,7 +880,7 @@ bool UserDict::refresh_extras() {
         std::error_code e2;
         const auto sz = fs::file_size(p, e2);
         const auto t = fs::last_write_time(p, e2);
-        sig += p.filename().string() + '\t' + std::to_string(e2 ? 0 : sz) + '\t' + std::to_string(t.time_since_epoch().count()) + '\n';
+        sig += p.filename().string() + '\t' + std::to_string(e2 ? 0 : sz) + '\t' + std::to_string(static_cast<long long>(t.time_since_epoch().count())) + '\n';
     }
     if (sig == extras_sig_) return false;
     extras_sig_ = std::move(sig);
@@ -850,9 +905,7 @@ bool UserDict::refresh() {
     entries_.clear();
     version_++;
     if (!exists && s.empty()) return true;
-    json::Value v;
-    if (!json::Parser(s).parse(v) || v.type != json::Value::Array) { keep_broken(file_); return true; }
-    parse_entries(s, entries_);
+    if (!parse_entries(s, entries_)) keep_broken(file_);
     return true;
 }
 
@@ -863,6 +916,25 @@ std::vector<u16> UserDict::lookup(const u16& reading) const {
     std::vector<u16> out;
     const u16 k = reading_key(reading);
     each([&](const Entry& e) { if (reading_key(e.reading) == k && std::find(out.begin(), out.end(), e.word) == out.end()) out.push_back(e.word); });
+    return out;
+}
+
+std::vector<u16> UserDict::completions(const u16& prefix, size_t max, const std::vector<u16>& next) const {
+    std::vector<const Entry*> hit;
+    const u16 k = reading_key(prefix);
+    if (k.empty()) return {};
+    each([&](const Entry& e) {
+        const char16_t c = e.reading[0];
+        if (c != k[0] && c > 0x3000 && c < 0xFF00) return;   // 打つたびに全部の語を見るので、頭のかなが違う語は写しを作らずに飛ばす
+        if (e.reading.size() <= k.size() || e.pos == "abbrev" || e.pos == "kaomoji") return;
+        if (reading_key(e.reading.substr(0, k.size())) == k && continues_with(e.reading, k.size(), next)) hit.push_back(&e);
+    });
+    std::stable_sort(hit.begin(), hit.end(), [](const Entry* a, const Entry* b) { return a->reading.size() < b->reading.size(); });
+    std::vector<u16> out;
+    for (const Entry* e : hit) {
+        if (out.size() >= max) break;
+        if (std::find(out.begin(), out.end(), e->word) == out.end()) out.push_back(e->word);
+    }
     return out;
 }
 
@@ -1340,8 +1412,8 @@ void UserDict::remove(const u16& reading, const u16& word) {
     save();
 }
 
-void UserDict::save() {
-    if (!loaded_) return;
+bool UserDict::save() {
+    if (!loaded_) return false;
     version_++;
     // 1 語 1 行 (手で読み書きしやすく。1 行に全部つなげていて見にくかった。ブログの報告 2026-10-18)
     std::string o = "[\n";
@@ -1354,7 +1426,9 @@ void UserDict::save() {
              (e.pack.empty() ? std::string() : ",\"k\":" + json::quote(e.pack)) + "}";
     }
     o += entries_.empty() ? "]\n" : "\n]\n";
-    if (write_file_atomic(file_, o)) stamp_of(file_, stamp_);
+    if (!write_file_atomic(file_, o)) return false;
+    stamp_of(file_, stamp_);
+    return true;
 }
 
 std::vector<UserDict::Form> UserDict::engine_forms() const {

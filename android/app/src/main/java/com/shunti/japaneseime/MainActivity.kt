@@ -167,6 +167,19 @@ class MainActivity : Activity() {
             settings.liveDisplay = it > 0
             settings.liveWait = it == 1
         })
+        into(Part.CANDS)   // ここから into(Part.COMPOSE) まで、フォークだけの設定 (into は上流に出した「設定をカテゴリに分ける」の関数)
+        val smsStatus = text("", 12f, secondary = true)
+        col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; settings.showSmsStatus(smsStatus) }, lp(top = 8))
+        col.addView(text("数字や電話番号の欄に入ってから 5 分の間に認証コードの SMS が届くと、候補の帯に「認証コードを入れる」を出します。押して Google の確認の画面で許可すると、コードを入れます。連絡先にある相手の SMS は対象外です。Google Play 開発者サービスを使います。許可した 1 通のほかは読まず、コードも本文も残しません。", 12f, secondary = true))
+        col.addView(smsStatus)
+        settings.keepSmsStatus(smsStatus)
+        contactSwitch = switch("連絡先の名前とメールアドレスを出す", settings.contacts) { on ->
+            settings.contacts = on
+            if (on && !ContactBook.allowed(this)) requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), REQ_CONTACTS)
+        }
+        col.addView(contactSwitch, lp(top = 8))
+        col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。メールアドレスは、先頭の英字を 2 文字打っても出ます。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
+        into(Part.COMPOSE)
         col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
@@ -249,6 +262,7 @@ class MainActivity : Activity() {
             settings.bottomExtraDp = it
         }, lp(top = 8))
         col.addView(slider("キーボードの幅", "%", Settings.WIDTH_MIN, 100, 5, settings.widthPercent) { settings.widthPercent = it }, lp(top = 8))
+        WallpaperDark.addChoice(themeRadios(), settings, pages.contentWidth - px(40)) { pages.changed() }   // フォークだけのテーマ
         col.addView(slider("キーボードの位置 (0 = 左、50 = 真ん中、100 = 右)", "", 0, 100, 10, settings.offsetPercent) {
             settings.offsetPercent = it
         }, lp(top = 8))
@@ -355,6 +369,8 @@ class MainActivity : Activity() {
         fileCard.addView(dictFileResult)
         dictIoResult = dictFileResult
         refreshDict()
+        dictSync = DictSyncUi(this, card("ほかの端末と同期"), { text(it, 12f, secondary = true) }, { l, f -> flatButton(l, onClick = f).apply { layoutParams = lp(top = 8) } },
+            { l, on, f -> switch(l, on, f) }) { refreshDict() }
 
         // 削除した候補 (2026-12-09、HarmonyOS 版と同じ): キーボードで候補を長押しして消したものを戻す
         into(Part.HIDDEN)
@@ -427,7 +443,7 @@ class MainActivity : Activity() {
         val ver = packageManager.getPackageInfo(packageName, 0).versionName
         col.addView(text("バージョン $ver", 14f, secondary = true))
         // 更新の確認: アプリは通信しない (権限も無い) ので、Android 版の Release の一覧をブラウザで開いて、版を見比べてもらう (ユーザー 2026-11-05)
-        col.addView(button("github release") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases?q=android&expanded=true") })
+        col.addView(button("github release") { open("https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases?q=android&expanded=true") })
         col.addView(button("ライセンス") { showDoc("ライセンス", "licenses.txt") })
         col.addView(button("プライバシーポリシー") { showDoc("プライバシーポリシー", "privacy.txt") })
         col.addView(button("ソースコード (GitHub)") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
@@ -460,10 +476,12 @@ class MainActivity : Activity() {
     }
 
     private var dictIoResult: TextView? = null
+    private var dictSync: DictSyncUi? = null
 
     @Deprecated("Activity の結果 (この画面は androidx を使っていない)")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (dictSync?.onResult(requestCode, resultCode, data) == true) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         val out = dictIoResult
@@ -686,6 +704,22 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- 部品
+    private var contactSwitch: android.widget.CompoundButton? = null
+
+    /** 連絡先を読む許可をもらえなかったら、設定もオフに戻す */
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != REQ_CONTACTS || ContactBook.allowed(this)) return
+        contactSwitch?.isChecked = false
+        android.widget.Toast.makeText(this, "連絡先を読む許可がないため、オフにしました。端末の設定の「アプリ」から許可できます", android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** 「テーマ」の選択肢 */
+    private fun themeRadios(): RadioGroup {
+        val b = pages.box(Part.THEME)
+        return (0 until b.childCount).firstNotNullOf { b.getChildAt(it) as? RadioGroup }
+    }
+
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = px(top)
     }
@@ -872,6 +906,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQ_MIC = 41
+        private const val REQ_CONTACTS = 47   // フォークだけの機能 (ContactBook)
         private const val REQ_DICT_IMPORT = 42
         private const val REQ_DICT_EXPORT = 43
     }

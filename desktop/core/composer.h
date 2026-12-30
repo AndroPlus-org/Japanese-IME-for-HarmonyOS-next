@@ -22,9 +22,11 @@
 #include <vector>
 
 #include "converter.h"
+#include "english_words.h"
 #include "unknown_words.h"
 #include "flow.h"
 #include "homophones.h"
+#include "meanings.h"
 #include "rephrase.h"
 #include "romaji.h"
 #include "store.h"
@@ -64,6 +66,7 @@ struct View {
     std::vector<u16> cand_notes;  // 候補ごとに右に薄く添える種類 (もしかして・絵文字・日付 …。空なら無し)
     std::vector<bool> cand_inferred;   // 候補ごとに、推し量った読みで覚えた表記か (小さな点で示す)
     int cand_sel = -1;            // 選んでいる候補 (-1 = まだ選んでいない。打っている間の候補)
+    u16 meaning_word, meaning;    // 選んでいる候補の意味 (見出しと意味。引けなければ空)
     u16 notice;                   // 新語追加の確認の本文 (候補の窓の下か、カーソルの近くに出す)
     uint32_t notice_id = 0;       // 知らせが新しくなったときだけ出すための番号
     u16 notice_reading;           // 確認中の新語の読み (編集の初期値)
@@ -121,6 +124,7 @@ struct ComposerOptions {
     bool secure_field = false;     // パスワードの欄 (確定した文を残さない)
     size_t ctx_max = 40;           // 左の文脈 (確定した文) をモデルに見せる字数 (詳細設定「文脈を読む字数」の左)
     bool rephrase = true;          // 言い換え: 変換中の文節の候補の最後に、自立語を類義語に替えたものを足す (2026-11-28)
+    bool show_meaning = false;     // 変換中に選んでいる候補の意味を引く (View::meaning)
     bool proofread = true;         // 校正: 打っている間の候補に、二重敬語・慣用句の誤り・重言を直した文を足す (2026-11-28)
     size_t rctx_max = 80;          // 後ろの文脈 (固定した前の方を直すときの、後で打った文) の字数
     bool infer_readings = true;    // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)
@@ -129,6 +133,9 @@ struct ComposerOptions {
 
 class Composer {
 public:
+    static inline bool proof_ranuki = false;     // 校正で「ら抜き」も出す (フォークだけの設定。Core::apply が入れる)
+    static inline bool doubtful_first = false;   // 空白で変換したら、自信の低い文節から直す (フォークだけの設定。Core::apply が入れる)
+    static constexpr float DOUBT = 0.95f;       // 自信がこれより低い文節が無ければ、今までどおり先頭
     static inline int PAGE = 9;         // 候補の窓の 1 ページの数 (1〜9 で選ぶ。詳細設定で 5〜9)
     static constexpr size_t KEEP = 8;        // 前の方を固定するとき、固定せずに残す末尾の字数の最小 (スマホ版と同じ)
     static constexpr size_t KEEP_MAX = 32;   // 速い PC で残す字数の上限 (モデルが学んだ読みの長さ)
@@ -157,6 +164,8 @@ public:
     // 言い換えと校正の表 (rephrase.h)。無ければ使わない
     void set_rephrase(const Synonyms* syn, const Proofreader* proof) { syn_ = syn; proof_ = proof; }
     void set_homophones(const Homophones* h) { homo_ = h; }   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
+    void set_meanings(const Meanings* m) { meanings_ = m; }
+    void set_english(const EnglishWords* e) { english_ = e; }   // 英語の予測 (Git → GitHub)。無ければ出さない
     void set_app(const std::string& app) { app_ = app; }
     void set_context_provider(std::function<u16()> f) { context_ = std::move(f); }
     // 入力欄が変わったとき: これまでに確定した文 (文脈の代わり) を忘れる
@@ -280,11 +289,14 @@ private:
     void load_cands(size_t i);
     void load_more(size_t i);   // 最後のページに来た: 候補の続き (変換の上位をもっと + その読みの辞書の語を全部) を足す
     void resize_focus(int delta);
+    bool focus_auto_ = false;      // 選んでいる文節は、変換した直後に doubtful_seg が選んだままか
+    size_t doubtful_seg() const;   // 変換した直後に選んでおく、自信がいちばん低い文節
     bool fork_merge(size_t i);     // 候補の木の二股: 文節 i から区間の終わりまでを 1 つにまとめる
     void fork_unmerge(size_t i);   // まとめたのを元の文節に戻す
     static void drop_cand(Seg& s, size_t at);   // 候補を 1 つ外す (候補の木の数・強さ・二股の位置も合わせる)
     bool has_latin_word(const u16& raw) const;
     void simulate_raw(u16& sim, std::vector<int32_t>& span) const;
+    void replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span = nullptr) const;
     u16 live_key_now() const;
     bool delete_last_char();   // 読みの最後の 1 字を消してキーの並びもその字の分縮める (Backspace)
     bool undo_last_key();   // 最後に打ったキーを抜いてローマ字を打ち直す (Backspace)   // 打ったキーを Romaji に通し直した読みと字ごとのキーの数   // 打ったキーの中に英字の語 (大文字の混ざる辞書の語・ユーザーの語) の綴りがあるか
@@ -298,14 +310,22 @@ private:
     bool quiet() const { return options.private_mode || options.secure_field; }   // 打った文を何も残さない
     std::vector<u16> abbrev_words(const u16& reading) const;
     bool is_completion(const u16& reading, const u16& surface) const;
+    void learn_completion(const u16& surface);
+    bool completed_ = false;   // 今の確定に予測で選んだ語が入っている (打った読みは表記の読みではない)
     void commit_all();
     void commit_front(size_t n);   // 部分確定: 先頭の n 個の文節だけ確定し、残りは変換中のまま続ける
     void commit_text(const u16& t);
     void to_idle();
     void log(LogEvent e);
     void update_live();
+    std::vector<u16> greeting_preds(const std::vector<u16>& next) const;   // 決まり文句のうち、1 位の後ろに出すもの
+    Conversion live_conversion();
+    std::vector<u16> order_live(std::vector<u16> cands);
+    void list_n();
+    void list_live();   // 変換の結果 (live_base_) に予測・決まり文句・提案などを足して live_cands_ を作る
     bool live_commit(const Conversion& c);
     bool writable(const u16& reading, const u16& surface) const;
+    std::vector<u16> typed_words() const;   // 打ったキーをそのまま読みに登録した語 (addr → 住所)
     void commit_shown();
     void commit_at_punct();
     char16_t punct_char(char16_t c) const;
@@ -331,6 +351,13 @@ private:
     u16 frozen_surface() const;
     u16 conv_ctx() const;
     void prime_keys(const u16& reading);
+    // 英字が残った変換を、1 打の打ち間違いとして文全体で変換し直す (さpのを → 散歩を)。typing = 打っている途中。直した所の読みの区間を返す
+    std::vector<std::pair<int, int>> retry_slip(const u16& ctx, const u16& reading, Conversion& c, bool typing);
+    bool latin_word_at(const u16& reading, size_t at) const;
+    std::vector<u16> slip_alts_;          // 今の読みの 1 打の打ち直し (prime_alts)
+    u16 slip_from_, slip_to_;             // 打っている途中に直した形: 読みの頭がこれなら → この読みに
+    u16 slip_tried_;                      // 直せなかった読みの頭 (打つたびに試さない)
+    int slip_tries_ = 0;
     void prime_alts(const u16& reading);   // キー配列の打ち間違いの直し (layout_typo) の読みの打ち直しを変換に渡す   // 打ったキーの並びを変換に渡す (読みが打ったキーから作れるときだけ)
     bool unfreeze_last();
     void calibrate();
@@ -356,6 +383,7 @@ private:
     struct Retype { u16 reading, surface, left; int chars = 0; bool erased = false; std::chrono::steady_clock::time_point at; } retype_;
     std::vector<std::pair<u16, u16>> recent_;   // 最近確定した (表記, 読み)。再変換で読みに戻すため (200 件まで)
     mutable std::pair<u16, u16> reading_memo_;  // 直前に推し量った (表記, 読み)
+    mutable uint64_t reading_memo_dict_ = 0;    // そのときのユーザー辞書の版
     u16 commit_;
     View view_;
 
@@ -373,6 +401,14 @@ private:
     u16 live_read_;                      // live_top_ を作ったときの読み (待っている間はここまでを変換した形で見せる)
     bool live_pending_ = false;
     std::vector<u16> live_cands_;
+    std::vector<u16> live_base_;         // 予測などを足す前の候補。打ちかけの子音だけが増えたときは、ここから予測だけ作り直す
+    u16 live_raw_;                       // live_base_ を作ったときに打っていたキー (英字の語の候補に使う。使えないときは空)
+    u16 live_pend_;                      // live_cands_ の予測を絞った打ちかけのローマ字
+    size_t live_from_ = 0;               // 直前の変換で、前の結果を使い回した読みの字数と、その表記 (live_conversion)
+    u16 live_pre_;
+    double live_cost_ = 0;               // 直前の変換の 1 位のコスト (前の方を固定した後は無い = 無限大)
+    std::vector<u16> n_cands_;           // live_cands_ のうち、打ちかけの n を「ん」と読んだもの
+    u16 n_top_, n_read_;                 // それを 1 位にしたときの表記・n の前までの読み
     std::vector<u16> live_quasi_;
     std::vector<std::vector<TreeWord>> live_paths_;   // 打っている間の変換の経路 (kana_ の全体を変換したときだけ)
     std::vector<u16> live_sugg_;          // 提案 (Conversion::sugg。打っている間の変換のもの)
@@ -380,12 +416,25 @@ private:
     u16 typo_top_;
     std::vector<std::pair<int, int>> typo_spans_;   // 直した所の読みの区間 (kana_ の位置。打った綴りの帯で直したキーだけ色を変える)
     std::vector<u16> live_pred_;          // 打っている間の候補に足した予測 (読みの続く語)。Tab はここから選ぶ
+    std::vector<u16> live_next_;          // 予測を絞った打ちかけの続きのかな
+    size_t live_mid_r_ = 0, live_mid_s_ = 0;   // 文の途中の予測で、最後の語の前までの読みと表記の長さ
+    std::vector<u16> live_mid_;           // live_pred_ のうち文の途中の予測
     u16 live_phrase_;                     // 打っている間の候補の先頭に足した決まり文句
     u16 restore_;                         // 再変換で置き換えた元の文
     std::vector<u16> after_emoji_;        // 1 位の文の語に当たる絵文字・顔文字 (確定の後の続き Tab の窓に)                        // 1 位にした打ち間違いの直し (“ ” で囲んで見せる)
     std::vector<u16> sugg_typo_;          // そのうち打ち間違いの直し (“ ” で囲んで見せる)
     u16 sugg_note(const u16& x) const;   // 候補の右に添える種類 (もしかして・絵文字 …)
     const Synonyms* syn_ = nullptr;
+    const Meanings* meanings_ = nullptr;
+    const EnglishWords* english_ = nullptr;
+    // 打っている間の候補に足した英語の予測: 候補の文字列と、その中の英単語 (今日はGitHub・GitHub)
+    std::vector<u16> live_eng_, live_eng_words_;
+    void add_english();                                              // 今の打ちかけに合わせて live_eng_ を入れ直す
+    std::vector<u16> find_english(const u16& typed, size_t max, bool lower_only, size_t top_lines = 0);   // 覚えた語・ユーザー辞書・表の順
+    bool romaji_only(const u16& keys, u16* rest = nullptr) const;
+    bool reads_as_kana(const u16& keys) const;
+    bool english_split(size_t start, u16& before) const;             // 英単語を打ち始めたキーの位置より前の、変換した形
+    void learn_english(const u16& committed);
     const Proofreader* proof_ = nullptr;
     const Homophones* homo_ = nullptr;
     std::vector<std::pair<u16, u16>> proof_notes_;   // 校正の候補と理由 (打っている間の候補)
@@ -395,6 +444,8 @@ private:
                          const std::vector<u16>* extra_sugg = nullptr);   // 選び直さずに確定した表記を学習に足す
     u16 confirm_frozen();   // 固定した文節も数える。返り値はその後ろの左の文脈
     void apply_learned_words(Conversion& c, const u16& ctx);         // 文の語を学習で置き換える (Conversion は変換の結果)
+    u16 learned_name(const Word& w, const u16& left) const;           // 人名の語を、前に選んだ表記に (無ければ空)
+    void learn_name(const std::vector<Word>& ws, size_t r0, size_t len, const u16& left, bool picked);   // 文節の頭の名前も、名前だけの読みで数える
     void learn_picked_words(const u16& picked);                      // 打っている間の候補を選んだ: 1 位と違う語を数える
     void confirm_live(const u16& top);                              // ライブ変換の確定: 文全体と文節を学習に足す
     void add_datetime(const u16& reading, std::vector<u16>& list, const u16& suffix = u16(), bool mark_existing = false);

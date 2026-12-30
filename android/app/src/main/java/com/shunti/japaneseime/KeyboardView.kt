@@ -145,7 +145,7 @@ class KeyboardView(
                     else -> "keyBg"
                 },
             )
-            canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
+            WallpaperDark.drawKey(canvas, rect, 8 * dp, dp, keyPaint, r == 3 && side)   // 下の段の両端: あA1・確定
             val cx = rect.centerX()
             val cy = rect.centerY()
             if (key == null && c == 0 && r == 3) { modeKey.draw(canvas, rect, dp * k, theme, h); continue }

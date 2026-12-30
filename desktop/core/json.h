@@ -29,7 +29,8 @@ struct Value {
 
 class Parser {
 public:
-    explicit Parser(const std::string& s) : s_(s) {}
+    // 頭の BOM は飛ばす (Windows のメモ帳などで手で直したファイル)
+    explicit Parser(const std::string& s) : s_(s), i_(s.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0) {}
     bool parse(Value& out) {
         ws();
         if (!value(out)) return false;
@@ -37,7 +38,30 @@ public:
         return i_ == s_.size();
     }
 
+    // 大きい配列を、全部は持たずに 1 つずつ読む (10 万語の辞書を丸ごと Value にすると 100MB を超える)。
+    // each_item は要素ごとに f(Value&) を呼ぶ。形が違えば false。最後に at_end() で、後ろに余計な物が無いことを確かめる
+    template <class F> bool each_item(F f) {
+        if (!open('[')) return false;
+        if (close(']')) return true;
+        for (;;) {
+            Value x;
+            ws();
+            if (!value(x)) return false;
+            f(x);
+            if (close(']')) return true;
+            if (!open(',')) return false;
+        }
+    }
+    bool at_end() { ws(); return i_ == s_.size(); }
+
 private:
+    bool open(char c) {
+        ws();
+        if (i_ >= s_.size() || s_[i_] != c) return false;
+        i_++;
+        return true;
+    }
+    bool close(char c) { return open(c); }
     const std::string& s_;
     size_t i_ = 0;
 

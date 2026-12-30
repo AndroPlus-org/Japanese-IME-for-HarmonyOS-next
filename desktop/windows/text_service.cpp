@@ -503,6 +503,7 @@ STDMETHODIMP TextService::Deactivate() {
     live_stop();
     layout_stop();
     press_reset();
+    polisher_.reset();   // 待っている推敲はここでやめる
     pos_stop();
     voice_target::withdraw(voice_inbox_);
     if (voice_.active) {
@@ -693,6 +694,7 @@ void TextService::apply_settings() {
         composer_->options.cand_tree = s.cand_tree;
         composer_->options.rephrase = s.rephrase;
         composer_->options.proofread = s.proofread;
+        composer_->options.show_meaning = s.show_meaning;
         composer_->options.space_literal = s.space_literal;
         composer_->options.punct_commit = s.punct_commit;
         composer_->options.learn_log = s.learn_log;
@@ -1051,7 +1053,8 @@ TextService::Action TextService::classify(WPARAM vk, LPARAM lp, KeyEvent& ev, IT
 
 void TextService::press_sync() {
     const auto& scs = user_settings().get().shortcuts;
-    std::string sig;
+    const bool polish = user_settings().get().polish;
+    std::string sig = polish ? "p" : "";
     for (const auto& sc : scs) {
         sig += sc.first;
         sig.push_back('\x1f');
@@ -1080,6 +1083,7 @@ void TextService::press_sync() {
         if (e.kind != shunti::PressKind::Single || shunti::is_modifier_vk(e.key.vk)) press_.add_binding(e.key, e.kind);
     for (const auto& e : es)
         if (e.kind == shunti::PressKind::Single && press_.manages(e.key)) press_.add_binding(e.key, e.kind);
+    if (polish) press_.add_binding({shunti::SC_VK_RCONTROL}, shunti::PressKind::Long);   // 推敲: オンのときだけ、右 Ctrl の長押しを分ける
 }
 
 bool TextService::shortcut_trigger_action(const shunti::PressKey& key, shunti::PressKind kind, ITfContext* ctx, KeyEvent& ev, Action& out) {
@@ -1104,6 +1108,10 @@ void TextService::run_press_triggers(const std::vector<shunti::PressDetector::Tr
     const bool voice_toggle = user_settings().get().voice_hold_mode == "toggle";
     ITfContext* use = ctx ? ctx : press_ctx_.Get();
     for (const auto& t : trigs) {
+        if (t.key.vk == shunti::SC_VK_RCONTROL) {   // 推敲 (一覧には無い割り当て。press_sync で足した)
+            if (!t.release) run_polish();
+            continue;
+        }
         if (t.release) {
             if (t.kind == shunti::PressKind::Long && voice_hold_active_ && !voice_toggle) {
                 voice_hold_active_ = false;
@@ -1146,6 +1154,11 @@ void CALLBACK TextService::press_timer_proc(HWND, UINT, UINT_PTR id, DWORD) {
     self->press_tick();
 }
 
+// 右 Ctrl を左と分ける (TSF から来る VK は左右の区別がなく、lParam の拡張キーの印で分かる)
+static UINT sided_vk(WPARAM wp, LPARAM lp) {
+    return wp == VK_CONTROL && (lp & (LPARAM(1) << 24)) ? VK_RCONTROL : UINT(wp);
+}
+
 static bool press_key_physically_down(uint32_t vk) {
     switch (vk) {
         case shunti::SC_VK_CONTROL:
@@ -1181,6 +1194,58 @@ void TextService::press_reset() {
         voice_hold_active_ = false;
         open_voice_hold(false, nullptr);
     }
+}
+
+// 推敲: 入力の途中の文を確定してから、欄の文を送る・元に戻す (polisher.h)
+void TextService::run_polish() {
+    if (GetTickCount64() - polish_tick_ < 1500) return;   // もう片方の知らせで始めたばかり
+    polish_tick_ = GetTickCount64();
+    if (!tm_ || !user_settings().get().polish || no_shortcuts_) return;
+    if (!polisher_) {
+        Polisher::Env e;
+        e.cid = cid_;
+        e.sink = static_cast<ITfCompositionSink*>(this);
+        e.focus = [this]() -> ITfContext* {
+            ComPtr<ITfDocumentMgr> dm;
+            ComPtr<ITfContext> c;
+            if (tm_ && SUCCEEDED(tm_->GetFocus(&dm)) && dm) dm->GetTop(&c);
+            return c.Get();   // 入力欄が持っているので、使っている間は消えない
+        };
+        e.attr = [this] { return atom_converted_; };
+        e.composing = [this] { return voice_.active || comp_ || (composer_ && composer_->composing()); };
+        e.allowed = [this](ITfContext* c) {
+            bool ok = false;
+            if (keyboard_disabled(c)) return false;
+            edit(c, TF_ES_SYNC | TF_ES_READ, [&](TfEditCookie ec) { ok = !is_secure_field(ec, c); });
+            return ok;
+        };
+        e.caret = [this](ITfContext* c, RECT& rc) {
+            HWND hwnd = nullptr;
+            bool ok = false;
+            if (c) edit(c, TF_ES_SYNC | TF_ES_READ, [&](TfEditCookie ec) {
+                ComPtr<ITfContextView> view;
+                TF_SELECTION sel = {};
+                ULONG n = 0;
+                BOOL clipped = FALSE;
+                if (SUCCEEDED(c->GetActiveView(&view)) && view && SUCCEEDED(c->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &n)) && n == 1) {
+                    ok = view->GetTextExt(ec, sel.range, &rc, &clipped) == S_OK && (rc.right > rc.left || rc.bottom > rc.top);
+                    view->GetWnd(&hwnd);
+                    sel.range->Release();
+                }
+            });
+            if (!hwnd) hwnd = GetFocus();
+            place_fallback(ok, rc, hwnd);
+            return rc.left != 0 || rc.top != 0;
+        };
+        polisher_ = std::make_unique<Polisher>(std::move(e));
+    }
+    if (voice_.active) {
+        ComPtr<ITfContext> vctx(comp_ctx_);
+        if (vctx) voice_commit(vctx.Get());
+    } else if (composer_ && composer_->composing()) {
+        finish_composition(TF_ES_SYNC);
+    }
+    polisher_->trigger();
 }
 
 void TextService::run_voice_input(ITfContext* ctx, int mode) {
@@ -1452,7 +1517,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL*
             auto rt = press_.feed({k, false, layout_now_ms()});
             if (!rt.empty()) run_press_triggers(rt, ctx ? ctx : press_ctx_.Get());
         }
-        auto trigs = press_.feed({UINT(wp), true, layout_now_ms()});
+        auto trigs = press_.feed({sided_vk(wp, lp), true, layout_now_ms()});
         if (!trigs.empty()) run_press_triggers(trigs, ctx ? ctx : press_ctx_.Get());
         if (press_.has_pending()) press_arm_timer();
         else press_stop_timer();
@@ -1500,7 +1565,7 @@ STDMETHODIMP TextService::OnKeyUp(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL* e
     *eaten = FALSE;
     press_sync();
     if (ctx) press_ctx_ = ctx;
-    auto trigs = press_.feed({UINT(wp), false, layout_now_ms()});
+    auto trigs = press_.feed({sided_vk(wp, lp), false, layout_now_ms()});
     if (!trigs.empty()) run_press_triggers(trigs, ctx ? ctx : press_ctx_.Get());
     if (press_.has_pending()) press_arm_timer();
     else press_stop_timer();
@@ -2310,6 +2375,7 @@ void TextService::update_candidates(TfEditCookie ec, ITfContext* ctx, const View
     log_position(app_name(), "cand", p, rc, hwnd);
     cand_.set_tree(v.tree, v.tree_rs, v.tree_re, v.cand_short, v.cand_scores, v.cand_fork);
     cand_.avoid = strip_.shown_rect();
+    cand_.set_meaning(v.meaning_word, v.meaning);
     cand_.show(v.cand_open ? v.cands : std::vector<u16>{}, v.cand_sel, rc, hwnd, v.sugg, v.sugg_sel, v.cand_notes, v.cand_inferred, notice);
     // 候補の窓が打ったかなの帯を隠すなら、帯を窓の外 (窓が上なら窓のさらに上、下なら窓の下) へ動かす (12/10)
     const RECT cw = cand_.shown_rect(), sw = strip_.shown_rect();
@@ -2357,6 +2423,11 @@ LRESULT CALLBACK TextService::voice_inbox_proc(HWND h, UINT m, WPARAM w, LPARAM 
     }
     if (m == voice_target::kMsgHold && self) {   // 常駐のプロセスが数えた長押し
         self->on_hook_hold(w != 0);
+        return 0;
+    }
+    if (m == voice_target::kMsgPolish && self) {
+        user_settings().refresh();
+        self->run_polish();
         return 0;
     }
     (void)w;
@@ -2949,6 +3020,7 @@ STDMETHODIMP TextService::OnSetFocus(ITfDocumentMgr* focus, ITfDocumentMgr*) {
     if (clip_wanted_) start_clip_listener();   // 入れ直しなどで常駐が止まっていたら起こす (1 分に 1 回まで見る)
     PerfScope perf("set_focus");
     if (INPUT_LOG_ENABLED && composer_) composer_->log_simple("field", "");
+    if (polisher_) polisher_->on_focus_changed();
     ComPtr<ITfContext> newctx;
     if (focus) focus->GetTop(&newctx);
     focus_ctx_ = newctx;

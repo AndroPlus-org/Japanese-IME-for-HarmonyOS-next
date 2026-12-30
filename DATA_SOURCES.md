@@ -146,6 +146,17 @@
 - **帰属表示**: `THIRD_PARTY_NOTICES.md`、本ファイル。
 - **校正の表** (`kkc_proof.tsv`): 本プロジェクトで作成 (MIT)。
 
+## 8c. 候補の意味（日本語版ウィクショナリー・Japanese usage dictionary）
+
+- **ライセンス**: 表の全体 (`desktop/data/kkc_meanings.tsv`) は CC BY-SA 4.0
+- **利用内容**: Windows 版で変換中の候補に添える意味。`tools/make_meanings.py` が次の 2 つから作る。
+  - 日本語版ウィクショナリー (CC BY-SA 4.0): 2026-12-01 のダンプを wiktextract で機械可読にしたもの
+    (https://kaikki.org/jawiktionary/ 、2026-12-19 の抽出)。日本語の項の語義を語ごとに 3 つまで、
+    1 つ 90 字までに縮め、性的・侮蔑的な語義を除いた。
+  - Japanese usage dictionary (Hiroyuki Komatsu ほか、BSD 3-Clause): 同音異義語の使い分け。
+    同じ語があればこちらを先に出す。
+- **帰属表示**: `THIRD_PARTY_NOTICES.md`、Windows 版の `LICENSE.txt`、本ファイル。
+
 ---
 
 ## 9. AI変換（shuntelligence / shuntorge）
@@ -174,6 +185,19 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
   Wikidata（CC0、生き物の和名と分類）。
 - 異字同訓の書き分けの例文: 上の報告の用例の句（「客と会う時刻」など約1500句）ごとに、その句を使った新しい例文を Claude（Anthropic）で作り、読みを SudachiPy で確かめたもの（S9・PureXS2）。
 - 評価だけに使ったもの（学習には入れていない）: AJIMEE-Bench（CC BY-SA 3.0）、開発者本人の入力ログ（集計値のみ）。
+
+### 同じ読みの語を選び直す表（Windows 版）— MIT
+
+`desktop/data/kkc_context.bin`。FineWeb-2 日本語（HuggingFaceFW/fineweb-2、jpn_Jpan。ODC-By 1.0、元の Common Crawl の利用規約にも従う）の
+約580万文を SudachiPy + SudachiDict（Apache 2.0）で語に分け、同じ読みの語（約4900の読み）ごとに、前後に出やすい字の並びと語を学んだもの。
+文そのものは入っていない。上のモデルの学習に使っているものと同じ素材で、CC BY-SA の素材は使っていない。
+作り方は [tools/context_words](./tools/context_words/README.md)。
+
+### 英語の予測の語の一覧（Windows 版・Linux 版）— MIT
+
+`desktop/data/english_words.tsv`。FineWeb-2 日本語（上と同じもの、ODC-By 1.0）の約88万ページのうち、日本語の行に出てくる英単語を数え、
+12以上のサイトに出てくる約1万3000語を、サイトの多い順に並べたもの。文そのものは入っていない。
+作り方は [tools/english_words](./tools/english_words/README.md)。
 
 ### 辞書 shuntorge — 辞書ファイル全体は CC BY-SA 4.0（独自部分は単独では MIT）
 

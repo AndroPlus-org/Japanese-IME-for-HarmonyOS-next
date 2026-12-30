@@ -120,6 +120,9 @@ KKC_API int kkc_last_segment_pos(kkc_engine* e, int32_t* lids, int32_t* rids, in
 KKC_API void kkc_user_clear(kkc_engine* e);
 // M5 の個人化 (版 6 のモデルのとき効く)。表記ゆれの表 (UTF-16 の TSV: かな 	 漢字 	 見出し 	 種類)。返り値は表記の数
 KKC_API int kkc_set_variants(kkc_engine* e, const uint16_t* tsv, int n);
+// 同じ読みの語を前後の文字列から選び直す表 (kkc_context.bin の中身。context_words.h)。プロセスに 1 つで、全部のエンジンに効く。
+// data は最後まで持っておくこと。最初の変換より前に 1 回呼ぶ。渡さなければ選び直さない。使えれば 1
+KKC_API int kkc_set_context_words(const void* data, size_t size);
 // モデルが M5 の個人化 (スタイルのマーク) を知っているか
 KKC_API int kkc_personal(kkc_engine* e);
 // 直前の変換で、打ち間違いの直しのパスの直したエッジの読みの区間 (始め, 終わり) × 返り値の数
@@ -153,6 +156,15 @@ KKC_API int kkc_words_of(kkc_engine* e, const uint16_t* r, int nr, int maxout, u
 // 最大 maxout 個、0 区切りの UTF-16 で out に書く (こん → こんにちは・こんばんは・今度…)。返り値は数 (out が足りなければ -1)。
 // 辞書を読むだけなので、変換中の別のスレッドから呼んでもよい
 KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_extra, int maxout, uint16_t* out, int cap);
+// kkc_complete と同じで、prefix の続きが next のどれかで始まる語だけを出す (打ちかけのローマ字で絞る)。
+// next = 続きのかなを 0 区切りで並べたもの (最後にも 0)、nn = その長さ。nn = 0 なら絞らない。
+// left = 左の語の品詞の右 ID (kkc_last_segment_pos の rids。文の途中のとき。0 = 文の頭)。左につながりにくい語ほど後ろになる。
+// costs (null 可、maxout 個) = 語のコスト + 左とのつながりのコスト。小さいほど、よく使われて左に合う。
+// 打った読みがそれだけで感動詞 (おはよう・なるほど) のとき、その表記に名詞が付いた語 (おはようクジラ・なるほど・ザ・ワールド) は
+// ほとんどが作品名なので、KKC_TITLE_COST を足して最後に回す (kkc_complete は回さない)
+enum { KKC_TITLE_COST = 100000 };
+KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
+                              int maxout, uint16_t* out, int cap, int32_t* costs);
 
 // ユーザーごとに育つ小さいモデル。本体は固めたまま、確定した文から少しずつ動く (約 1 万個の数)。
 // オンにすると変換のスコアに上乗せが入る (初めは 0 = 本体そのまま)。版 7 のモデルはユーザーベクトルも、それより前の版は MLP だけ

@@ -49,6 +49,8 @@ rem 声の入力 (12/01): E3b の音素とキメラ音素 (voice_e3.bin)・XS3L0
 rem 12/09: voice input uses only voice_e3.bin (ES4, int8) + voice_xs3l0.bin (XS4L BD). voice_lex_ph.bin is built from kkc_lex.bin on first use
 if exist "%ROOT%\models\voice_e3.bin" xcopy /D /Y /Q "%ROOT%\models\voice_e3.bin" "%DIST%\" >nul
 if exist "%ROOT%\models\voice_xs3l0.bin" xcopy /D /Y /Q "%ROOT%\models\voice_xs3l0.bin" "%DIST%\" >nul
+rem 同じ読みの語を前後の文字列から選び直す表 (作り方は tools\context_words)
+xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_context.bin" "%DIST%\" >nul
 copy /Y "%HERE%install.ps1" "%DIST%\" >nul
 copy /Y "%HERE%install.bat" "%DIST%\" >nul
 copy /Y "%HERE%uninstall.bat" "%DIST%\" >nul
@@ -56,7 +58,19 @@ copy /Y "%HERE%README.txt" "%DIST%\" >nul
 copy /Y "%HERE%LICENSE.txt" "%DIST%\" >nul
 rem キー配列の表 (desktop\layouts\*.tsv -> layout_<名前>.tsv。インストール先の DLL の隣に置く)
 for %%f in ("%ROOT%\desktop\layouts\*.tsv") do copy /Y "%%f" "%DIST%\layout_%%~nxf" >nul
+rem 候補の意味の表 (作り方は tools\make_meanings.py)
+xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
+rem 英語の予測の語の一覧 (作り方は tools\english_words)
+xcopy /D /Y /Q "%ROOT%\desktop\data\english_words.tsv" "%DIST%\" >nul
 echo built: %DIST%
+exit /b 0
+
+:own
+rem このフォークの版だけの機能 (AI 推敲・意味の表示) の DLL の分。下のファイルの一覧に足すと、上流や提案中の PR とコンフリクトしやすいので分けてある
+rem (できた .obj は、DLL を作るときにフォルダごと入る)
+cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% %2 ^
+  /I"%ROOT%\entry\src\main\cpp" /Fo"%~1\\" "%HERE%polisher.cpp" "%HERE%polish_field.cpp" "%HERE%polish_client.cpp" ^
+  "%HERE%meaning_window.cpp" "%CORE%\meanings.cpp" || exit /b 1
 exit /b 0
 
 :build
@@ -64,6 +78,7 @@ setlocal
 call "%VCVARS%\%2" >nul || exit /b 1
 set OBJ=%HERE%..\build\obj_%1%SUFFIX%
 if not exist "%OBJ%" mkdir "%OBJ%"
+call :own "%OBJ%" || exit /b 1
 rc /nologo %DEFS% /fo "%OBJ%\shunti_ime.res" "%HERE%shunti_ime.rc" || exit /b 1
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% ^
   /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
@@ -85,6 +100,7 @@ rem ARM64X の DLL (ARM64 版と /arm64EC 版を両方作って 1 つの DLL に
 rem x64 と ARM64 は 64 ビットのレジストリの見え方が同じなので、CLSID の登録は 1 つの DLL で済ませる (x64 のアプリも同じ登録を見る)
 set OBJEC=%HERE%..\build\obj_%1ec%SUFFIX%
 if not exist "%OBJEC%" mkdir "%OBJEC%"
+call :own "%OBJEC%" /arm64EC || exit /b 1
 cl /nologo /c /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /arm64EC ^
   /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJEC%\\" ^
   "%HERE%dllmain.cpp" "%HERE%globals.cpp" "%HERE%text_service.cpp" "%HERE%cand_window.cpp" "%HERE%theme_ui.cpp" "%HERE%display_attr.cpp" "%HERE%langbar.cpp" ^
@@ -116,7 +132,7 @@ rem resident conversion process (shunti_host.exe, 12/06): holds the engine, lear
 rem (uses the x64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
   "%HERE%host_app.cpp" "%X64%\globals.obj" "%X64%\input_log.obj" "%X64%\composer_api.obj" "%X64%\text.obj" "%X64%\romaji.obj" "%X64%\store.obj" "%X64%\settings.obj" ^
-  "%X64%\converter.obj" "%X64%\style.obj" "%X64%\composer.obj" "%X64%\unknown_words.obj" "%X64%\flow.obj" "%X64%\layout.obj" "%X64%\typo_alts.obj" "%X64%\datetime.obj" "%X64%\rephrase.obj" ^
+  "%X64%\converter.obj" "%X64%\style.obj" "%X64%\composer.obj" "%X64%\unknown_words.obj" "%X64%\flow.obj" "%X64%\layout.obj" "%X64%\typo_alts.obj" "%X64%\datetime.obj" "%X64%\rephrase.obj" "%X64%\meanings.obj" ^
   "%X64%\engine.obj" "%X64%\glide.obj" "%X64%\glide_nn.obj" "%X64%\engine_avx2.obj" /Fe"%DIST%\shunti_host.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1
 rem web installer: downloads the latest Windows release from GitHub and runs install.ps1
@@ -151,7 +167,7 @@ set A64=%HERE%..\build\obj_arm64%SUFFIX%
 rem resident conversion process (shunti_host.exe, 12/06): arm64 version (uses the arm64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
   "%HERE%host_app.cpp" "%A64%\globals.obj" "%A64%\input_log.obj" "%A64%\composer_api.obj" "%A64%\text.obj" "%A64%\romaji.obj" "%A64%\store.obj" "%A64%\settings.obj" ^
-  "%A64%\converter.obj" "%A64%\style.obj" "%A64%\composer.obj" "%A64%\unknown_words.obj" "%A64%\flow.obj" "%A64%\layout.obj" "%A64%\typo_alts.obj" "%A64%\datetime.obj" "%A64%\rephrase.obj" ^
+  "%A64%\converter.obj" "%A64%\style.obj" "%A64%\composer.obj" "%A64%\unknown_words.obj" "%A64%\flow.obj" "%A64%\layout.obj" "%A64%\typo_alts.obj" "%A64%\datetime.obj" "%A64%\rephrase.obj" "%A64%\meanings.obj" ^
   "%A64%\engine.obj" "%A64%\glide.obj" "%A64%\glide_nn.obj" /Fe"%DIST%\shunti_host_arm64.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1
 rem voice input: arm64 version (no AVX2 objects)

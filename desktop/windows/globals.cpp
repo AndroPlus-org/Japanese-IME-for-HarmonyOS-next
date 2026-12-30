@@ -9,6 +9,7 @@
 
 #include "input_log.h"
 #include "../core/datetime.h"
+#include "engine.h"
 
 namespace shunti {
 namespace win {
@@ -117,9 +118,15 @@ Core::Core()
         if (read_file(dir_ / L"kkc_synonyms.tsv", t)) synonyms.load(t);
         if (read_file(dir_ / L"kkc_proof.tsv", t)) proof.load(t);
         if (read_file(dir_ / L"kkc_homophones.tsv", t)) homophones.load(t);
+        size_t n = 0;   // 意味の表は大きいので読み込まず、置いた場所のまま引く
+        if (const void* p = map_file(dir_ / L"kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(p), n);
+        if (const void* p = map_file(dir_ / L"english_words.tsv", n)) english.attach(static_cast<const char*>(p), n);
     }
     settings.refresh();
     use_model(settings.get().model, settings.get().dict);
+    // 同じ読みの語を前後の文字列から選び直す表 (辞書と同じフォルダ。無ければ選び直さない)。閉じない
+    size_t cs = 0;
+    if (const void* cw = map_file(dir_ / L"kkc_context.bin", cs); cw && !kkc_set_context_words(cw, cs)) UnmapViewOfFile(cw);
     // エンジンの作業用のスレッドを持つので、プロセスが終わるまで DLL を外さない
     HMODULE self;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
@@ -190,6 +197,9 @@ void Core::apply(const Settings& s) {
     use_model(s.model, s.dict);   // 変換モデル・辞書を替えた (同じなら何もしない)
     conv.set_suggest(true);   // 提案は候補に混ぜて種類を添える (Composer)。分けて出す設定は廃止 (ユーザー 2026-10-23「統合の方がわかりやすい」)
     conv.set_latin(s.latin_auto);
+    english.enabled = s.english_predict;
+    Composer::doubtful_first = s.doubtful_first;
+    Composer::proof_ranuki = s.proof_ranuki;
     conv.set_typo(s.typo_fix, typo_bias_of(s.typo_level));
     // AI学習 (変わらなければ何もしない)。ストア形式のアプリの中では書かない
     conv.set_ai_learn(s.ai_learn && !in_package() ? user_dir() / L"ai_learn.bin" : std::filesystem::path());
