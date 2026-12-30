@@ -18,6 +18,8 @@ class SmsCodeTest {
         code("123456", "Your verification code is 123-456. Don't share it.")
         code("654321", "あなたの認証番号は６５４３２１です")
         code("7731", "Your code is 7731.")
+        code("4821", "Please use the code 4821 to verify your login at Instarem.")
+        code("482193", "Please use the code 482193 to verify your login at Instarem.")
         code("482915", "お支払い 12000円 の確認です。認証コード 482915 を入力してください")
         code("305518", "2026年12月30日のログイン。認証コード: 305518")
         code("AB12CD", "認証コード AB12CD を入力してください")
