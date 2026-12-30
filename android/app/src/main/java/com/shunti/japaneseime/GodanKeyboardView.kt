@@ -92,6 +92,7 @@ class GodanKeyboardView(
     private fun colAt(x: Float): Int = (0..4).firstOrNull { x >= colX(it) && x < colX(it) + colW() } ?: if (split > 0) -1 else if (x < 0) 0 else 4
     private fun rowH() = (height - 4 * dp) / 5f
 
+    private val modeKey = ModeKey(context)
     private var downX = 0f
     private var downY = 0f
     private var activeKey: Key? = null
@@ -124,7 +125,8 @@ class GodanKeyboardView(
                 val lines = text.split("\n")
                 big.textSize = (if (lines[0].length > 2) 13 else 21) * dp * fit
                 val q = dp * fit
-                if (lines.size == 1) canvas.drawText(text, rect.centerX(), rect.centerY() - (big.descent() + big.ascent()) / 2, big)
+                if (key.acts[0] == "mode") modeKey.draw(canvas, rect, q, theme, h)
+                else if (lines.size == 1) canvas.drawText(text, rect.centerX(), rect.centerY() - (big.descent() + big.ascent()) / 2, big)
                 else {
                     canvas.drawText(lines[0], rect.centerX(), rect.centerY() - 2 * q, big)
                     canvas.drawText(lines[1], rect.centerX(), rect.centerY() + 12 * q, hint)

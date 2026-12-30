@@ -83,6 +83,7 @@ class KeyboardView(
     /** 左右に分けるときの片側の幅 (0 = 分けない)。両側に同じキーを出す (SplitKeys) */
     var split = 0f
     private var activeSide = 0
+    private val modeKey = ModeKey(context)
     private fun colW() = (if (split > 0) split else width.toFloat()) / 5f
     private fun left(side: Int) = if (side == 1) width - split else 0f
 
@@ -148,6 +149,7 @@ class KeyboardView(
             canvas.drawRoundRect(rect, 8 * dp, 8 * dp, keyPaint)
             val cx = rect.centerX()
             val cy = rect.centerY()
+            if (key == null && c == 0 && r == 3) { modeKey.draw(canvas, rect, dp * k, theme, h); continue }
             if (key == null) {
                 val s = sideLabel(r, c)
                 val p = if (s.length > 1 && s != "◀" && s != "▶") small else big

@@ -160,6 +160,8 @@ class QwertyKeyboardView(
         canvas.drawText(glidePrev, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
     }
 
+    private val modeKey = ModeKey(context)
+
     /** 字のキーの長押しで記号を打つ (KeySymbols)。右上に小さく出す */
     var symbols = false
     private fun symbolOf(k: Key?) = if (symbols && k != null) KeySymbols.of(k.action, kana) else null
@@ -256,7 +258,8 @@ class QwertyKeyboardView(
                 text.color = theme.getValue(if (onAccent) "onAccent" else "textPrimary")
                 val label = if (k.action.startsWith("char:") && shift > 0) k.label.uppercase() else k.label
                 text.textSize = (if (label.length > 1) 13 else if (ri == 0) 16 else 19) * dp * fit
-                canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
+                if (k.action == "mode") modeKey.draw(canvas, rect, dp * fit, theme, h)
+                else canvas.drawText(label, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
                 symbolOf(k)?.let { drawSymbol(canvas, it, fit) }
                 x += k.w * unit
             }
