@@ -166,9 +166,7 @@ class QwertyKeyboardView(
 
     private fun typeSymbol(s: String) {
         resetGlide()   // 記号を打った後に指をずらしても、なぞりにしない
-        // 括弧は、閉じを組で足さずに打った 1 字だけを入れる (閉じのキーも隣にあり、続けて打つと閉じが 2 つになる)
-        if (s in Brackets.PAIRS && h.inputState == InputHandler.InputState.IDLE && (kana || !h.settings.alphaConvert)) h.insertText(s, raw = true)
-        else press(Key(s, (if (s in "！？") "punct:" else "digit:") + s))
+        press(Key(s, (if (s in "！？") "punct:" else "digit:") + s))
         invalidate()
     }
 
