@@ -115,7 +115,8 @@ def main():
     version = f'{base}.{number}' if changed else newest[0]['tag_name'][len('windows-v'):]
 
     # Android 版
-    m = re.search(r'versionName = "(\d+(?:\.\d+)*)"', open(os.path.join(a.work, GRADLE), encoding='utf-8').read())
+    gradle = open(os.path.join(a.work, GRADLE), encoding='utf-8').read()
+    m = re.search(r'versionName = "(\d+(?:\.\d+)*)"', gradle)
     if not m:
         sys.exit('build.gradle.kts から版を読めない')
     old = newest_apk(releases)
@@ -123,9 +124,14 @@ def main():
     android_key = f'<!-- android-key: {plan["android_key"]} -->'
     android_changed = a.android and (a.force or not old_key or old_key[0] != android_key)
     if android_changed:
-        used = [ver(f['name'][len('shunti-IME-android-'):-len('.apk')])[-1] for r in releases for f in r.get('assets') or []
-                if re.fullmatch(rf'shunti-IME-android-{re.escape(m[1])}\.\d+\.apk', f['name'])]
-        android_number = 1 + max(used, default=0)
+        # 番号が前より小さいと、使っている人が更新できない。前の Release や APK が消されていても戻らないように、
+        # 残っているファイル名・タグ・題名・説明に出てくる番号と、ソースの forkBuild のどれよりも大きくする
+        seen_in = '\n'.join([t for r in releases for t in (r['tag_name'], r.get('name') or '', r.get('body') or '', *[f['name'] for f in r.get('assets') or []])])
+        used = [int(n) for n in re.findall(rf'(?:shunti-IME-android-|android-v|Android |Android 版 \(){re.escape(m[1])}\.(\d+)', seen_in)]
+        floor = re.search(r'val forkBuild = (\d+)', gradle)
+        if not floor:
+            sys.exit('build.gradle.kts から forkBuild を読めない')
+        android_number = 1 + max(used + [int(floor[1])])
         android_version = f'{m[1]}.{android_number}'
         apk = (android_version, '', f'shunti-IME-android-{android_version}.apk', APK_SHA)
     else:
