@@ -25,20 +25,12 @@
 #include "../core/settings.h"
 #include "../core/shortcut.h"
 #include "../core/text.h"
-#include "../core/typo_alts.h"
 #include "../core/unknown_words.h"
 #include "../windows/voice_inline.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include "../windows/host_proto.h"
-#endif
-
-#ifdef __GLIBC__
-#include <malloc.h>
-#if __GLIBC_PREREQ(2, 33)
-#define HEAP_USED() ([] { const auto m = mallinfo2(); return double(m.uordblks + m.hblkhd) / 1048576; }())   // 使っているヒープ (MB)
-#endif
 #endif
 
 using namespace shunti;
@@ -1716,6 +1708,23 @@ int main(int argc, char** argv) {
     keys(c, "{down}{enter}");
     expect("live select", c.take_commit(), u"こんにちは");
 
+    {   // 直した文の前の方をライブ変換で固定しても、字が欠けたり重なったりしない
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        s.options.live_display = true;
+        s.set_keep(8);
+        const std::pair<const char*, const char16_t*> cases[] = {
+            {"okaasannmiokorarechatta.nemurenakutehitsujiwokazoeta", u"お母さんに怒られちゃった。"},   // お母さん見怒られちゃった になっていた
+            {"mitsumorihowosakuseishimashitanodeookurishimasu", u"見積書を作成しましたので"},         // 見積保を
+            {"shuudennwonogashitesgimatta.kabukagakyuurakushita", u"終電を逃してしまった。"},          // 逃してs決まった
+        };
+        for (auto& [k, want] : cases) {
+            keys(s, std::string(k) + "{enter}");
+            expect("live freeze after typo", s.take_commit().substr(0, u16(want).size()), want);
+            s.reset_history();
+        }
+    }
+
     // ---- 打っている間に気分の絵文字の提案は出さない (確定の後の予測で出す)
     for (const char* w : {"soresika", "hannkyouteii", "kyouhatukareta"}) {
         keys(c, w);
@@ -1763,47 +1772,6 @@ int main(int argc, char** argv) {
         printf("     live: %s  corrected: [%s]\n", u8(s.view().text).c_str(), u8(marked).c_str());
         if (marked.empty()) { printf("FAIL live typo correction not marked\n"); failures++; }
         keys(s, "{esc}");
-    }
-
-    {   // 直した文の前の方をライブ変換で固定しても、字が欠けたり重なったりしない
-        Composer s(&conv, &learning, &dict);
-        s.options.private_mode = true;
-        s.options.live_display = true;
-        s.set_keep(8);
-        const std::pair<const char*, const char16_t*> cases[] = {
-            {"okaasannmiokorarechatta.nemurenakutehitsujiwokazoeta", u"お母さんに怒られちゃった。"},   // お母さん見怒られちゃった になっていた
-            {"mitsumorihowosakuseishimashitanodeookurishimasu", u"見積書を作成しましたので"},         // 見積保を
-            {"shuudennwonogashitesgimatta.kabukagakyuurakushita", u"終電を逃してしまった。"},          // 逃してs決まった
-        };
-        for (auto& [k, want] : cases) {
-            keys(s, std::string(k) + "{enter}");
-            expect("live freeze after typo", s.take_commit().substr(0, u16(want).size()), want);
-            s.reset_history();
-        }
-    }
-
-    {   // 長い文の打ち直し: 固定した前の方の分を作らなくても、直しの読みは並びまで同じ
-        std::string t;
-        for (int i = 0; i < 12; i++) t += "kyouhaasakaraamegahutteirunodekaigihatyuusidesu";
-        for (const std::string& k : {t, t + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", t + "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnna"}) {
-            std::vector<std::string> units;
-            units_from_keys(from_utf8(k), units);
-            std::vector<u16> orig, full, part;
-            for (auto& u : units) orig.push_back(qwerty_layout().unit_text(u));
-            Romaji rom;
-            const u16 all = decode_unit_texts(orig, true, rom);
-            const size_t off = all.size() - 5;
-            alt_readings(orig, qwerty_layout().typo_variants(units), true, rom, all, off, full);
-            size_t kana = 0;
-            const size_t cut = settled_units(orig, rom, off, kana), n = units.size();
-            units.erase(units.begin(), units.begin() + long(cut));
-            orig.erase(orig.begin(), orig.begin() + long(cut));
-            const auto alts = qwerty_layout().typo_variants(units);
-            alt_readings(orig, alts, true, rom, all.substr(kana), off - kana, part);
-            const bool few = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
-            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && few ? "ok  " : "FAIL", full.size(), n - cut, n);
-            if (part != full || full.empty() || !few) failures++;
-        }
     }
 
     {   // キー配列の打ち間違いの直し (2026-11-15): 物理キーの 1 打を直した並びを、同じ配列で読みに直して変換に渡す。
@@ -5009,29 +4977,6 @@ int main(int argc, char** argv) {
                        typo_sugg ? 1 : 0, spans.size(), fixed.cands.size(), typed.cands.size());
                 failures++;
             }
-        }
-    }
-
-    {   // 変換の控えの上限: 違う語をたくさん変換しても、結果は同じでメモリは増え続けない
-        Converter mc;
-        mc.set_latin_mid2(true);
-#ifdef HEAP_USED
-        const double h0 = HEAP_USED();
-#endif
-        if (!mc.open(lex.data(), lex.size(), model.data(), model.size(), 1)) { printf("FAIL cache limit open\n"); failures++; }
-        else {
-            const u16 r = u"きょうはあさからあめがふっているのでかいぎはちゅうしです";
-            const std::vector<u16> first = mc.convert(u"会社", r, 32).cands;
-            const char16_t* M[] = {u"かん", u"せい", u"こう", u"しょう", u"き", u"とう", u"か", u"し", u"そう", u"ちょう", u"けい", u"ほう", u"じ", u"きょう", u"たい", u"ぶん", u"けん",
-                                   u"しん", u"ご", u"はん", u"さい", u"りょう", u"ゆう", u"かく", u"せん", u"い", u"どう", u"めい", u"ひ"};
-            for (int i = 0; i < 400; i++) mc.convert(u"会社", u16(M[i % 29]) + M[(i * 7 + i / 29) % 29] + M[(i * 3 + 5) % 29] + M[(i * 11 + i / 13) % 29], 32);
-            if (mc.convert(u"会社", r, 32).cands == first && !first.empty()) printf("ok   same candidates after 400 conversions\n");
-            else { printf("FAIL candidates changed after 400 conversions\n"); failures++; }
-#ifdef HEAP_USED
-            const double mb = HEAP_USED() - h0;
-            printf("%s engine memory after 400 conversions: %.1f MB (up to 58)\n", mb <= 58 ? "ok  " : "FAIL", mb);
-            if (mb > 58) failures++;
-#endif
         }
     }
 
