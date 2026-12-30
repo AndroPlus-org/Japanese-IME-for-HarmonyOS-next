@@ -66,7 +66,7 @@ internal class SmsCode(private val c: Context, private val changed: () -> Unit) 
 
     /**
      * 欄にカーソルが入った。コードを入れそうな欄なら待ち始める。キーボードが出る前に呼ぶ
-     * (欄に入ってから押すまでの間に届いた SMS を取り逃していた。2026-12-30)
+     * (コードの欄にアプリが自動でカーソルを入れると、キーボードより先に SMS が届くことがある)
      */
     fun onFocus(info: EditorInfo?, on: Boolean) {
         val names = listOf(info?.hintText, info?.label, info?.fieldName)
