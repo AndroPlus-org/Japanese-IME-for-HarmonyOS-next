@@ -33,7 +33,9 @@ class UserDict private constructor(private val file: File) {
     @Volatile var version = 0
         private set
 
-    init {
+    init { read() }
+
+    private fun read() {
         if (file.exists()) runCatching {
             val a = JSONArray(file.readText())
             for (i in 0 until a.length()) {
@@ -49,6 +51,15 @@ class UserDict private constructor(private val file: File) {
                 )
             }
         }.onFailure { entries.clear(); keepBroken(file) }
+    }
+
+    /** 辞書のファイルを外から書き換える間 (DictSync)、登録などを待たせる。中身が変わっていれば読み直す */
+    @Synchronized
+    fun <T> exclusive(f: () -> T): T {
+        val before = file.takeIf { it.exists() }?.readBytes()
+        val r = f()
+        if (!(file.takeIf { it.exists() }?.readBytes() contentEquals before)) { entries.clear(); read(); version++ }
+        return r
     }
 
     @Synchronized
