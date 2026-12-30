@@ -172,8 +172,8 @@ class QwertyKeyboardView(
 
     private fun drawSymbol(canvas: Canvas, s: String, fit: Float) {
         text.color = theme.getValue("textSecondary")
-        text.textSize = 10 * dp * fit
-        canvas.drawText(s, rect.right - 7 * dp * fit, rect.top + 12 * dp * fit, text)
+        text.textSize = 12 * dp * fit
+        canvas.drawText(s, rect.right - 8 * dp * fit, rect.top + 13 * dp * fit, text)
     }
 
     /** 左右に分けるときの片側の幅 (0 = 分けない)。段ごとに「左 5 つ分・間・右 5 つ分」に並べる (SplitKeys) */
