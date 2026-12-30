@@ -16,7 +16,8 @@
 
 ## フォークだけの機能
 
-- 既定のブランチに入れ、`.github/own-features.txt` に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
+- 既定のブランチに入れ、`.github/own-features.txt` (Android 版の分は `.github/own-features-android.txt`) に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
+- Windows 版と Android 版は、1 つの Release にまとめる。APK は署名の鍵が PC にだけあるので自動では作らず、いちばん新しい APK を前の Release から引き継ぐ。新しい APK (`shunti-IME-android-<版>.apk`) を作ったら、最新の Release に付ける
 - 同じ変更を、上流への PR とフォークだけの機能の両方に入れない
 - 画面の文言の番号 (`desktop/windows/strings.json`) は 9001 から後ろを使う
 - 上流の長い行に書き足さず、なるべく別の行に分ける (上流の更新とのコンフリクトを減らすため)

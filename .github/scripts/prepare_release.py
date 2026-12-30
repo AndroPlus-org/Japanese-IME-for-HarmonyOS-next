@@ -4,6 +4,8 @@
   python3 prepare_release.py --work <取り込んだソース> --plan plan.json --releases releases.json --repo owner/name --notes notes.md
 
 own-features.txt (このスクリプトの 1 つ上のフォルダ) に、上流へは出さずこのフォークの版にだけ入れている機能を 1 行に 1 つ書く。
+Android 版の分は own-features-android.txt に書く。Android の APK は署名の鍵が要るのでここでは作らず、
+これまでの Release に付いている APK のうち、いちばん新しいものを同じ Release に付ける (apk_tag・apk_name・title を出力に書く)。
 releases.json はこのフォークの Release の一覧 (GitHub API の形)。版は「上流の版.連番」(例 1.0.1.2) にする。
 標準出力に、GitHub Actions の出力の形で version・changed を書く。前に出したものと中身が同じなら changed=false で、書き換えはしない。
 """
@@ -15,6 +17,29 @@ import sys
 
 UPSTREAM_REPO = 'shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 WIN = 'desktop/windows/'
+
+
+def ver(s):
+    return [int(v) for v in s.split('.')]
+
+
+def newest_apk(releases):
+    """いちばん新しい APK: (版, タグ, ファイル名, SHA-256)。無ければ None"""
+    found = []
+    for r in releases:
+        for f in r.get('assets') or []:
+            m = re.fullmatch(r'shunti-IME-android-(\d+(?:\.\d+)*)\.apk', f['name'])
+            if m and not r.get('draft'):
+                found.append((m[1], r['tag_name'], f['name'], (f.get('digest') or '').removeprefix('sha256:')))
+    return max(found, key=lambda x: ver(x[0]), default=None)
+
+
+def features(name):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', name)
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8') as f:
+        return [l.strip() for l in f if l.strip()]
 
 
 def main():
@@ -69,6 +94,10 @@ def main():
     version = f'{base}.{number}'
     print(f'version={version}')
     print(f'changed={"true" if changed else "false"}')
+    apk = newest_apk(releases)
+    print(f'title=Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み版)')
+    if apk:
+        print(f'apk_tag={apk[1]}\napk_name={apk[2]}')
     if not changed:
         return
 
@@ -83,19 +112,28 @@ def main():
 
     up = f'https://github.com/{UPSTREAM_REPO}'
     sha = plan['upstream_sha']
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'own-features.txt'), encoding='utf-8') as f:
-        own = [l.strip() for l in f if l.strip()]
+    own = features('own-features.txt')
     plain = [t.replace('--', '-').replace('>', '') for t in own + [p['title'] for p in plan['included']]]
     shown = [f'上流の {base} ({sha[:7]}) まで取り込み'] + plain
     if len(shown) > 8:   # アプリの更新の画面に出るのは 8 行まで
         shown = shown[:7] + [f'ほか {len(shown) - 7} 件']
     lines = [f'<!-- 更新の確認', *[f'- {s}' for s in shown], '-->',
-             f'[上流]({up}) の最新のソース ({base}、[`{sha[:7]}`]({up}/commit/{sha})) に、このリポジトリだけの機能と、上流へ提案中の変更を取り込んだ非公式の Windows 版です。',
-             '', '## この版だけの機能', '', *([f'- {t}' for t in own] or ['- なし']), '', '## 上流へ提案中の変更', '']
+             f'[上流]({up}) の最新のソース ({base}、[`{sha[:7]}`]({up}/commit/{sha})) に、このリポジトリだけの機能と、上流へ提案中の変更を取り込んだ非公式の {"Windows 版と Android 版" if apk else "Windows 版"}です。',
+             '', '## Windows 版だけの機能' if apk else '## この版だけの機能', '', *([f'- {t}' for t in own] or ['- なし']), '', '## 上流へ提案中の変更', '']
     lines += [f'- [{p["title"]}]({p["url"]})' for p in plan['included']] or ['- なし']
-    lines += ['', '## 入れ方', '',
+    if apk:
+        i = lines.index('## 上流へ提案中の変更')
+        lines[i:i] = [f'## Android 版 ({apk[0]}) だけの機能', '', *[f'- {t}' for t in features('own-features-android.txt')], '',
+                      'Android 版は、作った時点の上流のソースと、提案中の変更を取り込んでいます。', '']
+    lines += ['', '## 入れ方' + (' (Windows)' if apk else ''), '',
               f'`shunti-IME-windows-{version}.zip` を展開して `install.bat` を実行します。設定画面の更新の確認は、この非公式版の新しい版を探します。',
-              '', '一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。', '', key, '']
+              '', '一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。', '']
+    if apk:
+        lines += ['## 入れ方 (Android)', '',
+                  f'`{apk[2]}` をスマホで開いて入れ、アプリの「使い始める」の手順でキーボードを有効にします。前の版からは、そのまま上書きで入れられます。Android 8.0 以降の、64 ビット (arm64) の端末で使えます。', '',
+                  '上流の Android 版とは別のアプリとして入ります。上流版の設定・辞書・学習は引き継がれません。インターネットの権限は持っていません。', '',
+                  *([f'SHA-256: `{apk[3]}`', ''] if apk[3] else [])]
+    lines += [key, '']
     with open(a.notes, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
 
