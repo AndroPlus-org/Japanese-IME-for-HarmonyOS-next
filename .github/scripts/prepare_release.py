@@ -11,7 +11,7 @@ releases.json はこのフォークの Release の一覧 (GitHub API の形)。�
 標準出力に、GitHub Actions の出力の形で書く:
   version・changed              Windows 版の版と、作り直すか
   android_version・android_changed  Android 版の版と、作り直すか
-  tag・title                    Release のタグと題名 (Windows 版を作るときは windows-v…、Android 版だけのときは android-v…)
+  tag・title                    Release のタグと題名 (Windows 版を作るときは windows-v…、Android 版だけのときは windows-v…-android-v…)
   zip_tag・zip_name・apk_tag・apk_name  引き継ぐファイルのあるタグと名前 (作り直す側は空)
 どちらも変わっていなければ、ソースの書き換えはしない。
 """
@@ -141,7 +141,9 @@ def main():
     out = {
         'version': version, 'changed': str(changed).lower(),
         'android_version': apk[0] if apk else '', 'android_changed': str(android_changed).lower(),
-        'tag': f'windows-v{version}' if changed or not android_changed else f'android-v{android_version}',
+        # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
+        # 古い版が一番上に見えた。windows-v<今の版>-android-v… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、版の数字だけを読む)
+        'tag': f'windows-v{version}' + ('' if changed or not android_changed else f'-android-v{android_version}'),
         'title': f'Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み版)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
         'apk_tag': apk[1] if apk else '', 'apk_name': apk[2] if apk and not android_changed else '',
