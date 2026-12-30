@@ -74,9 +74,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/20-settings-pages",
       "sha": "934d54f9ca788ccaac0eb98b0bc3d9f049499229"
+    },
+    {
+      "number": 130,
+      "title": "Android: キーの字の大きさを変えられるようにし、大文字のキーの矢印を大きくする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/130",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/21-key-text",
+      "sha": "3d57bc688c40119146a2fd24d23aaee3962b7658"
     }
   ],
   "conflicts": [],
   "content_key": "4a92882ccd05f6f85eb00ef7270ce4006fc453b2ae6dc8c9d1a875d4cc5c3903",
-  "android_key": "6290820237c3852fb6045fa32809f7c8b1273c8e0db644c5e139acdcfbef9394"
+  "android_key": "44c1f5587d66e8d96bce680332e10c3ac5ddcfd9177710a7ce0533a994af892a"
 }
