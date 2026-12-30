@@ -163,6 +163,9 @@ class MainActivity : Activity() {
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
 
+        col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
+        col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
+
         section("変換")
         col.addView(text("変換モデル", 14f, secondary = true))
         col.addView(radios(listOf("標準 (S8)", "軽量 (XS5)"), if (settings.model == "light") 1 else 0) {
@@ -217,6 +220,11 @@ class MainActivity : Activity() {
             settings.oneHanded = listOf("off", "left", "right")[it]
             if (it != 0) settings.floating = false
         })
+        col.addView(text("左右に分けて表示 (タブレット・折りたたみスマホ)", 14f, secondary = true), lp(top = 12))
+        with(SplitKeys) {
+            col.addView(radios(listOf("自動", "いつも", "しない"), settings.splitMode.coerceIn(0, 2)) { settings.splitMode = it })
+        }
+        col.addView(text("自動は、タブレットと開いた折りたたみスマホで分けます。「いつも」でも、画面の幅が狭いときは分けません。フリックは左右に同じキーを出します。キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("フローティング (画面の上の好きな所に小さく出す)", settings.floating) { settings.floating = it }, lp(top = 8))
         col.addView(text("フローティングは上端のつまみで動かせます。片手・フローティングは、キーボードの ⚙ からも切り替えられます。", 12f, secondary = true))
         col.addView(switch("フリックの上下左右の字を出す", settings.flickHints) { settings.flickHints = it }, lp(top = 8))
@@ -303,6 +311,8 @@ class MainActivity : Activity() {
         fileCard.addView(dictFileResult)
         dictIoResult = dictFileResult
         refreshDict()
+        dictSync = DictSyncUi(this, card("ほかの端末と同期"), { text(it, 12f, secondary = true) }, { l, f -> flatButton(l, onClick = f).apply { layoutParams = lp(top = 8) } },
+            { l, on, f -> switch(l, on, f) }) { refreshDict() }
 
         // 削除した候補 (2026-12-09、HarmonyOS 版と同じ): キーボードで候補を長押しして消したものを戻す
         section("削除した候補")
@@ -405,10 +415,12 @@ class MainActivity : Activity() {
     }
 
     private var dictIoResult: TextView? = null
+    private var dictSync: DictSyncUi? = null
 
     @Deprecated("Activity の結果 (この画面は androidx を使っていない)")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (dictSync?.onResult(requestCode, resultCode, data) == true) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         val out = dictIoResult

@@ -96,6 +96,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         tables = Tables.load(assets)
         learning = Learning.get(this)
         SentenceFlow.init(this)
+        NextPhrases.load(assets)
         settings = Settings(this)
         UnknownWordsStore.get(this)
         UnknownWordLearner.learn = settings.learnUnknownWords
@@ -173,6 +174,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun sig() = listOf(
         settings.isDark(this), settings.heightPercent, settings.flickHints, settings.toggleInput, settings.candRows, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
         settings.oneHanded, settings.floating, resources.configuration.orientation,
+        SplitKeys.on(this, settings), resources.configuration.screenWidthDp,   // 折りたたみスマホの開け閉め
         // アプリの画面で変えたら、次にキーボードを出したときに作り直す (配列・マイクの位置が前のままだった。2026-12-30)
         settings.kanaLayout, settings.alphaLayout, settings.voiceEnabled, settings.micRight,
     ).joinToString("/")
@@ -201,6 +203,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val pal = PaletteView(this, input, tables, recent, ::tick).also { it.theme = theme; it.totalH = kbH }
         val mv = MenuView(this, this, ::tick).also { it.theme = theme; it.totalH = kbH }
         val vp = VoicePanel(this, ::tick).also { it.host = this; it.theme = theme; it.totalH = kbH; it.visibility = View.GONE; it.learn = voiceLearn }
+        val part = SplitKeys.part(this, settings, screenW * settings.widthPercent / 100)   // 左右に分けるときの片側の幅
+        kb.split = part
+        qw.split = part
+        gd.split = part
         val frame = FrameLayout(this).apply {
             addView(kb)
             addView(qw)
@@ -486,6 +492,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if ((!settings.learnUnknownWords || !settings.inferReadings) && (input.pendingInferred != null || input.pendingEditActive)) input.cancelPendingInferred()
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
+        DictSync.auto(this)
     }
 
     /** AI学習の保存先 (オフなら null) */
@@ -541,6 +548,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         super.onFinishInput()
         input.onInputStop()
         recent.save()
+        DictSync.auto(this)
     }
 
     /** キーの長押しの操作 (KeyboardView / QwertyKeyboardView から) */
@@ -676,6 +684,15 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     override fun toggleFloating() {
         settings.floating = !settings.floating
+        rebuild()
+    }
+
+    override val canSplit get() = resources.configuration.screenWidthDp >= SplitKeys.MIN_DP
+    override val split get() = SplitKeys.on(this, settings)
+    override fun toggleSplit() = with(SplitKeys) {
+        settings.splitMode = if (split) 2 else 1
+        settings.oneHanded = "off"
+        settings.floating = false
         rebuild()
     }
 

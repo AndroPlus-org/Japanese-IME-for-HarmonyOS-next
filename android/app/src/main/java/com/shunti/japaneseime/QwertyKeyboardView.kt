@@ -160,6 +160,22 @@ class QwertyKeyboardView(
         canvas.drawText(glidePrev, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
     }
 
+    /** 左右に分けるときの片側の幅 (0 = 分けない)。段ごとに「左 5 つ分・間・右 5 つ分」に並べる (SplitKeys) */
+    var split = 0f
+
+    private fun splitRows(rs: List<List<Key>>, gap: Float): List<List<Key>> {
+        fun List<Key>.of(a: String) = first { it.action == a }
+        fun join(l: List<Key>, r: List<Key>) = l + Key("", "gap", gap + 5f - l.sumOf { it.w.toDouble() }.toFloat()) + r + Key("", "gap", 5f - r.sumOf { it.w.toDouble() }.toFloat())
+        val z = rs[3]
+        val b = rs[4]
+        val p = b.filter { it.action.startsWith("punct:") }
+        return rs.take(3).map { join(it.take(5), it.drop(5)) } + listOf(
+            join(listOf(z.of("shift").copy(w = 1f)) + z.subList(1, 5), z.subList(5, z.size - 1) + z.of("del").copy(w = 2f)),
+            join(listOf(b.of("mode").copy(w = 1.2f), b.of("symbol").copy(w = 1f), p[0].copy(w = 0.8f), b.of("space").copy(w = 2f)),
+                listOf(b.of("space").copy(w = 1.2f), b.of("left").copy(w = 0.8f), b.of("right").copy(w = 0.8f), p[1].copy(w = 0.8f), b.of("enter").copy(w = 1.4f))),
+        )
+    }
+
     private fun rows(): List<List<Key>> {
         val r = tables.QWERTY_ROWS
         val row1 = if (kana) r[1] else tables.QWERTY_ROW1_ALPHANUMERIC
@@ -191,9 +207,9 @@ class QwertyKeyboardView(
     override fun onDraw(canvas: Canvas) {
         keyPaint.color = theme.getValue("panelBg")
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), keyPaint)
-        val rs = rows()
+        val unit = if (split > 0) split / 5f else width / 10f
+        val rs = rows().let { if (split > 0) splitRows(it, width / unit - 10f) else it }
         val rowH = (height - 8 * dp) / rs.size
-        val unit = width / 10f
         val fit = fitScale(unit - 5 * dp, rowH - 6 * dp, 31 * dp, 61 * dp)   // 基準は幅 360dp・高さ 100% のキー (KeyboardView の fitScale)
         val out = ArrayList<Pair<Key, RectF>>()
         for ((ri, row) in rs.withIndex()) {
@@ -201,6 +217,7 @@ class QwertyKeyboardView(
             var x = (width - total * unit) / 2   // 9 字の段は真ん中に寄せる
             val top = 4 * dp + ri * rowH
             for (k in row) {
+                if (k.action == "gap") { x += k.w * unit; continue }
                 val r = RectF(x, top, x + k.w * unit, top + rowH)
                 out.add(k to r)
                 rect.set(r.left + 2.5f * dp, r.top + 3 * dp, r.right - 2.5f * dp, r.bottom - 3 * dp)
@@ -243,7 +260,7 @@ class QwertyKeyboardView(
                 val i = e.actionIndex
                 activeId = e.getPointerId(i)
                 pressed = keyAt(e.getX(i), e.getY(i))
-                if (e.actionMasked == MotionEvent.ACTION_DOWN && glide) {
+                if (e.actionMasked == MotionEvent.ACTION_DOWN && glide && split == 0f) {   // 左右に分けたときは、間をまたいでなぞれない
                     resetGlide()
                     gTrack = onGlideKey(e.getX(i), e.getY(i))
                     gPts = arrayListOf(e.getX(i), e.getY(i))
