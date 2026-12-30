@@ -4,7 +4,7 @@ import android.os.Handler
 import android.os.SystemClock
 
 /**
- * ⌫ と ◀ ▶ を押し続けたときの繰り返し (フォークだけの変更)。長く押すほど、段階的に速くする。
+ * ⌫ と ◀ ▶ を押し続けたときの繰り返し。長く押すほど、段階的に速くする。
  * 前は 0.5 秒待ってから 0.1 秒ごとに 1 字ずつで、処理にかかった時間も足していた
  */
 class KeyRepeat(private val timers: Handler) {
