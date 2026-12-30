@@ -492,6 +492,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
         DictSync.auto(this)
+        ContactBook.sync(this, settings.contacts, clipWorker)   // 変換の worker を待たせない
+        input.offerMyMail(info)
         if (settings.smsCode) sms.onShown(info, ::insertCode)
         if (sms.label != null) render()
     }

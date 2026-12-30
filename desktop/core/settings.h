@@ -170,6 +170,7 @@ struct Settings {
     bool proofread = true;           // 校正: 二重敬語・慣用句の誤り・重言を直した文を候補に足す (2026-11-28)
     bool show_meaning = true;        // 意味: 変換中に選んでいる候補の意味を、候補の窓の横に出す
     bool english_predict = true;     // 英語の予測: 英単語の頭を打っている間に、続きの語を候補に足す (Git → GitHub)
+    bool doubtful_first = true;      // 空白で変換した後の空白で、自信の低い文節から変える (オフなら先頭から)
     bool cand_tree = false;          // ツリー状の候補バー (文節の札・強さの色・別の区切り)。12/10 から既定はオン、12/26 オフに戻す (好まない人が多い)
     bool learn_unknown_words = true; // 未知語を覚える (組み立てた未知語・推し量った読み・新語追加・準候補)
     bool infer_readings = true;      // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)

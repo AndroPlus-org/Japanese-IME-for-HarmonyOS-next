@@ -307,6 +307,17 @@ class InputHandler(
         host.render()
     }
 
+    /** 空のメールアドレスの欄に入ったら、自分のメールアドレスを出す (連絡先の「自分の情報」。フォークだけの機能) */
+    fun offerMyMail(ei: EditorInfo?) {
+        val v = (ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_VARIATION
+        if ((ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_CLASS != EditorInfo.TYPE_CLASS_TEXT) return
+        if (v != EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS && v != EditorInfo.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS) return
+        val mine = ContactBook.mine()
+        if (mine.isEmpty() || inputState != InputState.IDLE || predictions.isNotEmpty() || !host.ic?.getTextBeforeCursor(1, 0).isNullOrEmpty()) return
+        predictions = mine
+        host.render()
+    }
+
     fun onInputStop() {
         resetComposition(touchField = false)   // 字は標準の処理が確定した。ここで消すと、範囲を付け直して消してしまう
         endUnknownWordRun()
@@ -756,12 +767,26 @@ class InputHandler(
     }
 
     /** 候補の帯をタップ */
+    /** 連絡先の名前・メールアドレスを入れる (フォークだけの機能)。学習にも文の流れにも残さない */
+    private fun insertContact(text: String) {
+        val (_, tail) = splitAtConversionEnd(composingText)
+        val keep = privateField
+        privateField = true
+        insertText(text, raw = true)
+        privateField = keep
+        SentenceFlow.reset()
+        ctx += text
+        suggestions = emptyList()
+        if (tail.isNotEmpty()) continueWithTail(tail) else resetComposition()
+    }
+
     /** 提案を選んだ: その文で確定する (打ったとおりの変換ではないので学習しない) */
     fun commitSuggestion(index: Int) {
         if (dropIfTaken()) return
         dismissPendingInferred()
         if (livePending) return   // 待っている間の提案は今の読みと合わない (PC 版と同じ)
         val sg = suggestions.getOrNull(index) ?: return
+        if (sg.first == ContactBook.KIND) { insertContact(sg.second); return }
         if (!privateField) settings.recordSuggestUse(sg.second)
         // 気分の絵文字・顔文字 (6) は絵文字だけが来る: いま見えている 1 位の後ろに足す
         val text = if (sg.first == 6) (candidates.firstOrNull() ?: "") + sg.second else sg.second
@@ -1556,6 +1581,7 @@ class InputHandler(
     /** 入力欄のカーソルの前が「…@打ちかけのドメイン」なら、ドメインの続き (gmail.com …) */
     private fun emailStrip(): List<String> {
         val before = host.ic?.getTextBeforeCursor(64, 0)?.toString() ?: return emptyList()
+        if (!passwordField) ContactBook.emailRest(before).let { if (it.isNotEmpty()) return it }   // 連絡先のメールアドレスの続き (フォークだけの機能)
         val m = EMAIL_TAIL.find(before) ?: return emptyList()
         val typed = m.groupValues[1].lowercase()
         return EMAIL_DOMAINS.filter { it.startsWith(typed) && it != typed }.take(6).map { it.substring(typed.length) }
@@ -1912,6 +1938,7 @@ class InputHandler(
         val inferred = ArrayList<String>()
         for (i in candidates.indices) if (flags[i]) inferred.add(candidates[i])
         inferredCandidates = inferred
+        if (!passwordField) suggestions = ContactBook.suggest(target, candidates) + suggestions   // 連絡先 (フォークだけの機能)
         orderSuggestions(target, candidates)
         if (inputState != InputState.SELECTING) selectedCandidateIndex = 0
         else selectedCandidateIndex = selectedCandidateIndex.coerceAtMost(cands.size - 1)
