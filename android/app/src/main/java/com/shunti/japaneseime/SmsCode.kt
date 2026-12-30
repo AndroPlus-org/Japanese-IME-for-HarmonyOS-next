@@ -181,6 +181,21 @@ internal var Settings.smsStatus: String
     get() = prefs.getString("smsStatus", "") ?: ""
     set(v) = prefs.edit().putString("smsStatus", v).apply()
 
+internal fun Settings.showSmsStatus(v: android.widget.TextView) {
+    v.text = "最後の待ち受け: " + smsStatus.ifEmpty { "まだありません" }
+    v.visibility = if (smsCode) android.view.View.VISIBLE else android.view.View.GONE
+}
+
+/** 設定の画面に戻るたび・そのページを開くたびに、最後の待ち受けの結果を出し直す */
+internal fun Settings.keepSmsStatus(v: android.widget.TextView) {
+    showSmsStatus(v)
+    val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { if (it) showSmsStatus(v) }
+    v.addOnAttachStateChangeListener(object : android.view.View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(x: android.view.View) { showSmsStatus(v); v.viewTreeObserver.addOnWindowFocusChangeListener(focus) }
+        override fun onViewDetachedFromWindow(x: android.view.View) { v.viewTreeObserver.removeOnWindowFocusChangeListener(focus) }
+    })
+}
+
 /** Google の確認の画面を開いて、許可された 1 通を受け取るだけの透明な画面 */
 class SmsConsentActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
