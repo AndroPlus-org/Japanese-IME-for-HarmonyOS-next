@@ -5,7 +5,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 
-/** キーの字の大きさ (フォークだけの機能)。どの配列も、字の大きさは fitScale の値に掛けて決めているので、そこに倍率を掛ける */
+/** キーの字の大きさ。どの配列も、字の大きさは fitScale の値に掛けて決めているので、そこに倍率を掛ける */
 object KeyText {
     const val MIN = 80
     const val MAX = 150
@@ -32,7 +32,7 @@ object KeyText {
     }
 }
 
-/** 大文字のキーの矢印 (フォークだけの変更)。フォントの ⇧ は絵が小さいので、⌫ と同じくらいの大きさで描く */
+/** 大文字のキーの矢印。フォントの ⇧ は絵が小さいので、⌫ と同じくらいの大きさで描く */
 object ShiftMark {
     private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND; strokeCap = Paint.Cap.ROUND }
     private val arrow = Path()
@@ -59,7 +59,7 @@ object ShiftMark {
     }
 }
 
-/** 設定: キーの字の大きさ (%)。100 = 上流の版と同じ */
+/** 設定: キーの字の大きさ (%)。100 = 標準 */
 internal var Settings.keyTextPercent: Int
     get() = prefs.getInt("keyTextPercent", 100).coerceIn(KeyText.MIN, KeyText.MAX)
     set(v) = prefs.edit().putInt("keyTextPercent", v).apply()
