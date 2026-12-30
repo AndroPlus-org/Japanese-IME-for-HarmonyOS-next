@@ -368,4 +368,4 @@ class KeyboardView(
  * (ユーザー 2026-11-26)。キーが基準より小さいときだけ、小さい方の比で字とヒントの位置を縮める (大きくはしない)
  */
 internal fun fitScale(keyW: Float, keyH: Float, refW: Float, refH: Float): Float =
-    minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.55f)
+    KeyText.scale(minOf(1f, keyW / refW, keyH / refH).coerceAtLeast(0.55f), keyW, keyH, refW, refH)   // 倍率はフォークだけの設定
