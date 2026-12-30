@@ -120,7 +120,7 @@ class GodanKeyboardView(
                     key.side -> "specialBg"
                     else -> "keyBg"
                 })
-                canvas.drawRoundRect(rect, 7 * dp, 7 * dp, keyPaint)
+                WallpaperDark.drawKey(canvas, rect, 7 * dp, dp, keyPaint, key.accent || key.acts[0] == "mode")
                 val text = if (active && dirNow != 0) label(key.at(dirNow)) else key.label
                 val lines = text.split("\n")
                 big.textSize = (if (lines[0].length > 2) 13 else 21) * dp * fit

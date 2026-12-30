@@ -256,6 +256,7 @@ class MainActivity : Activity() {
             settings.bottomExtraDp = it
         }, lp(top = 8))
         col.addView(slider("キーボードの幅", "%", Settings.WIDTH_MIN, 100, 5, settings.widthPercent) { settings.widthPercent = it }, lp(top = 8))
+        WallpaperDark.addChoice(themeRadios(), settings, pages.contentWidth - px(40)) { pages.changed() }   // フォークだけのテーマ
         col.addView(slider("キーボードの位置 (0 = 左、50 = 真ん中、100 = 右)", "", 0, 100, 10, settings.offsetPercent) {
             settings.offsetPercent = it
         }, lp(top = 8))
@@ -697,6 +698,12 @@ class MainActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- 部品
+    /** 「テーマ」の選択肢 */
+    private fun themeRadios(): RadioGroup {
+        val b = pages.box(Part.THEME)
+        return (0 until b.childCount).firstNotNullOf { b.getChildAt(it) as? RadioGroup }
+    }
+
     private fun lp(top: Int = 0) = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
         topMargin = px(top)
     }

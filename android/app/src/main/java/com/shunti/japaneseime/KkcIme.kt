@@ -179,6 +179,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     // ---------------------------------------------------------------- 画面の組み立て
     private fun sig() = listOf(
+        WallpaperDark.key(this, settings),
         settings.isDark(this), settings.heightPercent, settings.flickHints, settings.toggleInput, settings.candRows, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
         settings.oneHanded, settings.floating, resources.configuration.orientation,
         SplitKeys.on(this, settings), resources.configuration.screenWidthDp,   // 折りたたみスマホの開け閉め
@@ -192,6 +193,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val dp = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
         viewSig = sig()
+        tables.pickDark(this, settings)
         theme = if (settings.isDark(this)) tables.DARK_THEME else tables.LIGHT_THEME
         val floating = settings.floating
         val side = if (floating) "off" else settings.oneHanded
@@ -701,7 +703,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- MenuView.Host
     override val oneHanded get() = if (settings.floating) "off" else settings.oneHanded
     override val floating get() = settings.floating
-    override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
+    override val themeLabel get() = if (settings.wallpaperDark) "壁紙の色" else listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
 
     private fun rebuild() {
@@ -730,7 +732,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun cycleTheme() {
-        settings.theme = (settings.theme + 1) % 3
+        WallpaperDark.next(settings)
         setInputView(onCreateInputView())   // メニューを開いたまま色だけ変える
     }
 
