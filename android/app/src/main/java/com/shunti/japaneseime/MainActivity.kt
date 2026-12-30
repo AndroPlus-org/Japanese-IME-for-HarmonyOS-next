@@ -85,15 +85,18 @@ class MainActivity : Activity() {
 
     /** 一覧に出す、いまの設定 */
     private fun summary(p: Page): String = when (p) {
-        Page.SETUP -> if (ready()) "使えます" else "まだ使えません。ここから始めてください"
-        Page.KEYS -> "かなは " + mapOf("FLICK" to "フリック", "GODAN" to "GODAN").getOrDefault(settings.kanaLayout, "QWERTY") +
-            "、英字は " + (if (settings.alphaLayout == "FLICK") "フリック" else "QWERTY")
-        Page.CONVERT -> (if (settings.model == "light") "軽量" else "標準") + "モデル、ライブ変換は " +
+        Page.SETUP -> if (ready()) "使えます" else "まだ使えません"
+        Page.KEYS -> {
+            val kana = when (settings.kanaLayout) { "FLICK" -> "フリック"; "GODAN" -> "GODAN"; else -> "QWERTY" }
+            val alpha = if (settings.alphaLayout == "FLICK") "フリック" else "QWERTY"
+            if (kana == alpha) "かなも英字も$kana" else "かなは$kana、英字は$alpha"
+        }
+        Page.CONVERT -> (if (settings.model == "light") "軽量" else "標準") + "モデル、ライブ変換は" +
             (if (!settings.liveDisplay) "オフ" else if (settings.liveWait) "遅延" else "常時")
         Page.LOOK -> listOf("端末に合わせる", "ライト", "ダーク").getOrElse(settings.theme) { "" } + "、高さ ${settings.heightPercent}%"
         Page.VOICE -> if (settings.voiceEnabled) "オン" else "オフ"
         Page.DICT -> "${UserDict.get(this).list(null).size} 語" + (if (DictSync.uri(this) != null) "、同期しています" else "")
-        Page.LEARN -> "AI学習は " + (if (settings.aiLearn) "オン" else "オフ")
+        Page.LEARN -> "AI学習は" + (if (settings.aiLearn) "オン" else "オフ")
         Page.ABOUT -> "バージョン " + packageManager.getPackageInfo(packageName, 0).versionName
     }
 

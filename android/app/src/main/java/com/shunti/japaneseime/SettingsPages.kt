@@ -232,7 +232,7 @@ internal class SettingsPages(
             addView(cap, LinearLayout.LayoutParams(px(40), px(40)))
             addView(vertical().apply {
                 addView(label(page.title, 16f, false, false).apply { setPadding(0, 0, 0, 0) })
-                addView(now)
+                addView(now, wide(2))
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = px(14) })
             isClickable = true
             isFocusable = true
@@ -246,7 +246,7 @@ internal class SettingsPages(
         fun select(on: Boolean) {
             val accent = color(android.R.attr.colorAccent)
             view.isSelected = on
-            view.background = rounded(if (!on) 0 else if (dark) 0xFF26282C.toInt() else 0xFFF1F3F5.toInt(), 16)
+            view.background = rounded(if (on) (accent and 0x00FFFFFF) or 0x24000000 else 0, 16)
             cap.background = rounded(if (on) accent else if (dark) 0xFF3A3D43.toInt() else 0xFFE1E4E8.toInt(), 7)   // 角はキーと同じ
             cap.setTextColor(if (on) onColor(accent) else color(android.R.attr.textColorPrimary))
         }
