@@ -31,7 +31,13 @@ class Tables private constructor(j: JSONObject) {
     val EMOJI_TABS = strings(j.getJSONArray("EMOJI_TABS"))
     val EMOJI_CATEGORIES = pages(j.getJSONArray("EMOJI_CATEGORIES"))
     val LIGHT_THEME = theme(j.getJSONObject("LIGHT_THEME"))
-    val DARK_THEME = theme(j.getJSONObject("DARK_THEME"))
+    private val dark = theme(j.getJSONObject("DARK_THEME"))
+    var DARK_THEME = dark
+        private set
+
+    /** 暗いときの色を、設定に合わせて選ぶ (フォークだけの機能。WallpaperDark) */
+    fun pickDark(c: android.content.Context, s: Settings) { DARK_THEME = WallpaperDark.theme(c, s, dark) }
+
     val EMOJI_FOR_SURFACE = listMap(j.getJSONObject("EMOJI_FOR_SURFACE"))
     val EMOJI_MAP = listMap(j.getJSONObject("EMOJI_MAP"))
     val KAOMOJI_MAP = listMap(j.getJSONObject("KAOMOJI_MAP"))
