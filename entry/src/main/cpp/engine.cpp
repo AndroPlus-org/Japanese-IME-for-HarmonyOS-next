@@ -4514,6 +4514,8 @@ bool typo_spans_are_words(const Lex&, const UserList& user, const ustr& reading,
 // 打ったままの道が、直した所を通る道 (TYPO_COST 込み) より TYPO_PLAIN 以上は高くない所 (怒って言う人 → 怒っている人) は倍。
 // 離れた所をいくつも直すときは、その数だけ。英字の残る所 (ありgsとう) は明らかな打ち間違いなので、打ったままの道は見ない
 const double TYPO_PLAIN = 1600, TYPO_PLAIN_NEED = 2;
+// 1 打違いの形も文法に合い、どちらも普通に書く所 (怒って言う・怒っている)。前の字のどれか + 打った字。さらに倍を求める
+const std::pair<const char32_t*, const char32_t*> TYPO_BOTH_OK[] = {{U"てで", U"いう"}};
 double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const std::vector<std::pair<int, int>>& spans, const std::vector<ustr>& surfs) {
     std::vector<uint16_t> key;
     to16(r, key);
@@ -4535,6 +4537,9 @@ double typo_need(const Lex& L, const std::vector<Edge>& E, const ustr& r, const 
         for (const Edge& ed : E)
             if (ed.kind == K_TYPO && ed.s == s && ed.e == t && ed.surf == surfs[i])
                 best = std::min(best, typo::through(L, plain, c, s, t, ed.lid, ed.rid, ed.cost));
+        for (const auto& [before, piece] : TYPO_BOTH_OK)
+            if (s > 0 && ustr(before).find(r[size_t(s - 1)]) != ustr::npos && r.compare(size_t(s), size_t(t - s), piece) == 0) need = TYPO_PLAIN_NEED * 2;
+        if (need > TYPO_PLAIN_NEED) break;
         if (c.best - best < TYPO_PLAIN) { need = TYPO_PLAIN_NEED; break; }
     }
     return need * double(std::max<size_t>(1, spans.size()));
