@@ -796,7 +796,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private fun pasteIcon(v: TextView, preview: String) {
         v.setCompoundDrawablesRelativeWithIntrinsicBounds(
             getDrawable(R.drawable.ic_paste)?.mutate()?.apply { setTint(theme.getValue("accent")) }, null, null, null)
-        if (preview.isNotEmpty()) v.compoundDrawablePadding = (6 * dp).toInt()
+        if (preview.isNotEmpty()) v.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
         v.contentDescription = "貼り付け $preview".trim()   // 読み上げ用
     }
 
