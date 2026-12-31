@@ -327,7 +327,7 @@ class SlideRange(private val perChar: Float) {
     }
 }
 
-/** ⌫ をスライドして消す範囲を選ぶ (既定はオン) */
+/** ⌫ をスライドして消す範囲を選ぶ (既定はオフ) */
 internal var Settings.slideDelete: Boolean
-    get() = prefs.getBoolean("slideDelete", true)
+    get() = prefs.getBoolean("slideDelete", false)
     set(v) = prefs.edit().putBoolean("slideDelete", v).apply()
