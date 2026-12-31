@@ -1,104 +1,8 @@
 {
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
-  "upstream_sha": "489b49191a99721c7046b25c9d47e725df34c8e1",
-  "base_sha": "489b49191a99721c7046b25c9d47e725df34c8e1",
+  "upstream_sha": "e959b46029ba51bb10c05ba339140deaa79aae64",
+  "base_sha": "e959b46029ba51bb10c05ba339140deaa79aae64",
   "included": [
-    {
-      "number": 120,
-      "title": "変換に使うメモリを減らす",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/120",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/01-memory-all",
-      "sha": "aa21c8bcffa60aa12069949536e0063073af27f6"
-    },
-    {
-      "number": 121,
-      "title": "Windows: Excel でセルを選んだだけの所から打つと、最初の子音が切り離されるのを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/121",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/02-excel",
-      "sha": "16b44c72875871496155469ef057dc7a3c0b73b7"
-    },
-    {
-      "number": 122,
-      "title": "スマホ版: 見えている変換と違う候補が確定する不具合などを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/122",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/03-mobile",
-      "sha": "fe84a222e483d69733967961b03e21519136e48d"
-    },
-    {
-      "number": 123,
-      "title": "Windows: 角の丸みを大きくすると、あ/A の表示の四隅が黒くなるのを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/123",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/16-tip-corners",
-      "sha": "ccfb667b9cd29f56f8806f12529d88795ea68a7e"
-    },
-    {
-      "number": 124,
-      "title": "文節が語の途中で切れるのを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/124",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/04-segments",
-      "sha": "1231242184a5b6ae01ba4f3cca9698a7d4d32711"
-    },
-    {
-      "number": 126,
-      "title": "Android: キーボードを打ちやすくする (左右に分ける・長押しの記号・あA1 キーの字)",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/126",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/17-keyboard",
-      "sha": "41db63d65d48aacc282393ab5e65c57f2b9868da"
-    },
-    {
-      "number": 127,
-      "title": "Android: 端末の自動入力の候補を候補の帯に出す・「貼り付け」を印にする",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/127",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/18-strip",
-      "sha": "eceb674c10655d31b78c17832dbcb340b3dd3a6a"
-    },
-    {
-      "number": 128,
-      "title": "Android: 確定した後に、文の続きを候補の帯に出す (今 → から帰る)",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/128",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/19-next-phrases",
-      "sha": "c85892e071f0800612ec57ead260c82bacaa1faa"
-    },
-    {
-      "number": 129,
-      "title": "Android: 設定をカテゴリに分け、広い画面では左右 2 つの欄に並べる",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/129",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/20-settings-pages",
-      "sha": "934d54f9ca788ccaac0eb98b0bc3d9f049499229"
-    },
-    {
-      "number": 130,
-      "title": "Android: キーの字の大きさを変えられるようにし、大文字のキーの矢印を大きくする",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/130",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/21-key-text",
-      "sha": "3d57bc688c40119146a2fd24d23aaee3962b7658"
-    },
-    {
-      "number": 131,
-      "title": "Android: ⌫ を押し続けたとき、早く動き始めて段階的に速く消す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/131",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/23-key-repeat",
-      "sha": "65bb038cf9fe4c8bafb0aec824a60693f43e0bf6"
-    },
-    {
-      "number": 132,
-      "title": "Windows の設定を 1 つの窓にまとめてカテゴリに分ける、右クリックメニュー表示の修正",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/132",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/26-win-settings",
-      "sha": "9b5e42aaf831a304748966040c344b3d7654e2c9"
-    },
     {
       "number": 135,
       "title": "英単語が「ぃね」「ヨウツベ」になる・後ろの「を」がローマ字のまま残る・「週一」が「週位置」になるのを直す",
@@ -106,17 +10,33 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/27-latin-top",
       "sha": "42104708d69caeff6c4202839e33467a0bb3a5f7"
-    },
-    {
-      "number": 136,
-      "title": "Android: 候補を薄い線で区切り、多いときは一覧を開けるようにする",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/136",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/29-cand-list",
-      "sha": "30b7fac78af763ddd94dce447aa2768e4624faa8"
     }
   ],
-  "conflicts": [],
-  "content_key": "ae344fdcb5b4d45061081ce86bc4081261f911e991b50b79b619c73104f38815",
-  "android_key": "073653fc4bd22235e9320a7540839c758ed88434dc3706910a9706bfaf875cb2"
+  "conflicts": [
+    {
+      "number": 124,
+      "title": "文節が語の途中で切れるのを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/124",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/04-segments",
+      "sha": "1231242184a5b6ae01ba4f3cca9698a7d4d32711",
+      "files": [
+        "desktop/core/composer.cpp"
+      ],
+      "kind": "upstream"
+    },
+    {
+      "title": "このリポジトリだけの変更",
+      "url": "",
+      "branch": "既定のブランチ",
+      "kind": "own",
+      "files": [
+        "desktop/core/composer.cpp",
+        "desktop/core/converter.cpp",
+        "entry/src/main/cpp/phrase_ends.h"
+      ]
+    }
+  ],
+  "content_key": "c02b9523bfdca3b7a2ae95c15a3149e465fecd5d94778bfeaabc90c6bc5b5015",
+  "android_key": "d97e56c57b904d9431d5c3b675e03e954e5adff427b30a5734d88a939f05792a"
 }
