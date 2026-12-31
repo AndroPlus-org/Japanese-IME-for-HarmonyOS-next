@@ -180,6 +180,23 @@ class KeyboardView(
         }
     }
 
+    // ⌫ をスライドして消す範囲を選ぶ (フォークだけの機能。SlideDelete)
+    private val slide = SlideDelete(this, h, haptic)
+    override fun dispatchTouchEvent(e: MotionEvent) = slide.touch(e, ::release, ::deleteAt) || super.dispatchTouchEvent(e)
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        slide.draw(canvas, theme)
+    }
+
+    /** ⌫ (右の列のいちばん上)。左右に分けたとき (上流に出した変更) は 5 列ずつになり、両側の右の列にある */
+    private fun deleteAt(x: Float, y: Float): SlideDelete.Spot? {
+        val w = colW()
+        if (y >= 4 * dp + rowH) return null
+        val right = floatArrayOf(w * 5, width.toFloat()).firstOrNull { x >= it - w && (x < it || it >= width) } ?: return null
+        val key = RectF(right - w + 3 * dp, 7 * dp, right - 3 * dp, 1 * dp + rowH)
+        return SlideDelete.Spot(key, right - w * 5, right, 8 * dp, 22 * dp * fitScale(w - 6 * dp, rowH - 6 * dp, 66 * dp, 61 * dp))
+    }
+
     // ---------------------------------------------------------------- 操作
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {

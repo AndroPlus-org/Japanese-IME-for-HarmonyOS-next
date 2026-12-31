@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.BackgroundColorSpan
+import android.text.style.StrikethroughSpan
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedTextRequest
@@ -318,6 +319,136 @@ class InputHandler(
         host.render()
     }
 
+    // ---------------------------------------------------------------- ⌫ のスライド (フォークだけの機能。SlideDelete)
+    /**
+     * 消す範囲を選んでいる途中の状態。text = カーソルの前の字 (入力中は読み)、cuts[n] = 後ろから n 字ぶんの長さ
+     * (絵文字の合成列なども 1 字)、at = カーソルの位置 (入力中は -1)
+     */
+    private class DeleteRange(val text: String, val cuts: IntArray, val at: Int) { var count = 0; var checked = false }
+    private var deleteRange: DeleteRange? = null
+
+    private fun typedShown() = composingText + romaji.pending()
+
+    /** 範囲を選び始める。選べる字数を返す (0 = この欄では選べない) */
+    fun startDeleteRange(): Int {
+        deleteRange = null
+        dropIfTaken()
+        if (pendingEditActive && inputState == InputState.IDLE) return 0   // 覚える語の欄を直している
+        dismissPendingInferred()
+        if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) handleBackspace()   // 読みに戻す
+        if (inputState != InputState.IDLE) {
+            val t = typedShown()
+            deleteRange = DeleteRange(t, IntArray(t.length + 1) { it }, -1)
+            return t.length
+        }
+        val ic = host.ic ?: return 0
+        if (!ic.getSelectedText(0).isNullOrEmpty()) return 0   // 選んである字は、今までどおりそれだけを消す
+        val before = ic.getTextBeforeCursor(DELETE_RANGE_MAX, 0)?.toString() ?: return 0
+        val at = cursor() ?: return 0
+        if (before.isEmpty() || at < before.length) return 0
+        val bi = BreakIterator.getCharacterInstance()
+        bi.setText(before)
+        val cuts = arrayListOf(0)
+        bi.last()
+        while (true) {
+            val p = bi.previous()
+            if (p == BreakIterator.DONE) break
+            cuts.add(before.length - p)
+        }
+        deleteRange = DeleteRange(before, cuts.toIntArray(), at)
+        return cuts.size - 1
+    }
+
+    /** 後ろから n 字を、消す範囲として見せる (確定した字は選択、入力中の字は打ち消し線)。見せられなければ false */
+    fun showDeleteRange(n: Int): Boolean {
+        val r = deleteRange ?: return false
+        val ic = host.ic
+        if (ic == null || (r.at < 0) != (inputState == InputState.COMPOSING) || (r.at < 0 && typedShown() != r.text)) {
+            deleteRange = null   // 選んでいる間に、確定した・欄が変わった
+            return false
+        }
+        r.count = n
+        if (r.at < 0) {
+            if (!reclaimComposing()) {
+                deleteRange = null
+                dropComposing()
+                return false
+            }
+            val s = SpannableString(r.text)
+            if (n > 0) for (span in listOf(StrikethroughSpan(), BackgroundColorSpan(DELETE_BG))) {
+                s.setSpan(span, r.text.length - n, r.text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            lastComposingEdit = SystemClock.uptimeMillis()
+            composingShown = r.text
+            ic.setComposingText(s, 1)
+            return true
+        }
+        ic.setSelection(r.at - r.cuts[n], r.at)
+        if (n > 0 && !r.checked) {   // 初めの 1 回だけ、本当に選べたかを確かめる
+            r.checked = true
+            if (ic.getSelectedText(0)?.toString() != r.text.takeLast(r.cuts[n])) {
+                ic.setSelection(r.at, r.at)
+                deleteRange = null
+                return false
+            }
+        }
+        return true
+    }
+
+    /** 範囲を選び終えた。delete = 消す (false は元に戻すだけ)。確定した字を消した分は、取消キー 1 回で戻る */
+    fun endDeleteRange(delete: Boolean) {
+        val r = deleteRange ?: return
+        deleteRange = null
+        if (r.at < 0) {
+            if (inputState != InputState.COMPOSING || typedShown() != r.text) return
+            if (!delete || r.count == 0) {
+                showComposing()
+                return
+            }
+            for (i in 1 until r.count) {   // 最後の 1 字は handleBackspace が消して、候補を出し直す
+                if (romaji.pending().isNotEmpty()) {
+                    romaji.backspace()
+                    if (rawKeys.isNotEmpty()) rawKeys.setLength(rawKeys.length - 1)
+                } else {
+                    keysValid = false
+                    composingUndoStack.add(composingText.takeLast(1))
+                    composingText = composingText.dropLast(1)
+                }
+                noteDeletedTailIfFrozen(composingText, romaji.pending())
+            }
+            handleBackspace()
+            return
+        }
+        val ic = host.ic ?: return
+        if (r.count == 0) return
+        if (!delete) {
+            ic.setSelection(r.at, r.at)
+            return
+        }
+        val gone = r.text.takeLast(r.cuts[r.count])
+        ic.beginBatchEdit()
+        if (ic.getSelectedText(0)?.toString() == gone) {
+            ic.commitText("", 1)
+        } else {   // 選択が外れていた: 同じ字がカーソルの前にあるときだけ消す
+            ic.setSelection(r.at, r.at)
+            if (ic.getTextBeforeCursor(gone.length, 0)?.toString() != gone) {
+                ic.endBatchEdit()
+                return
+            }
+            ic.deleteSurroundingText(gone.length, 0)
+        }
+        ic.endBatchEdit()
+        pushHostOp(false, gone, r.at - gone.length)
+        // ここから下は、1 字ずつ消したとき (deleteBeforeCursorRaw) と同じ後始末
+        repeat(gone.length) { SentenceFlow.backspace() }
+        for (i in 1..r.count) {
+            retype?.let { t -> if (t.erased) retype = null else { t.chars -= r.cuts[i] - r.cuts[i - 1]; if (t.chars <= 0) t.erased = true } }
+        }
+        for (i in 1..r.count) if (!UnknownWordLearner.truncate()) { UnknownWordLearner.abandonRun(); break }
+        predictions = emptyList()
+        host.render()
+    }
+
     fun onInputStop() {
         resetComposition(touchField = false)   // 字は標準の処理が確定した。ここで消すと、範囲を付け直して消してしまう
         endUnknownWordRun()
@@ -336,6 +467,7 @@ class InputHandler(
 
     /** 入力中・選択中の残りを、いま見えている形で確定する (キーボードを閉じたとき・貼り付けの前) */
     fun commitShown() {
+        endDeleteRange(false)
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()   // 選んでいる候補 (+ 範囲の外の残りのかな) が見えている
         if (inputState == InputState.COMPOSING) {
             if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
@@ -1731,6 +1863,7 @@ class InputHandler(
             BunsetsuExtras.candidateToCommit(candidates, false, 0, livePhrase)?.takeIf { it.isNotEmpty() } else null
 
     private fun showComposing() {
+        if (deleteRange?.text == typedShown()) return   // ⌫ のスライドの途中に届いた変換の結果: 終わってから出す
         val ic = host.ic ?: return
         lastComposingEdit = SystemClock.uptimeMillis()
         if (!reclaimComposing()) {   // 遅れて届いた変換の結果: アプリが空にした欄へ書き戻さない
@@ -2064,6 +2197,8 @@ class InputHandler(
         private val TAIL_PARTICLES = listOf("ですね", "ですよ", "でした", "です", "だね", "だよ", "だな", "すぎる", "すぎ", "ね", "よ", "な", "わ", "だ")
         private val EMAIL_TAIL = Regex("""[A-Za-z0-9._%+-]*[@＠]([A-Za-z0-9.-]*)$""")
         private const val MAX_HOST_UNDO = 50
+        private const val DELETE_RANGE_MAX = 2000   // ⌫ のスライドで 1 回に選べる長さ
+        private val DELETE_BG = Color.argb(0x40, 0x80, 0x80, 0x80)
         private val RANGE_BG = Color.argb(0x60, 0x4C, 0x8D, 0xFF)
         private const val BUNSETSU_PUNCT = "、。！？!?"
         private val PASSWORD_VARIATIONS = setOf(

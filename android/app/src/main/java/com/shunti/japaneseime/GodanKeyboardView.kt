@@ -140,6 +140,24 @@ class GodanKeyboardView(
         }
     }
 
+    // ⌫ をスライドして消す範囲を選ぶ (フォークだけの機能。SlideDelete)
+    private val slide = SlideDelete(this, h, haptic)
+    override fun dispatchTouchEvent(e: MotionEvent) = slide.touch(e, ::release, ::deleteAt) || super.dispatchTouchEvent(e)
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        slide.draw(canvas, theme)
+    }
+
+    /** ⌫ (右の端の列のいちばん上。左右反転でも同じ) */
+    private fun deleteAt(x: Float, y: Float): SlideDelete.Spot? {
+        val w = colW()
+        val rh = rowH()
+        val right = width.toFloat()
+        if (y >= 2 * dp + rh || x < right - w) return null
+        val key = RectF(right - w + 3 * dp, 5 * dp, right - 3 * dp, rh - 1 * dp)
+        return SlideDelete.Spot(key, 0f, right, 7 * dp, 21 * dp * fitScale(w - 6 * dp, rh - 6 * dp, 66 * dp, 48 * dp))
+    }
+
     private fun label(act: String) = when {
         act == "r:nn" -> "ん"
         act == "r:-" -> "ー"

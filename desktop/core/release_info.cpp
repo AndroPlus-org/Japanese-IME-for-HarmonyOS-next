@@ -6,7 +6,7 @@ namespace shunti {
 
 namespace {
 
-const char* PAGE = "https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases/tag/";
+const char* PAGE = "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases/tag/";
 
 // JSON の中の "key":"値" を pos から探す (GitHub の返事だけを読むので、簡単な探し方で足りる。値に \" を含まないもの)
 bool next_value(const std::string& j, const std::string& key, size_t& pos, std::string& out) {
