@@ -664,6 +664,7 @@ void Composer::type_char(char16_t c, bool raw) {
                 break;
             }
         }
+        if (raw_valid_ && !raw_.empty()) insert(split_word_end(romaji_, raw_.substr(0, raw_.size() - 1), c));
         Romaji::Result r = romaji_.process(c);
         insert(r.committed);
         return;
@@ -2573,6 +2574,37 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
     span.resize(sim.size(), int32_t(raw_.size()));
 }
 
+// 英単語の最後の字と、続く助詞の頭の字が 1 つの綴りになる所 (blog|wo の gwo = ぐぉ・linux|no の xn = ん) は、英単語の方を取る。
+// keys = ここまでに打ったキー、next = 次のキー。当たれば英単語の最後の字を返し、rom にはその後のキーだけを残す
+u16 Composer::split_word_end(Romaji& rom, const u16& keys, char16_t next) const {
+    const u16& p = rom.pending();
+    const bool wo = next == u'o' && (p == u"gw" || p == u"kw"), xn = next == u'n' && p == u"x";
+    if (!(wo || xn) || !conv_ || rom.extended() || keys.size() < p.size()) return u16();
+    const u16 low = english::lower(wo ? keys.substr(0, keys.size() - 1) : keys);
+    if (low.size() < 2 || low.back() != p[0]) return u16();
+    const u16 rest = p.substr(1);
+    const auto split = [&] {
+        const u16 last = p.substr(0, 1);
+        rom.reset();
+        if (!rest.empty()) rom.unread(rest);
+        return last;
+    };
+    // 子音の後の xn (dxno・nginxno) は「ん」になりようがない
+    const char16_t prev = low[low.size() - 2];
+    if (xn && english::is_low(prev) && u16(u"aiueo").find(prev) == u16::npos) return split();
+    // xn を「ん」に使う人の たん (taxn)・さん (saxn) と紛れないように、xn は 4 字からの語だけ
+    for (size_t n = std::min<size_t>(low.size(), 20), least = wo ? 3 : 4; n >= least; n--) {
+        const size_t at = low.size() - n;
+        // かなの途中からは数えない (子音の後・「2万」nimaxn の imax のように n の後の母音)
+        const char16_t before = at > 0 ? low[at - 1] : 0;
+        const bool n_end = before == u'n' && u16(u"aiueoyn").find(low[at]) == u16::npos;
+        if (english::is_low(before) && !n_end && u16(u"aiueo").find(before) == u16::npos) continue;
+        const u16 word = low.substr(at);
+        if (!conv_->latin_word(word).empty() || (dict_ && !dict_->latin_find(word).empty())) return split();
+    }
+    return u16();
+}
+
 // キーの並びを type_char と同じ手順で通し直す (決まった分を sim に足し、打ちかけは rom に残る)
 void Composer::replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span) const {
     rom.reset();
@@ -2611,6 +2643,7 @@ void Composer::replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<i
             emit(o, k);
             continue;
         }
+        if (const u16 last = split_word_end(rom, keys.substr(0, size_t(k)), lk); !last.empty()) emit(last, k - int(rom.pending().size()));
         k++;
         Romaji::Result r = rom.process(lk);
         emit(r.committed, rom.pending().empty() ? k : k - 1);

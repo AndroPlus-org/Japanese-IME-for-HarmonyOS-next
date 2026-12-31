@@ -3722,6 +3722,26 @@ int main(int argc, char** argv) {
         keys(s, "{esc}");
     }
 
+    {   // ---- xn (ん)・gwo・kwo の綴りがあっても、英単語の終わりなら助詞を分ける。「ん」のつもりの xn はそのまま
+        conv.set_latin_mid2(true);   // 今のモデルでアプリが使う設定
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        const std::pair<const char*, const char16_t*> all[] = {
+            {"tomodachinoblogwoyonda", u"友達のblogを読んだ"}, {"dropboxnoyouryou", u"dropboxの容量"}, {"dxnosuishin", u"dxの推進"},
+            {"taxniwotoru", u"単位を取る"}, {"nimaxnenn", u"2万円"}, {"kwo-ta-", u"クォーター"}};
+        for (auto& [typed, want] : all) {
+            keys(s, typed);
+            keys(s, "{sp}");
+            const u16 got = s.view().text;
+            if (got == want) printf("ok   word end %s\n", typed);
+            else { printf("FAIL word end %s: got [%s]\n", typed, u8(got).c_str()); failures++; }
+            s.cancel();
+        }
+        conv.set_latin_mid2(false);
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+    }
+
     // ---- 打ちすぎた字を消してもキーの並びを使い続ける (英字が出なくならない) / 長く打っても前の打ち間違いの直しが消えない
     {
         Composer s(&conv, &learning, &dict);
