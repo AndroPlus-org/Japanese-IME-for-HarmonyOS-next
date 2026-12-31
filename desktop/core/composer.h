@@ -415,6 +415,7 @@ private:
     std::vector<u16> live_sugg_;          // 提案 (Conversion::sugg。打っている間の変換のもの)
     std::vector<int> live_sugg_kinds_;
     u16 typo_top_;
+    bool slip_held_ = false;   // 読みの終わりにかかる打ち間違いの直しを、打っている途中なので提案にとどめた (句読点を打ったら決め直す)
     std::vector<std::pair<int, int>> typo_spans_;   // 直した所の読みの区間 (kana_ の位置。打った綴りの帯で直したキーだけ色を変える)
     std::vector<u16> live_pred_;          // 打っている間の候補に足した予測 (読みの続く語)。Tab はここから選ぶ
     std::vector<u16> live_next_;          // 予測を絞った打ちかけの続きのかな

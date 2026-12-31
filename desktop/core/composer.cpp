@@ -1537,6 +1537,8 @@ u16 Composer::live_key_now() const {
     return key;
 }
 
+static bool contains_kind(const Conversion& c, int kind) { return std::find(c.sugg_kinds.begin(), c.sugg_kinds.end(), kind) != c.sugg_kinds.end(); }
+
 // 今の読みの変換。長い文や句読点の後では、前の結果の語をそのまま使い、後ろだけを変換する (使った字数を live_from_ に残す)
 Conversion Composer::live_conversion() {
     Conversion c;
@@ -1558,6 +1560,21 @@ Conversion Composer::live_conversion() {
     // 句読点 (、。！？) の前は、句読点を打ったときに見えていた変換のまま (打つと前の方が変換し直されて、良かった変換が
     // 変わってしまった。ブログの報告 2026-11-02)。前の結果の語のうち、句読点で終わる所か、句読点を打つ直前の全体までを使い回す
     auto punct = [](char16_t ch) { return u16(u"、。！？!?").find(ch) != u16::npos; };
+    // 読みの終わりにかかる打ち間違いの直しを、打っている途中なので控えていたときは、句読点まで打ったら決め直す。
+    // はっきりした打ち間違いとして直せたときだけ使い、直せなければ下で今までどおり使い回す (買っった。→ 買った。)
+    if (slip_held_ && pre_r == 0 && caret_ == kana_.size() && kana_.size() > live_read_.size() && live_key_ == conv_ctx() + u'\x01' + live_read_ &&
+        kana_.compare(0, live_read_.size(), live_read_) == 0 && std::all_of(kana_.begin() + long(live_read_.size()), kana_.end(), punct)) {
+        prime_keys(kana_);
+        c = conv_->convert(conv_ctx(), kana_, kCandidates);
+        if (contains_kind(c, 8)) {
+            typo_spans_ = conv_->typo_spans();
+            live_from_ = 0;
+            live_pre_.clear();
+            slip_held_ = false;
+            return c;
+        }
+        c = Conversion();
+    }
     if (pre_r == 0 && caret_ == kana_.size() && !live_top_.empty() && live_key_ == conv_ctx() + u'\x01' + live_read_ &&
         kana_.compare(0, live_read_.size(), live_read_) == 0) {
         size_t r = 0;
@@ -1618,6 +1635,8 @@ Conversion Composer::live_conversion() {
         typo_spans_ = conv_->typo_spans();
         if (auto sp = retry_slip(conv_ctx(), kana_, c, true); !sp.empty()) typo_spans_ = std::move(sp);
     }
+    // 種類 1 = 打ち間違いの直しを提案にとどめた
+    slip_held_ = contains_kind(c, 1) && std::any_of(typo_spans_.begin(), typo_spans_.end(), [&](const std::pair<int, int>& sp) { return size_t(sp.second) >= kana_.size(); });
     live_from_ = pre_r;
     live_pre_ = pre_s;
     return c;
