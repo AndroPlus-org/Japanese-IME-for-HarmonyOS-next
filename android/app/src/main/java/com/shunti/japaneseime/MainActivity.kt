@@ -151,6 +151,9 @@ class MainActivity : Activity() {
         }
         col.addView(contactSwitch, lp(top = 8))
         col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。メールアドレスは、先頭の英字を 2 文字打っても出ます。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
+        into(Part.TYPING)
+        col.addView(switch("⌫ のスライドで消す範囲を選ぶ", settings.slideDelete) { settings.slideDelete = it }, lp(top = 8))
+        col.addView(text("⌫ を左へスライドすると消す範囲が伸び、右へ戻すと減ります。指を離すと消えます。押し続けたときも、範囲が伸びていきます。変換の途中は、入力中の文字だけを選べます。", 12f, secondary = true))
         into(Part.COMPOSE)
         col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
         col.addView(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
