@@ -329,6 +329,9 @@ class InputHandler(
 
     private fun typedShown() = composingText + romaji.pending()
 
+    /** ウェブページの中の入力欄か */
+    private fun webField() = fieldKind == EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT
+
     /** 範囲を選び始める。選べる字数を返す (0 = この欄では選べない) */
     fun startDeleteRange(): Int {
         deleteRange = null
@@ -343,9 +346,10 @@ class InputHandler(
         }
         val ic = host.ic ?: return 0
         if (!ic.getSelectedText(0).isNullOrEmpty()) return 0   // 選んである字は、今までどおりそれだけを消す
-        val before = ic.getTextBeforeCursor(DELETE_RANGE_MAX, 0)?.toString() ?: return 0
+        val seen = ic.getTextBeforeCursor(DELETE_RANGE_MAX, 0)?.toString() ?: return 0
         val at = cursor() ?: return 0
-        if (before.isEmpty() || at < before.length) return 0
+        val before = SlideRange.reach(seen, webField())
+        if (before.isEmpty() || at < seen.length) return 0
         val bi = BreakIterator.getCharacterInstance()
         bi.setText(before)
         val cuts = arrayListOf(0)
@@ -426,8 +430,12 @@ class InputHandler(
             return
         }
         val gone = r.text.takeLast(r.cuts[r.count])
+        val chosen = ic.getSelectedText(0)?.toString() == gone
         ic.beginBatchEdit()
-        if (ic.getSelectedText(0)?.toString() == gone) {
+        if (chosen && webField()) {   // commitText("") だと、段落を丸ごと選んだとき、WordPress のブロックエディタで字が消えずにカーソルが前の段落へ飛んだ
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        } else if (chosen) {
             ic.commitText("", 1)
         } else {   // 選択が外れていた: 同じ字がカーソルの前にあるときだけ消す
             ic.setSelection(r.at, r.at)
