@@ -216,6 +216,28 @@ desktop/windows の画面に出る日本語の文言。番号は strings.json �
 | 9073 | 変換した後の空白キーで、間違っていそうな文節から変える | settings_app.cpp (変換の欄のチェック) |
 | 9074 | ら抜き言葉 (食べれる → 食べられる) の直しも候補に出す | settings_app.cpp (変換の欄のチェック。既定はオフ) |
 | 9075・9076 | 変換した後の直し・そのほかの候補 | settings_app.cpp (build_fork_items の見出し) |
+| 9077〜9084 | 候補・見た目・キー配列・ローマ字の表・ソフトごと・辞書と学習・音声とクリップボード・バックアップと情報 | settings_app.cpp (左の一覧のカテゴリの名前。ほかは 50・32・72) |
+| 9085 | 試し打ち | settings_app.cpp (build) |
+| 9086 | 設定を変えたら、ここに打って試せます | settings_app.cpp (build) |
+| 9087 | 句読点と記号 | settings_app.cpp (build) |
+| 9088 | 記号のボタンを押すと、全角と半角が切り替わります | settings_app.cpp (build) |
+| 9089 | 空白と数字 | settings_app.cpp (build) |
+| 9090 | 英字 | settings_app.cpp (build) |
+| 9091 | 変換モデルと辞書 | settings_app.cpp (build) |
+| 9092 | 打ち間違い | settings_app.cpp (build) |
+| 9093 | 日付の候補 | settings_app.cpp (build) |
+| 9094 | 学習を消す | settings_app.cpp (build) |
+| 9095 | 音声入力 | settings_app.cpp (build) |
+| 9096 | クリップボード | settings_app.cpp (build) |
+| 9097 | 設定のバックアップ | settings_app.cpp (build) |
+| 9098 | このソフトについて | settings_app.cpp (build) |
+| 9099 | 足した綴りは、元の表より優先されます | settings_app.cpp (build) |
+| 9100 | ソフトを閉じたときのオン・オフを覚えて、次に開いたときに戻します | settings_app.cpp (build) |
+| 9101 | 使う配列: | settings_app.cpp (build) |
+| 9102 | 日本語入力がオンのときに使います | settings_app.cpp (build) |
+| 9103 | 直しの強さ: | settings_app.cpp (build) |
+| 9104 | 文脈 | settings_app.cpp (build) |
+| 9105 | 変換のしかた: | settings_app.cpp (build) |
 | 308 | かな・英数の切り替えをカーソルの下に表示する | settings_app.cpp (切り替えた時に「あ」「A」を 0.8 秒。既定はオン。12/10) |
 | 305〜307 | 声の入力の学習 (β)・声の学習をリセット・確認 | settings_app.cpp (12/09。学習は既定オフ、voice_learn.tsv を消す) |
 | 309〜311 | 通信が途中で切れました・SHA-256 が無い・中身が違う | update.cpp (更新の zip を入れる前に、GitHub の Release の SHA-256 と比べる。12/22) |
@@ -242,3 +264,6 @@ desktop/windows の画面に出る日本語の文言。番号は strings.json �
 | 347 | テーマのファイルが正しくありません。 | settings_app.cpp (te_import) |
 | 348 | テーマを読み込みました。「保存」で使います。 | settings_app.cpp (te_import) |
 | 349〜353 | 今日は・京は・きょうは・俊値・しゅんち | theme_ui.cpp (見た目の編集の見本の候補・読みの帯・新語追加の本文) |
+| 418 | 配列のファイルを追加… | settings_app.cpp (open_advanced) |
+| 419 | 配列のファイルとして読めませんでした。 | settings_app.cpp (layout_add) |
+| 420 | 配列の定義ファイル (*.tsv;*.yab;*.bnz;*.txt) | settings_app.cpp (layout_add) |

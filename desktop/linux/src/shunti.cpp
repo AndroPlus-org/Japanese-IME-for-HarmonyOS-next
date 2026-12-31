@@ -269,11 +269,12 @@ void ShuntiState::useLayout(const std::string& name) {
     layout_timer_.reset();
     composer_.reset_romaji();
     if (name.empty() || name == "none") return;
-    // 自分で足した配列 (~/.local/share/shunti-ime/layout_<名前>.tsv) が先、次に配った表
+    // 自分で足した配列 (~/.local/share/shunti-ime/layout_<名前>.bnz・.tsv) が先、次に配った表 (<名前>.bnz と、ローマ字系は .txt)
     std::vector<fs::path> dirs = {user_dir(), "/usr/share/shunti-ime/layouts", "/usr/local/share/shunti-ime/layouts"};
     for (auto& d : dirs) {
         std::string t;
-        if ((read_file(d / ("layout_" + name + ".tsv"), t) || read_file(d / (name + ".tsv"), t)) && layout_.load(t)) break;
+        auto rd = [&](const std::string& f, std::string& out) { return read_file(d / f, out); };
+        if (load_layout_files(rd, name, t) && layout_.load(t)) break;
     }
     if (layout_.loaded() && layout_.kind() == Layout::Kind::Romaji) {
         composer_.set_romaji_extended(true);
@@ -434,7 +435,9 @@ void ShuntiState::applyClip() {
 }
 
 // 再変換: 選んでいる文字を読みに戻して変換し直す (Windows 版の変換キーと同じ。#112)。
-// 選んだ範囲はアプリが教えてくれる周りの文字から取り、消してから変換中の文字に置き換える。読みが分からなければ何もしない
+// 選んだ範囲はアプリが教えてくれる周りの文字から取る。読みが分からなければ何もしない。
+// 選んだ文字は消さない: 変換中の文字を出すとアプリが置き換える。deleteSurroundingText で消すと、Wayland の
+// text-input-v3 は消す長さを選択の外側から数えるので、選んでいない手前の文字まで消える
 bool ShuntiState::reconvert() {
     if (!ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return false;
     const auto& st = ic_->surroundingText();
@@ -447,8 +450,8 @@ bool ShuntiState::reconvert() {
     const u16 selected = from_utf8(t.substr(from, len));
     const u16 reading = composer_.reading_of(selected);
     if (reading.empty()) return false;
-    ic_->deleteSurroundingText(int(a) - int(st.cursor()), b - a);
     if (!composer_.start_reconvert(reading, selected)) return false;
+    ic_->surroundingText().invalidate();   // 使い終わった選択。アプリが新しい文を教えてくる前にもう一度押しても、同じ文を 2 度入れない
     apply();
     return true;
 }

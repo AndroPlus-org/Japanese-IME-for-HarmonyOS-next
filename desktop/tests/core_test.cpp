@@ -21,17 +21,26 @@
 #include "../core/datetime.h"
 #include "../core/layout.h"
 #include "../core/meanings.h"
+#include "../core/layout_import.h"
 #include "../core/pos_classes.h"
 #include "../core/romaji.h"
 #include "../core/settings.h"
 #include "../core/shortcut.h"
 #include "../core/text.h"
+#include "../core/typo_alts.h"
 #include "../core/unknown_words.h"
 #include "../windows/voice_inline.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include "../windows/host_proto.h"
+#endif
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#if __GLIBC_PREREQ(2, 33)
+#define HEAP_USED() ([] { const auto m = mallinfo2(); return double(m.uordblks + m.hblkhd) / 1048576; }())   // 使っているヒープ (MB)
+#endif
 #endif
 
 using namespace shunti;
@@ -91,6 +100,20 @@ static u16 segs_of(const View& v) {
         if (sp.kind == SpanKind::Focused) o += u"]";
     }
     return o;
+}
+
+// 同梱の配列 (desktop/layouts の <名前>.bnz と .txt) を表に直して読む。name は古い形の名前 (dvorak.tsv) でもよい
+static std::string layout_text(const fs::path& dir, std::string name) {
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".tsv") == 0) name.resize(name.size() - 4);
+    std::string t;
+    auto rd = [&](const std::string& f, std::string& out) {
+        std::ifstream in(dir / f, std::ios::binary);
+        if (!in) return false;
+        out.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return true;
+    };
+    shunti::load_layout_files(rd, name, t);
+    return t;
 }
 
 int main(int argc, char** argv) {
@@ -488,18 +511,16 @@ int main(int argc, char** argv) {
         }
         int n_layouts = 0;
         for (auto& de : fs::directory_iterator(dir)) {   // 同梱の配列が全部読めること
-            if (de.path().extension() != ".tsv") continue;
+            if (de.path().extension() != ".bnz") continue;
             n_layouts++;
-            std::ifstream in(de.path(), std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(dir, de.path().stem().string());
             Layout x;
             std::string e;
             if (!x.load(t, &e)) { printf("FAIL layout %s: %s\n", de.path().filename().string().c_str(), e.c_str()); failures++; }
         }
         printf("     layouts: %d 個\n", n_layouts);
         {   // AZIK (kind romaji): キーは読み替えず、ローマ字の表に綴りを足す
-            std::ifstream in(dir / "azik.tsv", std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(dir, "azik");
             Layout A;
             A.load(t);
             if (A.kind() != Layout::Kind::Romaji || A.handles("k") || A.romaji_pairs().size() < 400) { printf("FAIL azik layout\n"); failures++; }
@@ -526,8 +547,7 @@ int main(int argc, char** argv) {
         }
         {   // ACT・DvorakJP・SKY・gACT10 (kind romaji + キーの読み替え・元の表なし。例は作者の解説書から)
             auto load = [&](const char* name) {
-                std::ifstream in(dir / name, std::ios::binary);
-                std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                const std::string t = layout_text(dir, name);
                 Layout x;
                 if (!x.load(t)) { printf("FAIL %s load\n", name); failures++; }
                 return x;
@@ -1135,6 +1155,12 @@ int main(int argc, char** argv) {
         const u16 sent_top = top(u"いちになる");
         if (!has_ascii_digit(sent_top)) printf("ok   small number いちになる top: %s\n", u8(sent_top).c_str());
         else { printf("FAIL small number いちになる top: %s\n", u8(sent_top).c_str()); failures++; }
+        // 数だと分かる所は、数字の代わりに漢数字にする (週位置 にしない)。数として独立していない所は変えない
+        for (auto& [r, want] : std::vector<std::pair<u16, u16>>{{u"まんいちのためにしゅういちでつづけている", u"万一のために週一で続けている"}, {u"きょうはいちにちじゅうぱそこんのまえにすわっていた", u"今日は一日中パソコンの前に座っていた"}, {u"このいちにおく", u"この位置に置く"}}) {
+            const u16 got = top(r.c_str());
+            if (got == want) printf("ok   small number in sentence: %s\n", u8(got).c_str());
+            else { printf("FAIL small number in sentence: got [%s]\n", u8(got).c_str()); failures++; }
+        }
         for (const char16_t* r : {u"いち", u"に", u"さん", u"よん", u"し", u"ご", u"ろく", u"なな", u"しち", u"はち", u"きゅう", u"く", u"ぜろ", u"れい", u"じゅう"}) {
             auto v = cands(r);
             const int at = first_digit_in(v);
@@ -1791,12 +1817,35 @@ int main(int argc, char** argv) {
         keys(s, "{esc}");
     }
 
+    {   // 長い文の打ち直し: 固定した前の方の分を作らなくても、直しの読みは並びまで同じ
+        std::string t;
+        for (int i = 0; i < 12; i++) t += "kyouhaasakaraamegahutteirunodekaigihatyuusidesu";
+        for (const std::string& k : {t, t + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", t + "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnna"}) {
+            std::vector<std::string> units;
+            units_from_keys(from_utf8(k), units);
+            std::vector<u16> orig, full, part;
+            for (auto& u : units) orig.push_back(qwerty_layout().unit_text(u));
+            Romaji rom;
+            const u16 all = decode_unit_texts(orig, true, rom);
+            const size_t off = all.size() - 5;
+            alt_readings(orig, qwerty_layout().typo_variants(units), true, rom, all, off, full);
+            size_t kana = 0;
+            const size_t cut = settled_units(orig, rom, off, kana), n = units.size();
+            units.erase(units.begin(), units.begin() + long(cut));
+            orig.erase(orig.begin(), orig.begin() + long(cut));
+            const auto alts = qwerty_layout().typo_variants(units);
+            alt_readings(orig, alts, true, rom, all.substr(kana), off - kana, part);
+            const bool few = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
+            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && few ? "ok  " : "FAIL", full.size(), n - cut, n);
+            if (part != full || full.empty() || !few) failures++;
+        }
+    }
+
     {   // キー配列の打ち間違いの直し (2026-11-15): 物理キーの 1 打を直した並びを、同じ配列で読みに直して変換に渡す。
         // Dvorak で隣の物理キーを打った (ふつうのローマ字の直しは QWERTY の隣を見るので直せない)
         fs::path ldir = fs::path(argv[1]).parent_path() / ".." / ".." / ".." / ".." / ".." / "desktop" / "layouts";
         auto load_layout = [&](const char* name) {
-            std::ifstream in(ldir / name, std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(ldir, name);
             Layout x;
             if (!x.load(t)) { printf("FAIL %s load\n", name); failures++; }
             return x;
@@ -1842,6 +1891,56 @@ int main(int argc, char** argv) {
             if (ms) *ms = spent;
             return s.take_commit();
         };
+        {   // かな入力の数字の段・端のキーも隣として直す (JIS かなの ぬ = 1 の隣は ふ = 2・た = q。ろ = ro の隣は め = /)
+            Layout jk = load_layout("jis_kana.tsv");
+            auto has = [](const std::vector<std::string>& v, const char* k) { return std::find(v.begin(), v.end(), k) != v.end(); };
+            const auto a1 = jk.unit_alts("1"), aro = jk.unit_alts("ro");
+            expect("kana typo 1 next 2", has(a1, "2") && has(a1, "q") ? u"ok" : u"ng", u"ok");
+            expect("kana typo ro next /", has(aro, "/") ? u"ok" : u"ng", u"ok");
+            const auto aq = qwerty_layout().unit_alts("q");   // ローマ字では数字に直さない
+            expect("romaji typo q not 1", !has(aq, "1") && has(aq, "w") ? u"ok" : u"ng", u"ok");
+        }
+        {   // ほかの配列ソフトの配列定義ファイルを読む (2027-01-01)
+            auto conv = [&](const char* name, const std::string& text, const char* key, const char* want) {
+                LayoutImport r;
+                std::string err;
+                Layout x;
+                const bool ok = import_layout(text, "t", r, err) && x.load(r.tsv);
+                std::string got;
+                if (ok) {
+                    const std::string k = std::string("\n") + key + "\t";
+                    const size_t i = ("\n" + r.tsv).find(k);
+                    if (i != std::string::npos) got = r.tsv.substr(i - 1 + k.size(), r.tsv.find('\n', i - 1 + k.size()) - (i - 1 + k.size()));
+                }
+                expect(name, from_utf8(got), from_utf8(want));
+            };
+            const std::string yab =
+                "[配列]\n名称=テスト\n[ローマ字シフト無し]\n１,２,３,４,５,６,７,８,９,０,無,無,無\n"
+                "ｋａ,と, 1,こ,'「」'左,つ,ん,い,か,り,－,無\n後,し,て,け,せ,は,と,き,い,ん,無,無\n す,を,に,な,さ,っ,る,の,も,［］入左,無\n"
+                "<k>\n無,無,無,無,無,無,無,無,無,無,無,無,無\nふぁ,ご\n"
+                "[ローマ字１プリフィックスシフト]\n無,無,無,無,無,無,無,無,無,無,無,無,無\nぁ,ゃ,ね\n"
+                "[ローマ字左親指シフト]\n無,無,無,無,無,無,無,無,無,無,無,無,無\nを,あ,濁\n";
+            conv("import yab romaji", yab, "q", "か");
+            conv("import yab prefix key", yab, "e", "{p1}");
+            conv("import yab prefix", yab, "p1>w", "ゃ");
+            conv("import yab thumb", yab, "lthumb+e", "゛");
+            conv("import yab chord", yab, "k+w", "ご");
+            conv("import yab quoted+cmd", yab, "t", "「」{left}");
+            conv("import yab text+cmd", yab, "/", "［］{enter}{left}");
+            conv("import yab bs", yab, "a", "{bs}");
+            const std::string dj =
+                "同時に打鍵する配列\n/* 単打 */\n[\n１|２|３|４|５|６|７|８|９|０|ー|＾|￥|\nー|に|は|、|ち|ぐ|ば|こ|が|ひ|げ|「|\n"
+                "の|と|か|ん|っ|く|う|い|し|な|{BS}|」|\n]\n/* [K] */\n-25[\nぁ|ぃ|ぅ|ぇ|ぉ| | | | | | | | |\nふぁ|ご|\n]\n"
+                "-muhenkan[\n | | | | | | | | | | | | |\nぁ|え|\n]\n";
+            conv("import dvorakj single", dj, "w", "に");
+            conv("import dvorakj cmd", dj, "'", "{bs}");
+            conv("import dvorakj chord", dj, "k+w", "ご");
+            conv("import dvorakj thumb", dj, "lthumb+w", "え");
+            conv("import google romaji", "a\tあ\nka\tか\ntt\tっ\tt\n", "ka", "か");
+            LayoutImport r;
+            std::string err;
+            expect("import dvorakj sequential rejected", import_layout("順に打鍵する配列\n[\na|b|\n]\n", "t", r, err) ? u"ng" : u"ok", u"ok");
+        }
         Layout dv = load_layout("dvorak.tsv");
         for (const char* typed : {"yorosikuonedaisimasu", "yorosdkuonegaisimasu"}) {   // g (QWERTY の u) の隣の h (d)・i (g) の隣の d (h)
             double ms = 0;
@@ -3711,6 +3810,22 @@ int main(int argc, char** argv) {
         const auto& c2 = s.view().cands;
         if (c2.size() >= 2 && (c2[0] == u"OpenAI" || c2[1] == u"OpenAI")) printf("ok   dict latin word top 2: %s / %s\n", u8(c2[0]).c_str(), u8(c2[1]).c_str());
         else { printf("FAIL dict latin word not 2nd (%d cands)\n", int(c2.size())); failures++; }
+        const auto first = [&](const char* typed, const u16& want) {   // 変換した 1 位の文
+            s.cancel();
+            keys(s, typed);
+            keys(s, "{sp}");
+            const u16 got = s.view().text;
+            if (got == want) printf("ok   latin first %s\n", typed);
+            else { printf("FAIL latin first %s: got [%s]\n", typed, u8(got).c_str()); failures++; }
+        };
+        first("line", u"LINE");   // もう 1 位の英字の語は 2 番目に下げない (ぃね・ヨウツベ にならない)
+        first("youtube", u"YouTube");
+        conv.set_latin_mid2(true);   // 今のモデルでアプリが使う設定
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+        first("reactnohookwokakikaeta", u"reactのhookを書き換えた");   // かなにならなかった k は「を」と別のキー (hookwo を残さない)
+        s.cancel();
+        conv.set_latin_mid2(false);
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
         keys(s, "{esc}");
         keys(s, "openainohougaii");   // 文の途中の英字の語: キーの並びを渡して網に入れる (順位はモデル次第なので表示だけ)
         {
@@ -5072,6 +5187,29 @@ int main(int argc, char** argv) {
                        typo_sugg ? 1 : 0, spans.size(), fixed.cands.size(), typed.cands.size());
                 failures++;
             }
+        }
+    }
+
+    {   // 変換の控えの上限: 違う語をたくさん変換しても、結果は同じでメモリは増え続けない
+        Converter mc;
+        mc.set_latin_mid2(true);
+#ifdef HEAP_USED
+        const double h0 = HEAP_USED();
+#endif
+        if (!mc.open(lex.data(), lex.size(), model.data(), model.size(), 1)) { printf("FAIL cache limit open\n"); failures++; }
+        else {
+            const u16 r = u"きょうはあさからあめがふっているのでかいぎはちゅうしです";
+            const std::vector<u16> first = mc.convert(u"会社", r, 32).cands;
+            const char16_t* M[] = {u"かん", u"せい", u"こう", u"しょう", u"き", u"とう", u"か", u"し", u"そう", u"ちょう", u"けい", u"ほう", u"じ", u"きょう", u"たい", u"ぶん", u"けん",
+                                   u"しん", u"ご", u"はん", u"さい", u"りょう", u"ゆう", u"かく", u"せん", u"い", u"どう", u"めい", u"ひ"};
+            for (int i = 0; i < 400; i++) mc.convert(u"会社", u16(M[i % 29]) + M[(i * 7 + i / 29) % 29] + M[(i * 3 + 5) % 29] + M[(i * 11 + i / 13) % 29], 32);
+            if (mc.convert(u"会社", r, 32).cands == first && !first.empty()) printf("ok   same candidates after 400 conversions\n");
+            else { printf("FAIL candidates changed after 400 conversions\n"); failures++; }
+#ifdef HEAP_USED
+            const double mb = HEAP_USED() - h0;
+            printf("%s engine memory after 400 conversions: %.1f MB (up to 58)\n", mb <= 58 ? "ok  " : "FAIL", mb);
+            if (mb > 58) failures++;
+#endif
         }
     }
 
