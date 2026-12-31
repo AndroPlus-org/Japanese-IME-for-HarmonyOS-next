@@ -6,6 +6,14 @@ MIT License (全文は下に)。Copyright (c) 2026 shuntilettuce
 ■ shuntelligence (AI 変換のモデル: 標準 S9・軽量 XS6・正確 M5・クリーン PureXS2)
 MIT License (全文は下に)。Copyright (c) 2026 shuntilettuce
 
+■ 同じ読みの語を前後の文字列から選び直す表 (kkc_context.bin)
+MIT。FineWeb-2 (HuggingFaceFW/fineweb-2、jpn_Jpan) の文から数えたものです。文そのものは入っていません。
+  FineWeb-2: ODC-By 1.0 https://opendatacommons.org/licenses/by/1-0/ (元の Common Crawl の利用規約にも従います)
+文を語に分けるのに SudachiPy と SudachiDict (Works Applications、Apache License 2.0) を使いました。
+
+■ 英語の予測の語の一覧 (english_words.tsv)
+MIT。FineWeb-2 (上と同じもの、ODC-By 1.0) の日本語の行に出てくる英単語を、出てくるサイトの多い順に並べたものです。
+
 ■ shuntorge (AI 変換の辞書)
 Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.bin) 全体は CC BY-SA 4.0 です。
 独自の部分は MIT。以下を含みます。
@@ -23,6 +31,35 @@ Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.b
 ■ クリーン辞書 (kkc_lex_clean.bin・kkc_variants_clean.tsv、設定の「辞書: クリーン」)
 独自の部分 (足した語・書き方の対の表) は MIT。mozc から受け継いだ部分は mozc と同じ許諾です (全文は下に)。
 ・mozc (Google、BSD-3-Clause。IPAdic 由来の辞書データと沖縄辞書を含む。上の shuntorge と同じもの)
+
+■ 候補の意味 (kkc_meanings.tsv)
+ファイル全体は CC BY-SA 4.0 です。 https://creativecommons.org/licenses/by-sa/4.0/
+・日本語版ウィクショナリー (2026-12-01 のダンプ、CC BY-SA 4.0。語義を選んで短くしています)
+  表示: "Wiktionary contributors, Japanese Wiktionary" https://ja.wiktionary.org/
+・Japanese usage dictionary (BSD-3-Clause。同音異義語の使い分け) https://github.com/hiroyuki-komatsu/japanese-usage-dictionary
+  Copyright (c) 2011, Hiroyuki Komatsu, Shoji Ogura, Tsuyoshi Horo
+  All rights reserved.
+
+  Redistribution and use in source and binary forms, with or without modification, are
+  permitted provided that the following conditions are met:
+
+   * Redistributions of source code must retain the above
+     copyright notice, this list of conditions and the
+     following disclaimer.
+
+   * Redistributions in binary form must reproduce the above
+     copyright notice, this list of conditions and the
+     following disclaimer in the documentation and/or other
+     materials provided with the distribution.
+
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED
+  WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+  PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+  ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+  LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+  TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+  ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ■ ローマ字の表・差別語の表
 HarmonyOS 版 shunti IME と同じもの (MIT)。

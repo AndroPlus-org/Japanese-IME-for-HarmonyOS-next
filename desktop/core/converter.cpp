@@ -470,6 +470,7 @@ bool Converter::convert_once(const u16& ctx, const u16& kana, int max, Conversio
         std::vector<int32_t> cnt(PM), pe(WC), pl(WC);
         std::vector<uint16_t> tx(TC);
         int np = kkc_last_paths(e_, PM, costs.data(), cnt.data(), pe.data(), pl.data(), WC, tx.data(), TC);
+        if (np > 0) out.cost = costs[0];
         std::vector<std::pair<double, std::vector<TreeWord>>> paths;
         size_t wi = 0, ti = 0;
         for (int p = 0; p < np; p++) {
@@ -748,6 +749,26 @@ void Converter::set_typo(bool on, float bias) {
     if (e_) kkc_set_typo(e_, on ? 1 : 0, bias);
 }
 
+Conversion Converter::convert_as_typed(const u16& ctx, const u16& kana, int max) {
+    if (e_) kkc_set_typo(e_, 0, typo_bias_);
+    Conversion c = convert(ctx, kana, max);
+    if (e_) kkc_set_typo(e_, typo_ ? 1 : 0, typo_bias_);
+    return c;
+}
+
+double Converter::plain_cost(const u16& ctx, const u16& reading, bool model) {
+    if (!e_ || reading.empty()) return INFINITY;
+    kkc_set_typo(e_, 0, typo_bias_);
+    static thread_local std::vector<uint16_t> buf(1 << 14);
+    const int n = kkc_convert(e_, p16(ctx), int(ctx.size()), p16(reading), int(reading.size()), 1, model ? 1 : 0, buf.data(), int(buf.size()));
+    double cost = INFINITY;
+    int32_t count = 0;
+    std::vector<int32_t> ends(reading.size() + 1), lens(reading.size() + 1);
+    if (n <= 0 || kkc_last_paths(e_, 1, &cost, &count, ends.data(), lens.data(), int(ends.size()), buf.data(), int(buf.size())) <= 0) cost = INFINITY;
+    kkc_set_typo(e_, typo_ ? 1 : 0, typo_bias_);
+    return cost;
+}
+
 void Converter::set_latin(bool on) {
     latin_ = on;
     if (e_) kkc_set_latin(e_, on ? 1 : 0);
@@ -759,14 +780,28 @@ void Converter::set_suggest(bool on) {
 }
 
 std::vector<u16> Converter::complete(const u16& prefix, int max, int max_extra) {
+    return complete_next(prefix, {}, max, max_extra);
+}
+
+std::vector<u16> Converter::complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra, int left,
+                                          std::vector<int32_t>* costs) {
     std::vector<u16> out;
     if (!e_ || prefix.empty()) return out;
     std::vector<uint16_t> buf(size_t(max) * 64 + 64);
-    int n = kkc_complete(e_, p16(prefix), int(prefix.size()), max_extra, max, buf.data(), int(buf.size()));
-    for (size_t i = 0, st = 0; n > 0 && int(out.size()) < n && i < buf.size(); i++) {
-        if (buf[i] == 0) { out.emplace_back(reinterpret_cast<const char16_t*>(buf.data() + st), i - st); st = i + 1; }
+    u16 nx;
+    for (auto& x : next) (nx += x).push_back(0);
+    std::vector<int32_t> cost(size_t(max), 0);
+    int n = kkc_complete_next(e_, left, p16(prefix), int(prefix.size()), p16(nx), int(nx.size()), max_extra, max, buf.data(), int(buf.size()), cost.data());
+    for (size_t i = 0, st = 0, k = 0; int(k) < n && i < buf.size(); i++) {
+        if (buf[i]) continue;
+        const u16 x(reinterpret_cast<const char16_t*>(buf.data() + st), i - st);
+        st = i + 1;
+        if (allow_slurs || !is_slur(x)) {
+            out.push_back(x);
+            if (costs) costs->push_back(cost[k]);
+        }
+        k++;
     }
-    if (!allow_slurs) out.erase(std::remove_if(out.begin(), out.end(), is_slur), out.end());
     return out;
 }
 
@@ -850,6 +885,10 @@ std::vector<Phrase> group_phrases(const std::vector<Word>& words) {
                 attach = false;
                 head = true;
             }
+            // 数のすぐ後ろの 1 字の単位 (1,000|円・2026年12|月) では切らない
+            const u16& ps = out.back().surface;
+            if (!head && w.surface.size() == 1 && w.surface[0] >= 0x4E00 && w.surface[0] <= 0x9FFF &&
+                (ascii_digit(ps.back()) || (ps.back() >= u'０' && ps.back() <= u'９'))) attach = true;
             // 辞書に無い語 (かなのまま・カタカナ) は名詞の ID なので自立語になる
         }
         if ((attach || head) && !out.empty()) {

@@ -51,6 +51,7 @@ bool register_class() {
 CandWindow::~CandWindow() { destroy(); }
 
 void CandWindow::destroy() {
+    meaning_.destroy();
     if (hwnd_) DestroyWindow(hwnd_);
     hwnd_ = nullptr;
     if (thwnd_) DestroyWindow(thwnd_);
@@ -68,6 +69,7 @@ void CandWindow::hide() {
         ShowWindow(hwnd_, SW_HIDE);
     }
     if (thwnd_) ShowWindow(thwnd_, SW_HIDE);
+    meaning_.hide();
 }
 
 LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -157,6 +159,18 @@ LRESULT CALLBACK CandWindow::proc(HWND h, UINT m, WPARAM w, LPARAM l) {
 
 void CandWindow::show(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
                       int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
+    const u16 word = std::move(meaning_word_), text = std::move(meaning_text_);
+    meaning_word_.clear();
+    meaning_text_.clear();
+    show_cands(cands, sel, anchor, owner, sugg, sugg_sel, notes, inferred, notice);
+    RECT r = {};
+    const HWND shown = thwnd_ && IsWindowVisible(thwnd_) ? thwnd_ : hwnd_ && IsWindowVisible(hwnd_) ? hwnd_ : nullptr;
+    if (shown) GetWindowRect(shown, &r);
+    meaning_.show(word, text, r, anchor, owner, theme, custom_theme);
+}
+
+void CandWindow::show_cands(const std::vector<u16>& cands, int sel, const RECT& anchor, HWND owner, const std::vector<u16>& sugg,
+                            int sugg_sel, const std::vector<u16>& notes, const std::vector<bool>& inferred, const std::wstring& notice) {
     notes_ = notes;
     inferred_ = inferred;
     if (vertical) tree_.clear();   // 縦書きの欄では候補の木を出さない (一覧を縦書きで出す)

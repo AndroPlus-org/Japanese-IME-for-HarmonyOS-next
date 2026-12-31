@@ -62,6 +62,8 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     private var micSlot: TextView? = null   // 右端のマイク (設定「マイクを候補バーの右端に置く」。⚙ の左に固定。issue #93)
     // 提案の行 (候補の帯の上。提案があるときだけ出す)
     private var suggBox: FrameLayout? = null
+    private val sms by lazy { SmsCode(this) { render() } }   // SMS の認証コード (フォークだけの機能)
+    private fun insertCode(s: String) { currentInputConnection?.commitText(s, 1) }   // 認証コードは学習も記録もしない
     private var suggRow: LinearLayout? = null
     private var suggKey = ""
     private val suggShow = Runnable { showSuggestions() }
@@ -160,6 +162,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun onDestroy() {
+        sms.stop()
         clipboard?.removePrimaryClipChangedListener(clipListener)
         UnknownWordsStore.get(this).saveNow()
         learning.save()
@@ -176,6 +179,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     // ---------------------------------------------------------------- 画面の組み立て
     private fun sig() = listOf(
+        WallpaperDark.key(this, settings),
         settings.isDark(this), settings.heightPercent, settings.flickHints, settings.toggleInput, settings.candRows, settings.widthPercent, settings.offsetPercent, settings.bottomExtraDp,
         settings.oneHanded, settings.floating, resources.configuration.orientation,
         SplitKeys.on(this, settings), resources.configuration.screenWidthDp,   // 折りたたみスマホの開け閉め
@@ -189,6 +193,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         val dp = resources.displayMetrics.density
         val screenW = resources.displayMetrics.widthPixels
         viewSig = sig()
+        tables.pickDark(this, settings)
         theme = if (settings.isDark(this)) tables.DARK_THEME else tables.LIGHT_THEME
         val floating = settings.floating
         val side = if (floating) "off" else settings.oneHanded
@@ -509,6 +514,11 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if ((!settings.learnUnknownWords || !settings.inferReadings) && (input.pendingInferred != null || input.pendingEditActive)) input.cancelPendingInferred()
         if (settings.voiceEnabled && hasMic()) voice?.prepare()   // 声の部品を前もって開く (初回は音素の辞書を作る)
         syncUserWords()
+        DictSync.auto(this)
+        ContactBook.sync(this, settings.contacts, clipWorker)   // 変換の worker を待たせない
+        input.offerMyMail(info)
+        if (settings.smsCode) sms.onShown(info, ::insertCode)
+        if (sms.label != null) render()
     }
 
     /** AI学習の保存先 (オフなら null) */
@@ -541,6 +551,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         input.onInputStart(attribute, restarting)
+        sms.onFocus(attribute, settings.smsCode)   // キーボードが出る前から、認証コードの SMS を待つ
     }
 
     /** キーボードだけを隠したとき (ナビゲーションバーの ∨ など)。標準の処理より先に、入力中の文字を確定して状態を空にする */
@@ -574,6 +585,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         fill?.clear()
         input.onInputStop()
         recent.save()
+        DictSync.auto(this)
     }
 
     /** キーの長押しの操作 (KeyboardView / QwertyKeyboardView から) */
@@ -693,7 +705,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     // ---------------------------------------------------------------- MenuView.Host
     override val oneHanded get() = if (settings.floating) "off" else settings.oneHanded
     override val floating get() = settings.floating
-    override val themeLabel get() = listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
+    override val themeLabel get() = if (settings.wallpaperDark) "壁紙の色" else listOf("端末", "ライト", "ダーク")[settings.theme.coerceIn(0, 2)]
     override val clipHistory: List<ClipStore.Clip> get() = clipStore.list()
 
     private fun rebuild() {
@@ -722,7 +734,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
     }
 
     override fun cycleTheme() {
-        settings.theme = (settings.theme + 1) % 3
+        WallpaperDark.next(settings)
         setInputView(onCreateInputView())   // メニューを開いたまま色だけ変える
     }
 
@@ -1047,6 +1059,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         scroll?.visibility = if (filling) View.GONE else View.VISIBLE
 
         val pending = input.pendingInferred
+        if (sms.label != null) {   // 届いた認証コードの札は、端末の自動入力の候補 (上流に出した変更) より先に出す
+            fillStrip?.visibility = View.GONE
+            scroll?.visibility = View.VISIBLE
+        }
         if (pending != null && !input.pendingEditActive && input.inputState == InputHandler.InputState.IDLE) {
             renderPendingConfirm(b, pending)
             return
@@ -1117,6 +1133,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 chips.add(label to { onMic() })
                 micAt = chips.size - 1
             }
+            sms.label?.let {   // 届いた SMS の認証コード (目立つように、提案と同じ青枠)
+                suggAt.add(chips.size)
+                chips.add(it to { sms.onTap(currentInputEditorInfo?.packageName, ::insertCode) })
+            }
             freshClip?.let { c ->
                 val preview = when (c.kind) {
                     0 -> c.text.replace('\n', ' ').let { if (it.length > 14) it.take(14) + "…" else it }
@@ -1126,7 +1146,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 }
                 chips.add(CLIP_PREFIX + preview to { pasteClip(c) })
             }
-            for ((i, s) in input.predictions.withIndex()) chips.add(s to { input.commitPrediction(i) })
+            for ((i, s) in input.predictions.withIndex()) chips.add(input.predictionLabel(s) to { input.commitPrediction(i) })
             // 新しいコピーのチップが無いときも、帯の端にいつも「貼り付け」を置く (中身を読めない端末でも、ここから貼り付けられる)
             if (freshClip == null) chips.add(CLIP_PREFIX to { pasteFromClipboard() })
         }

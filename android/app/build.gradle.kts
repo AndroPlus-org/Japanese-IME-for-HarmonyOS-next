@@ -118,3 +118,21 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }
+
+// ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
+val forkBuild = 5   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
+android {
+    defaultConfig {
+        applicationId = "jp.androplus.japaneseime"
+        versionCode = versionCode!! * 100 + forkBuild
+        versionName = versionName + "." + forkBuild
+    }
+}
+buildKkc.configure {   // 辞書の同期 (Windows 版と同じ core/dict_sync.h)
+    val core = File(repo, "desktop/core")
+    inputs.files(file("src/main/cpp/dict_sync_jni.cpp"), File(core, "dict_sync.h"), File(core, "store.cpp"), File(core, "text.cpp"))
+    args("-fexceptions", file("src/main/cpp/dict_sync_jni.cpp").path)
+}
+dependencies {   // SMS の認証コード (SmsCode.kt)。フォーク版だけで使う、Google Play 開発者サービスの部品
+    implementation("com.google.android.gms:play-services-auth-api-phone:18.1.0")
+}

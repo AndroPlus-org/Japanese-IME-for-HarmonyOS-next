@@ -160,11 +160,18 @@ struct Settings {
     bool mode_tip = true;            // かな・英数を切り替えた時にカーソルの下へ「あ」「A」を出す (12/10)
     bool voice_enabled = false;      // 音声入力を使う (12/28 既定はオフ。オフならショートカットも長押しの見張りも止める。Ctrl 長押しがゲームのダッシュとぶつかった)
     bool voice_auto_commit = true;   // 音声入力終了の自動検知: 話した後 1 秒ほど黙ると録音を止めて変換する (12/09。12/26 既定をオンに)
+    bool polish = false;             // 推敲: 右 Ctrl の長押しで、入力欄の文を Claude API で直して置き換える (通信する機能なので既定はオフ)
+    std::string polish_model = "claude-opus-5-6";   // 推敲に使うモデル (core/polish.h の models)
+    std::string polish_instruction;  // 推敲で足す指示 (「敬語にする」など。空でもよい)。API キーはここに入れない (polish_api.h)
     std::string voice_hold_mode = "hold";   // 声の入力の長押し: hold = 押している間だけ録音、toggle = 長押しで始め、もう一度押すか無音で止める
     bool clip_history = true;        // クリップボードの履歴を残す (Windows: shunti_clip.exe が常駐して記録する。2026-11-05)
     bool ai_learn = false;           // AI学習: 確定した文から変換の点に上乗せする小さいモデルを育てる (Converter::set_ai_learn)。既定はオフ
     bool rephrase = true;            // 言い換え: 変換中の文節の候補に類義語を足す (2026-11-28)
     bool proofread = true;           // 校正: 二重敬語・慣用句の誤り・重言を直した文を候補に足す (2026-11-28)
+    bool show_meaning = true;        // 意味: 変換中に選んでいる候補の意味を、候補の窓の横に出す
+    bool english_predict = true;     // 英語の予測: 英単語の頭を打っている間に、続きの語を候補に足す (Git → GitHub)
+    bool proof_ranuki = false;       // 校正で「ら抜き」(食べれる → 食べられる) も知らせる
+    bool doubtful_first = true;      // 空白で変換した後の空白で、自信の低い文節から変える (オフなら先頭から)
     bool cand_tree = false;          // ツリー状の候補バー (文節の札・強さの色・別の区切り)。12/10 から既定はオン、12/26 オフに戻す (好まない人が多い)
     bool learn_unknown_words = true; // 未知語を覚える (組み立てた未知語・推し量った読み・新語追加・準候補)
     bool infer_readings = true;      // 読みを推し量って覚える (消した読み・消した文の続きから推し量る)

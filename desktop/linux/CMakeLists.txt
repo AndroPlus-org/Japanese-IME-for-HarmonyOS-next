@@ -20,7 +20,7 @@ set(CORE ${ROOT}/desktop/core)
 
 add_library(shunti MODULE
   src/shunti.cpp
-  ${CORE}/text.cpp ${CORE}/romaji.cpp ${CORE}/store.cpp ${CORE}/settings.cpp ${CORE}/converter.cpp ${CORE}/style.cpp ${CORE}/release_info.cpp ${CORE}/composer.cpp ${CORE}/unknown_words.cpp ${CORE}/flow.cpp ${CORE}/layout.cpp ${CORE}/typo_alts.cpp ${CORE}/datetime.cpp ${CORE}/rephrase.cpp
+  ${CORE}/text.cpp ${CORE}/romaji.cpp ${CORE}/store.cpp ${CORE}/settings.cpp ${CORE}/converter.cpp ${CORE}/style.cpp ${CORE}/release_info.cpp ${CORE}/composer.cpp ${CORE}/unknown_words.cpp ${CORE}/flow.cpp ${CORE}/layout.cpp ${CORE}/typo_alts.cpp ${CORE}/datetime.cpp ${CORE}/rephrase.cpp ${CORE}/meanings.cpp
   ${ROOT}/entry/src/main/cpp/engine.cpp ${ROOT}/entry/src/main/cpp/glide.cpp ${ROOT}/entry/src/main/cpp/glide_nn.cpp)
 target_include_directories(shunti PRIVATE ${ROOT}/entry/src/main/cpp)
 target_link_libraries(shunti PRIVATE Fcitx5::Core Fcitx5::Module::Clipboard Threads::Threads)
@@ -55,6 +55,8 @@ foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synony
     message(WARNING "${f} がありません (python tools/fetch_ai_assets.py で取得してください)。変換はできません")
   endif()
 endforeach()
+# 英語の予測の語の一覧
+install(FILES ${ROOT}/desktop/data/english_words.tsv DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
 # 軽量・高精度の変換モデル (設定で選ぶ。無ければ標準だけ)
 foreach(f kkc_model_light.bin)
   if(EXISTS ${ROOT}/models/${f})

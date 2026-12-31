@@ -16,6 +16,7 @@
 #include <set>
 #include "cand_window.h"
 #include "composer_api.h"
+#include "polisher.h"
 #include "voice_inline.h"
 
 namespace shunti {
@@ -146,6 +147,10 @@ private:
     void run_press_triggers(const std::vector<shunti::PressDetector::Trigger>& trigs, ITfContext* ctx);
     void execute_action(Action a, ITfContext* ctx, KeyEvent ev, WPARAM wp, LPARAM lp, std::chrono::steady_clock::time_point perf_t0);
     void run_voice_input(ITfContext* ctx, int mode);   // 0 = 切替、1 = 長押しで開始、2 = 長押しを離して停止
+    // 推敲 (右 Ctrl の長押し。polisher.h)
+    std::unique_ptr<Polisher> polisher_;
+    ULONGLONG polish_tick_ = 0;   // 長押しで始めた時刻 (IME の中と常駐のプロセスの両方から来るので 2 度始めない)
+    void run_polish();
     HRESULT edit(ITfContext* ctx, DWORD flags, std::function<void(TfEditCookie)> fn);
     void apply(TfEditCookie ec, ITfContext* ctx);
     u16 read_left_context(TfEditCookie ec, ITfContext* ctx);

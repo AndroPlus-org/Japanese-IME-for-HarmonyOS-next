@@ -2,6 +2,7 @@
 #pragma once
 #include <cstddef>
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <thread>
 #include <vector>
@@ -43,6 +44,7 @@ struct Conversion {
     // 提案 (set_suggest がオンのとき): 打ち間違いの直し・日付・住所・英単語・絵文字・顔文字・かっこ など、候補に混ぜないもの
     std::vector<u16> sugg;
     std::vector<int> sugg_kinds;   // engine.h の KKC_SUGGEST_*
+    double cost = NAN;             // いちばん安い経路のコスト (分からなければ NAN)
 };
 
 class Converter {
@@ -81,6 +83,10 @@ public:
     void set_suggest(bool on);
     // ローマ字の打ち間違いの直し (既定オン)。bias = 打ち間違いの辺の点数から引く値 (0 = 学習どおり、大きいほど控えめ。typo_bias_of)
     void set_typo(bool on, float bias = 0.f);
+    bool typo() const { return typo_; }
+    // 打ち間違いの直しを使わずに変換した 1 位の経路のコスト。model = false は辞書だけ (速い。候補を絞るのに使う)
+    double plain_cost(const u16& ctx, const u16& reading, bool model);
+    Conversion convert_as_typed(const u16& ctx, const u16& kana, int max);   // 打ち間違いの直しを使わない変換
     void set_latin(bool on);   // 英字の打ち分け (既定オン)
     void set_latin_mid2(bool on) { mid2_ = on; }   // M5 の世代のモデル: 英字の語の後ろのキーを読み直す辺 (次の open で効く)
     // M5 の個人化 (版 6 のモデルのときだけ効く)。書き方の対の表 (TSV)・表記ごとの使う人の印
@@ -102,13 +108,17 @@ public:
     std::vector<u16> path_variants(const u16& reading, const u16& text) const;
     // 確定した文になる経路のうちコストのいちばん低いものの語 (読み・表記・品詞)。経路が無ければ空
     std::vector<Word> path_pos(const u16& reading, const u16& text) const;
-    // 読みがちょうど reading の辞書の語 (よく使う順)
-    std::vector<u16> words_of(const u16& reading, int max) const;
     u16 latin_word(const u16& key) const;
     std::vector<u16> readings_of(const u16& text) const;   // 表記の読みの候補を辞書から推し量る (再変換)。先頭がいちばん安い道。読めない漢字があれば空
     bool has_word(const u16& reading, const u16& surface) const;   // 読み・表記の語が辞書にあるか   // 綴り (小文字) の辞書の英字の語の表記 (無ければ空)
     // 予測: 読みが prefix で始まる辞書の語
     std::vector<u16> complete(const u16& prefix, int max, int max_extra = 6);
+    // next = 続きのかな (Romaji::next_kana)。空なら絞らない。left = 左の語の品詞の右 ID (Word::rid。0 = 文の頭)。
+    // costs = 語のコストと左とのつながりのコストの和 (小さいほど合う。kkc_complete_next)
+    std::vector<u16> complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra = 6, int left = 0,
+                                   std::vector<int32_t>* costs = nullptr);
+    // 読みがちょうど reading の辞書の語 (よく使う順)
+    std::vector<u16> words_of(const u16& reading, int max) const;
     // ユーザー辞書の語を網に入れ直す (前の分は消す)
     int set_user_words(const std::vector<UserDict::Form>& forms, int bonus = 800);
     // AI学習 (設定、既定オフ): 確定した文から、変換の点に上乗せする小さいモデルを育てる (engine.h の kkc_romance_*)。
