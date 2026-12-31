@@ -4698,10 +4698,10 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
         e->ro.rd = r;   // 表記の表の左の文脈 (読みの前の字・左の文脈の最後の字) に使う
         e->ro.left = nctx > 0 ? char32_t(ctx[nctx - 1]) : 0;
         scores(e, rstart, n, E, e->last_u);
-        prefer_by_context(e, E, r, from16(ctx, size_t(nctx)), from16(rctx.data(), rctx.size()));
         if (e->typo_bias != 0)
             for (size_t i = 0; i < E.size(); i++)
                 if (E[i].kind == K_TYPO) e->last_u[i] -= e->typo_bias;
+        prefer_by_context(e, E, r, from16(ctx, size_t(nctx)), from16(rctx.data(), rctx.size()));
         if (e->latin_promote > 0) {   // スコアの単位はコスト 1000 = 1
             const float pen = float(e->latin_promote * std::clamp(n, 1, 12) / 1000.0);
             for (size_t i = 0; i < E.size(); i++)

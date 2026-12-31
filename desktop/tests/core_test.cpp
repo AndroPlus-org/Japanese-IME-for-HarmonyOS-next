@@ -3729,7 +3729,8 @@ int main(int argc, char** argv) {
         s.options.private_mode = true;
         const std::pair<const char*, const char16_t*> all[] = {
             {"tomodachinoblogwoyonda", u"友達のblogを読んだ"}, {"dropboxnoyouryou", u"dropboxの容量"}, {"dxnosuishin", u"dxの推進"},
-            {"taxniwotoru", u"単位を取る"}, {"nimaxnenn", u"2万円"}, {"kwo-ta-", u"クォーター"}};
+            {"taxniwotoru", u"単位を取る"}, {"nimaxnenn", u"2万円"}, {"kwo-ta-", u"クォーター"},
+            {"tomodachikaratodoiita.", u"友達から届いた。"}};   // 途中で控えた打ち間違いの直しは、句読点を打ったら決め直す
         for (auto& [typed, want] : all) {
             keys(s, typed);
             keys(s, "{sp}");
