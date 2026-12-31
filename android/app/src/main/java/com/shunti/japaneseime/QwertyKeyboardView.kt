@@ -227,6 +227,29 @@ class QwertyKeyboardView(
         drawGlide(canvas)
     }
 
+    // ⌫ をスライドして消す範囲を選ぶ (フォークだけの機能。SlideDelete)
+    private val slide = SlideDelete(this, h, haptic)
+    override fun dispatchTouchEvent(e: MotionEvent) = slide.touch(e, ::releaseForDelete, ::deleteAt) || super.dispatchTouchEvent(e)
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        slide.draw(canvas, theme)
+    }
+
+    /** ほかの指で押しているキーを確定する。なぞりの途中なら打鍵にしない (onTouchEvent の 2 本目の指と同じ) */
+    private fun releaseForDelete(@Suppress("UNUSED_PARAMETER") e: MotionEvent) {
+        if (gActive) pressed = null
+        resetGlide()
+        release()
+    }
+
+    private fun deleteAt(x: Float, y: Float): SlideDelete.Spot? {
+        val (k, c) = laidOut.firstOrNull { it.second.contains(x, y) } ?: return null
+        if (k.action != "del") return null
+        val key = RectF(c.left + 2.5f * dp, c.top + 3 * dp, c.right - 2.5f * dp, c.bottom - 3 * dp)
+        val unit = laidOut.first { it.first.action.startsWith("char:") }.second.width()   // 字のキー 1 つの幅
+        return SlideDelete.Spot(key, 0f, width.toFloat(), 7 * dp, 19 * dp * fitScale(unit - 5 * dp, c.height() - 6 * dp, 31 * dp, 61 * dp))
+    }
+
     private fun keyAt(x: Float, y: Float) = laidOut.firstOrNull { it.second.contains(x, y) }?.first
 
     @SuppressLint("ClickableViewAccessibility")
