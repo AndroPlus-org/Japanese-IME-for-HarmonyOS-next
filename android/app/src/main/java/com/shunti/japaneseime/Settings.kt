@@ -164,6 +164,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("numericPad", false)
         set(v) = p.edit().putBoolean("numericPad", v).apply()
 
+    /** キーボードを開いたときのモード: StartMode の FIELD (入力欄に合わせる)・KANA (日本語)・ALPHA (英字) */
+    var startMode: Int
+        get() = p.getInt("startMode", StartMode.FIELD)
+        set(v) = p.edit().putInt("startMode", v).apply()
+
     /** キーボードの幅 (100 = 画面いっぱい) と左右の位置 (0 = 左寄せ, 50 = 真ん中, 100 = 右寄せ) */
     var widthPercent: Int
         get() = p.getInt("widthPercent", 100)

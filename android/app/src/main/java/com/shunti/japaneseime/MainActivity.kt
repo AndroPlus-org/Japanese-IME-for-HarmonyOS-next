@@ -162,6 +162,9 @@ class MainActivity : Activity() {
         }, lp(top = 4))
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
+        col.addView(text("キーボードを開いたときのモード", 14f, secondary = true), lp(top = 12))
+        col.addView(radios(listOf("入力欄に合わせる", "日本語", "英字"), settings.startMode.coerceIn(0, 2)) { settings.startMode = it })
+        col.addView(text("「入力欄に合わせる」では、ブラウザのアドレス欄は英字で、ほかの文の欄は日本語で始まります。どれを選んでも、メールアドレスとパスワードの欄は英字で、電話番号や数値の欄は数字で始まります。", 12f, secondary = true))
 
         section("変換")
         col.addView(text("変換モデル", 14f, secondary = true))

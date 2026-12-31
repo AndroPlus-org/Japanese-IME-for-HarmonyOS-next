@@ -265,17 +265,20 @@ class InputHandler(
     private var passwordField = false   // 伏せ字の欄。打った字のとおりに入れる (括弧を組にしない)
     private var privateField = false    // パスワードの欄と、アプリが学習しないよう指定した欄。打った文を端末に残さない
     private var fieldKind = 0           // 入力の種類 (class + variation)
+    private var startedWith = StartMode.FIELD   // 今の欄を始めたときの「開いたときのモード」の設定
 
     fun onInputStart(ei: EditorInfo?, restarting: Boolean) {
         val cls = (ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_CLASS
         val variation = (ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_VARIATION
-        passwordField = (cls == EditorInfo.TYPE_CLASS_TEXT && variation in PASSWORD_VARIATIONS) ||
+        passwordField = (cls == EditorInfo.TYPE_CLASS_TEXT && variation in StartMode.PASSWORDS) ||
             (cls == EditorInfo.TYPE_CLASS_NUMBER && variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD)
         privateField = passwordField || ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         val sameKind = (cls or variation) == fieldKind
         fieldKind = cls or variation
+        val sameStart = settings.startMode == startedWith   // 設定を変えたら、開いている試し打ちの欄にもすぐ効かせる
+        startedWith = settings.startMode
         // ブラウザはページの中の欄の移動も restartInput で来る。種類が同じなら同じ欄として続ける (回転など)
-        if (restarting && sameKind) {
+        if (restarting && sameKind && sameStart) {
             // やり直しの後に未確定の範囲が残っているかは分からない (範囲だけ消えて字が残る入力欄がある)
             fieldComposing = false
             if (inputState != InputState.IDLE) fieldHadComposing = true
@@ -295,7 +298,7 @@ class InputHandler(
                 subMode = SubMode.NUMERIC
                 numericField = true
             }
-            cls == EditorInfo.TYPE_CLASS_TEXT && variation in ALPHA_VARIATIONS -> {
+            StartMode.alpha(cls, variation, settings.startMode) -> {
                 inputMode = InputMode.ALPHANUMERIC
                 subMode = SubMode.KANA
             }
@@ -2008,15 +2011,6 @@ class InputHandler(
         private const val MAX_HOST_UNDO = 50
         private val RANGE_BG = Color.argb(0x60, 0x4C, 0x8D, 0xFF)
         private const val BUNSETSU_PUNCT = "、。！？!?"
-        private val PASSWORD_VARIATIONS = setOf(
-            EditorInfo.TYPE_TEXT_VARIATION_PASSWORD, EditorInfo.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
-            EditorInfo.TYPE_TEXT_VARIATION_WEB_PASSWORD,
-        )
-        private val ALPHA_VARIATIONS = PASSWORD_VARIATIONS + setOf(
-            EditorInfo.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
-            EditorInfo.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, EditorInfo.TYPE_TEXT_VARIATION_URI,
-        )
-
         fun toKatakana(s: String) = buildString { for (c in s) append(if (c in 'ぁ'..'ゖ') c + 0x60 else c) }
 
         private const val HALF_BASE = "ｧｱｨｲｩｳｪｴｫｵｶｶｷｷｸｸｹｹｺｺｻｻｼｼｽｽｾｾｿｿﾀﾀﾁﾁｯﾂﾂﾃﾃﾄﾄﾅﾆﾇﾈﾉﾊﾊﾊﾋﾋﾋﾌﾌﾌﾍﾍﾍﾎﾎﾎﾏﾐﾑﾒﾓｬﾔｭﾕｮﾖﾗﾘﾙﾚﾛﾜﾜｲｴｦﾝｳｶｹ"
