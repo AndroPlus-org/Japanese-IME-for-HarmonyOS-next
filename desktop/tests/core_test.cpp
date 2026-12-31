@@ -1342,6 +1342,15 @@ int main(int argc, char** argv) {
         printf("\n");
     }
 
+    {   // 1 位の区切りは辞書の語で: 同じ文になる経路のうち、1 字のかなに切れたもの (立て|る・こ|れ) を選ばない
+        for (const auto& t : {std::pair<const char16_t*, const char16_t*>{u"りょこうのけいかくをたてる", u"旅行の|計画を|立てる|"}, {u"えぐいうまいこれ", u"えぐい|うまい|これ|"},
+                              {u"たいちょうがわるいのでやすむ", u"体調が|悪いので|休む|"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", t.first, 3).words)) got += p.surface + u"|";
+            expect("phrases end at whole words", got, t.second);
+        }
+    }
+
     // ---- 予測: 言い切れる語 (サ変接続などの名詞・接尾で終わる語・連体詞) は出す。言いかけの形 (よろしけれ) と地名は出さないまま
     {
         auto check = [&](const u16& prefix, const u16& word, bool want) {
@@ -1394,6 +1403,26 @@ int main(int argc, char** argv) {
     keys(c, "{bs}{esc}");
     expect("esc clears", c.view().text, u"");
 
+    {   // 英数字の語・小数・桁区切りの途中では文節を分けない
+        auto join = [](const std::vector<Word>& ws) { u16 s; for (auto& p : group_phrases(ws)) s += p.surface + u"|"; return s; };
+        const Word s{u"s", u"s", 1851, 1851, true}, no{u"の", u"の", 433, 433}, three{u"3", u"3", 2044, 2044, true}, dot{u".", u".", 1851, 1851, true}, five{u"5", u"5", 2044, 2044, true};
+        expect("latin word stays in one phrase", join({{u"うぃんどw", u"window", 1851, 1851}, s, no}), u"windowsの|");
+        expect("latin word and digits stay in one phrase", join({{u"いp", u"ip", 1920, 1920}, {u"ほね", u"hone", 1851, 1851}, three, no}), u"iphone3の|");
+        expect("decimal stays in one phrase", join({three, dot, five, {u"きろ", u"キロ", 2011, 2011}}), u"3.5キロ|");
+        expect("period after a number still ends the phrase", join({three, dot, {u"はしる", u"走る", 837, 837}}), u"3.|走る|");
+    }
+
+    {   // ローマ字のまま打った英字の語の文節は、書き方の違いを候補に出す (読みだけの変換では出ない)
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        lc.set_keep(32);   // 遅い機械で前の方が先に固定されないように
+        keys(lc, "excelnofairuwohiraku{sp}");
+        const auto cs = lc.view().cands;
+        for (const char16_t* x : {u"Excelの", u"EXCELの"})
+            if (std::find(cs.begin(), cs.end(), x) == cs.end()) { printf("FAIL latin phrase cands: no %s in [%s]\n", u8(x).c_str(), u8(segs_of(lc.view())).c_str()); failures++; }
+            else printf("ok   latin phrase cands: %s\n", u8(x).c_str());
+    }
+
     // ---- 変換と文節
     auto t0 = std::chrono::steady_clock::now();
     keys(c, "kyouhaiitenkidesune{sp}");
@@ -1403,6 +1432,17 @@ int main(int argc, char** argv) {
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
     keys(c, "{enter}");
     expect("commit", c.take_commit(), u"今日はいい天気ですね");
+
+    {   // 付属語の付いた文節でも、候補を最後まで送ると、その読みの辞書の語が全部出る
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        keys(lc, "akiraha{sp}");
+        for (int i = 0; i < 40; i++) keys(lc, "{pgdn}");
+        const auto& cs = lc.view().cands;
+        for (const char16_t* x : {u"亮は", u"享は"})
+            if (std::find(cs.begin(), cs.end(), x) == cs.end()) { printf("FAIL more cands: no %s in %zu\n", u8(x).c_str(), cs.size()); failures++; }
+            else printf("ok   more cands: %s\n", u8(x).c_str());
+    }
 
     keys(c, "watashihagakuseidesu{sp}");
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
@@ -1414,6 +1454,14 @@ int main(int argc, char** argv) {
     expect("back to input", c.view().text, u"わたしはがくせいです");
     keys(c, "{esc}");
 
+    {   // 伸び縮みさせて元の区切りに戻したら、表記も元に戻る (公園を|散歩する → 公演を|散歩する になっていた)
+        Composer lc(&conv, nullptr, nullptr);
+        lc.options.private_mode = true;
+        keys(lc, "kouennwosannposuru{sp}");
+        const u16 before = lc.view().text;
+        keys(lc, "{S-left}{S-right}");
+        expect("resize and back restores the text", lc.view().text, before);
+    }
     // Shift+← で文節を縮める
     keys(c, "kaisyanidenwasuru{sp}");
     printf("     phrases: %s\n", u8(segs_of(c.view())).c_str());
@@ -1621,6 +1669,11 @@ int main(int argc, char** argv) {
     printf("     hold commit: %s\n", u8(all).c_str());
     if (all.size() < 15) { printf("FAIL hold commit lost the head\n"); failures++; }
     expect("hold commit keeps the whole reading", c.undoable().second, u"きょうはいいてんきですねさんぽにいきたいけどあめがふりそうです");
+    // 固定は語の切れ目で少しずつ進むが、文節は付属語の手前で切れない (台風|が|築いて|いる)
+    keys(c, "asitanokaiginosiryouwozyunnbisuruhituyougaarimasu{sp}");
+    expect("hold: phrases keep their particles", segs_of(c.view()), u"[明日の]|会議の資料を|準備する|必要が|あります");
+    keys(c, "{esc}{esc}{esc}");
+    c.take_commit();
     // 読みを消し切って固定した文だけになっても、空白で文を失わない
     keys(c, "kyouhaiitenkidesunesanponiikitaikedoamegafurisoudesu{bs}{bs}{bs}{bs}{bs}{bs}{bs}{bs}{sp}");
     if (c.view().text.empty()) { printf("FAIL space with only the held part\n"); failures++; }
@@ -4105,7 +4158,7 @@ int main(int argc, char** argv) {
         for (const bool mouse : {false, true}) {
             Composer pc(&rc, nullptr, nullptr);
             pc.options.cand_tree = true;
-            keys(pc, "kokodehakimonowonugu{sp}{right}");
+            keys(pc, "kokodehakimonowonugu{sp}");
             const u16 fork = u"履物を";
             for (int i = 0; i < 8 && pc.view().text.find(fork) == u16::npos; i++) keys(pc, "{sp}");
             if (pc.view().text.find(fork) == u16::npos) { printf("FAIL fork ref: no fork [%s]\n", u8(segs_of(pc.view())).c_str()); failures++; }
@@ -4115,6 +4168,14 @@ int main(int argc, char** argv) {
             else keys(pc, "{up}");
             if (pc.view().spans.size() == n + 1 && pc.view().text.find(fork) == u16::npos) printf("ok   leave the fork (%s): %s\n", mouse ? "mouse" : "key", u8(segs_of(pc.view())).c_str());
             else { printf("FAIL leave the fork (%s): %s\n", mouse ? "mouse" : "key", u8(segs_of(pc.view())).c_str()); failures++; }
+        }
+    }
+
+    {   // 用言を受ける の・ん は前の文節に付ける (走る|のが・思う|んだ)
+        for (const auto& t : {std::pair<const char16_t*, const char16_t*>{u"はしるのがすき", u"走るのが|好き|"}, {u"もうねるんだけど", u"もう|寝るんだけど|"}}) {
+            u16 got;
+            for (auto& p : group_phrases(conv.convert(u"", t.first, 3).words)) got += p.surface + u"|";
+            expect("nominalizer joins the verb", got, t.second);
         }
     }
 
