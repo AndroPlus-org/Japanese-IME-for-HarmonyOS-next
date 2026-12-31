@@ -1356,6 +1356,7 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     if (hit.empty()) return;
     const u16 x = hit + suffix;
     if (keep_first && !cands.empty() && cands[0] == x) return;
+    const bool top = !cands.empty() && cands[0] == x;   // もう 1 位 (LINE・YouTube) なら 2 番目に下げない
     auto it = std::find(cands.begin(), cands.end(), x);
     if (it != cands.end()) cands.erase(it);
     u16 keys;
@@ -1363,7 +1364,7 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     u16 bare;
     for (char16_t c : hit) if (c != u' ') bare += c;
     const bool exact = keys == bare && std::any_of(keys.begin(), keys.end(), [](char16_t c) { return c >= u'A' && c <= u'Z'; });
-    const size_t at = keep_first ? 1 : (exact ? 0 : 1);
+    const size_t at = !keep_first && (exact || top) ? 0 : 1;
     cands.insert(cands.begin() + long(std::min(at, cands.size())), x);
     if (exact && !keep_first) live_top_ = hit;
     if (keep_hit) fixed_extras.push_back(x);
@@ -2109,8 +2110,16 @@ void Composer::simulate_raw(u16& sim, std::vector<int32_t>& span) const {
             continue;
         }
         k++;
+        const u16 held = rom.pending() + lk;
         Romaji::Result r = rom.process(lk);
-        emit(r.committed, rom.pending().empty() ? k : k - 1);
+        // かなにならずに英字のまま出た字 (channelwo の l) は、その字のキーで決まったことにする。続くかな (を) と同じキーにすると、
+        // 英字の語の終わりがかなの区切りに合わず、channelwo のように助詞まで英字で残る
+        size_t lit = 0;
+        while (lit + 1 < held.size() && lit < r.committed.size() && r.committed[lit] == held[lit] && is_lower(held[lit])) {
+            emit(u16(1, held[lit]), k - int(held.size()) + int(lit) + 1);
+            lit++;
+        }
+        emit(r.committed.substr(lit), rom.pending().empty() ? k : k - 1);
     }
     emit(rom.flush(), k);
 }
