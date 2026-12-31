@@ -26,8 +26,8 @@ android {
         applicationId = "com.shunti.japaneseime.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.4.1"
+        versionCode = 17
+        versionName = "1.4.2"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     // リリースの署名: android/keystore.properties (git には入れない) があれば使う
@@ -120,7 +120,7 @@ dependencies {
 }
 
 // ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
-val forkBuild = 26   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
+val forkBuild = 6   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
 android {
     defaultConfig {
         applicationId = "jp.androplus.japaneseime"

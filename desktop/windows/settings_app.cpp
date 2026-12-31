@@ -26,6 +26,8 @@
 #include "../core/backup.h"
 #include "../core/clip_rules.h"
 #include "../core/flow.h"
+#include "../core/layout.h"
+#include "../core/layout_import.h"
 #include "../core/settings.h"
 #include "../core/store.h"
 #include "../core/text.h"
@@ -42,7 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.3";
+constexpr wchar_t VERSION[] = L"1.0.4.1";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -466,8 +468,8 @@ void open_theme_editor();
 // ---- カテゴリ (左の一覧)。項目は全部 g_page の子として作っておき、選んだカテゴリの分だけを見せる ----
 enum Page { PAGE_INPUT, PAGE_CONVERT, PAGE_CANDS, PAGE_LOOK, PAGE_KEYS, PAGE_LAYOUT, PAGE_ROMAJI, PAGE_APPS, PAGE_LEARN, PAGE_VOICE, PAGE_ABOUT, PAGE_COUNT };
 struct PageName { int text; wchar_t icon; };   // 文言の番号と、絵の字 (Segoe Fluent Icons・Segoe MDL2 Assets)
-const PageName PAGES[PAGE_COUNT] = {{50, 0xE70F}, {32, 0xE8AB}, {418, 0xE8FD}, {419, 0xE790}, {72, 0xE8D7}, {420, 0xE765},
-                                    {421, 0xE8D2}, {422, 0xE71D}, {423, 0xE82D}, {424, 0xE720}, {425, 0xE946}};
+const PageName PAGES[PAGE_COUNT] = {{50, 0xE70F}, {32, 0xE8AB}, {9077, 0xE8FD}, {9078, 0xE790}, {72, 0xE8D7}, {9079, 0xE765},
+                                    {9080, 0xE8D2}, {9081, 0xE71D}, {9082, 0xE82D}, {9083, 0xE720}, {9084, 0xE946}};
 int g_page_now = PAGE_INPUT;       // 見せているカテゴリ
 int g_page_to = PAGE_INPUT;        // 項目を足しているカテゴリ (into)
 int g_page_y[PAGE_COUNT] = {};     // カテゴリごとの、次の項目を置く高さ
@@ -1652,7 +1654,7 @@ void open_dict_sync(HWND owner) {
 // 記号ごとの全角/半角・テンキー・候補の数・無変換キー・再変換・プライベート・ローマ字の表・辞書の書き出し
 const wchar_t SYMS[] = L"!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 enum { ADV_SYM0 = 500, ADV_NUMPAD = 600, ADV_PAGE, ADV_APPOPEN, ADV_PRIVATE, ADV_ROMAJI, ADV_EXPORT, ADV_TYPOLV, ADV_CTXL, ADV_CTXR,
-       ADV_KEYMAP = 710, ADV_LAYOUT = 711, ADV_LAYOUT_NOTE = 712, ADV_LTHUMBS = 713, ADV_LCONT, ADV_LTAP, ADV_LREP, ADV_RLIST = 720, ADV_RKEY, ADV_RKANA, ADV_RADD, ADV_RDEL, ADV_ALIST = 730, ADV_ATOGGLE, ADV_ADEL, ADV_THEME = 740, ADV_ICON, ADV_STRIP, ADV_THEME_EDIT,
+       ADV_KEYMAP = 710, ADV_LAYOUT = 711, ADV_LAYOUT_NOTE = 712, ADV_LTHUMBS = 713, ADV_LCONT, ADV_LTAP, ADV_LREP, ADV_LADD, ADV_RLIST = 720, ADV_RKEY, ADV_RKANA, ADV_RADD, ADV_RDEL, ADV_ALIST = 730, ADV_ATOGGLE, ADV_ADEL, ADV_THEME = 740, ADV_ICON, ADV_STRIP, ADV_THEME_EDIT,
        ADV_SLIST = 800, ADV_SKEY, ADV_SFUNC, ADV_SADD, ADV_SCHG, ADV_SDEL, ADV_SUP, ADV_SDOWN, ADV_SRESET, ADV_SKIND,
        ADV_DATETOP = 750, ADV_DATEPAREN };
 // キー割り当ての型 (Google 日本語入力 = Mozc の keymap と同じ字)
@@ -1661,7 +1663,7 @@ const std::vector<Keymap>& keymaps() {
     static const std::vector<Keymap> KEYMAPS = {{"msime", L"MS-IME"}, {"atok", L"ATOK"}, {"kotoeri", T(17)}};
     return KEYMAPS;
 }
-// キー配列: 置いてある layout_<id>.tsv を全部 (設定のフォルダ → インストール先)。名前・作者・公式ページは表の #! の行から
+// キー配列: 置いてある layout_<id>.bnz・.tsv を全部 (設定のフォルダ → インストール先)。名前・作者・公式ページは表の #! の行から
 struct LayoutEntry { std::string id; std::wstring name, note; bool thumbs = false; };   // thumbs: 親指シフトの配列 (表に lthumb・rthumb がある)
 HWND g_lthumb_label = nullptr, g_lother = nullptr;
 HWND g_alist = nullptr;   // ソフトごとの日本語入力の一覧
@@ -1677,14 +1679,16 @@ void load_layouts() {
         std::error_code ec;
         for (auto& de : std::filesystem::directory_iterator(dir, ec)) {
             const std::wstring fn = de.path().filename().wstring();
-            if (fn.size() < 12 || fn.compare(0, 7, L"layout_") != 0 || de.path().extension() != L".tsv") continue;
+            const std::wstring ext = de.path().extension().wstring();
+            if (fn.size() < 12 || fn.compare(0, 7, L"layout_") != 0 || (ext != L".tsv" && ext != L".bnz")) continue;
             const std::wstring idw = fn.substr(7, fn.size() - 11);
             const std::string id(idw.begin(), idw.end());
             bool dup = false;
             for (auto& f : found) dup = dup || f.id == id;
             if (dup) continue;   // 設定のフォルダに同じ名前があればそちら
-            std::string t;
-            if (!read_file(de.path(), t)) continue;
+            std::string t;   // .bnz (+ .txt) は表に直してから名前などを読む
+            auto rd = [&](const std::string& f, std::string& out) { return read_file(dir / std::wstring(f.begin(), f.end()), out); };
+            if (!load_layout_files(rd, id, t)) continue;
             LayoutEntry e{id, idw, L""};
             std::wstring author, url;
             size_t i = 0;
@@ -1762,8 +1766,8 @@ void layout_relayout() {
     }
     place(GetDlgItem(g_page, ADV_LREP), PX, 0, PW, 22, any);
     if (any) y += 32;
-    place(g_lother, PX, 0, PW, 38, true);
-    g_page_y[PAGE_LAYOUT] = y + 46;
+    place(g_lother, PX, 0, 180, 25, true);
+    g_page_y[PAGE_LAYOUT] = y + 35;
     if (g_page_now == PAGE_LAYOUT) page_resized();
 }
 
@@ -1811,6 +1815,90 @@ void adv_save(bool private_clicked = false) {
     if (!save_settings(g_dir / L"settings.json", g_s))
         MessageBoxW(g_wnd, T(12), L"shunti IME", MB_ICONWARNING);
 }
+
+// 配列のファイルを足す: shunti IME の表 (.tsv) のほか、やまぶき・紅皿 (.yab・.bnz)・DvorakJ・Google 日本語入力のローマ字テーブルを
+// 表に直し (core/layout_import)、読めるか確かめてから設定のフォルダに layout_my_<名前>.tsv で書く
+void layout_add() {
+    wchar_t path[MAX_PATH] = L"";
+    const std::wstring filter = std::wstring(T(420)) + L'\0' + L"*.tsv;*.yab;*.bnz;*.txt" + L'\0' + L'\0';
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_wnd;
+    of.lpstrFilter = filter.c_str();
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&of)) return;
+    std::string raw;
+    if (!read_file(path, raw)) {
+        MessageBoxW(g_wnd, T(14), T(13), MB_ICONWARNING);
+        return;
+    }
+    // やまぶき・紅皿は UTF-8、DvorakJ やほかの古い配布物は Shift_JIS のことがある: UTF-8 として読めなければ Shift_JIS
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(), int(raw.size()), nullptr, 0) <= 0 && !raw.empty()) {
+        const int n = MultiByteToWideChar(932, 0, raw.data(), int(raw.size()), nullptr, 0);
+        std::wstring w(size_t(std::max(n, 0)), L'\0');
+        if (n > 0) MultiByteToWideChar(932, 0, raw.data(), int(raw.size()), w.data(), n);
+        raw = to_utf8(U(w));
+    }
+    std::wstring stem = fs::path(path).stem().wstring();
+    if (stem.compare(0, 7, L"layout_") == 0) stem = stem.substr(7);
+    LayoutImport imp;
+    std::string err;
+    Layout check;
+    if (!import_layout(raw, to_utf8(U(stem)), imp, err) || !check.load(imp.tsv, &err) || !check.loaded()) {
+        MessageBoxW(g_wnd, (std::wstring(T(419)) + L"\n" + W8(err)).c_str(), L"shunti IME", MB_ICONWARNING);
+        return;
+    }
+    // 表の名前 (id) は英数字だけで作る (日本語のファイル名は、同じ名前のものを上書きできるように名前から短い印を作る)。
+    // 入っている配列 (nicola など) を隠さないよう my_ を付ける
+    std::string id;
+    for (wchar_t c : stem) {
+        if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'_' || c == L'-') id += char(c);
+        else if (c >= L'A' && c <= L'Z') id += char(c + 32);
+    }
+    if (id.size() < stem.size()) {
+        uint32_t h = 2166136261u;
+        for (wchar_t c : stem) { h ^= uint32_t(c); h *= 16777619u; }
+        char hex[16];
+        snprintf(hex, sizeof(hex), "%06x", h & 0xFFFFFFu);
+        id += (id.empty() ? "" : "_") + std::string(hex);
+    }
+    id = "my_" + id;
+    // できるだけ広く使われている形のまま置く: やまぶき・紅皿は .bnz、ローマ字テーブルは .txt (名前を書いた .bnz と組)。
+    // DvorakJ は書き直す処理がまだ無いので shunti IME の表 (.tsv)。同じ名前の別の形は消す (.bnz が先に読まれるため)
+    const std::wstring base = (g_dir / (L"layout_" + std::wstring(id.begin(), id.end()))).wstring();
+    std::error_code rm;
+    for (const wchar_t* ext : {L".bnz", L".txt", L".tsv"}) fs::remove(base + ext, rm);
+    auto write = [](const std::wstring& file, const std::string& text) {
+        std::ofstream o(file, std::ios::binary);
+        o << text;
+        o.close();
+        return bool(o);
+    };
+    bool ok;
+    if (imp.format == "yab") {
+        ok = write(base + L".bnz", raw);
+    } else if (imp.format == "romaji") {
+        ok = write(base + L".txt", raw) &&
+             write(base + L".bnz", "[配列]\r\n名称=" + to_utf8(U(stem)) + "\r\n種類=ローマ字\r\n");
+    } else {
+        ok = write(base + L".tsv", imp.tsv);
+    }
+    if (!ok) {
+        MessageBoxW(g_wnd, T(14), T(13), MB_ICONWARNING);
+        return;
+    }
+    load_layouts();
+    HWND cb = GetDlgItem(g_page, ADV_LAYOUT);
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    for (auto& l : g_layouts) SendMessageW(cb, CB_ADDSTRING, 0, LPARAM(l.name.c_str()));
+    g_s.layout = id;
+    SendMessageW(cb, CB_SETCURSEL, WPARAM(layout_index(id)), 0);
+    adv_save();
+    layout_relayout();
+}
+
 
 void open_romaji_table() {
     fs::path p = g_dir / L"romaji.tsv";
@@ -2720,6 +2808,7 @@ bool adv_command(int id, int code) {
     else if (id == ADV_ROMAJI) open_romaji_table();
     else if ((id == ADV_LAYOUT || id == ADV_LTHUMBS) && code == CBN_SELCHANGE) { adv_save(); layout_relayout(); }
     else if ((id == ADV_LCONT || id == ADV_LTAP || id == ADV_LREP) && code == BN_CLICKED) adv_save();
+    else if (id == ADV_LADD && code == BN_CLICKED) layout_add();
     else if (id == ADV_RADD) romaji_add();
     else if (id == ADV_RDEL) romaji_del();
     else if (id == ADV_ATOGGLE) app_toggle();
@@ -3571,22 +3660,22 @@ LRESULT CALLBACK try_sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR
 void build_input() {
     into(PAGE_INPUT);
     page_title(T(50));
-    section(T(428));
+    section(T(9087));
     choice(T(104), ID_PUNCT, {T(105), T(106), T(107), T(108)}, 120);
     toggle(T(194), ID_PUNCTCOMMIT);
     page_y() += 4;
-    hint(T(429));
+    hint(T(9088));
     page_y() -= 4;
     for (int i = 0; SYMS[i]; i++)
         make(L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP, PX + (i % 8) * 60, page_y() + (i / 8) * 30, 56, 27, ADV_SYM0 + i);
     page_y() += (int(wcslen(SYMS)) + 7) / 8 * 30 + 4;
-    section(T(430));
+    section(T(9089));
     toggle(T(109), ID_SPACE);
     toggle(T(160), ID_SPACELIT);
     toggle(T(110), ID_DIGITS);
     page_y() += 4;
     choice(T(51), ADV_NUMPAD, {T(52), T(53), T(54), T(313)});
-    section(T(431));
+    section(T(9090));
     toggle(T(161), ID_LATIN);
     toggle(T(163), ID_CAPS);
 }
@@ -3594,17 +3683,17 @@ void build_input() {
 void build_convert() {
     into(PAGE_CONVERT);
     page_title(T(32));
-    section(T(432));
+    section(T(9091));
     choice(T(101), ID_MODEL, {T(102), T(103), T(189), T(231), T(232)});
     choice(T(280), ID_DICT, {T(281), T(282)});   // 辞書 (2026-11-19。クリーン (PureXS2) のモデルはいつもクリーン辞書)
     section(T(112));
-    choice(T(446), ID_LIVEDISPLAY, {T(191), T(192), T(193)}, 120);
+    choice(T(9105), ID_LIVEDISPLAY, {T(191), T(192), T(193)}, 120);
     toggle(T(113), ID_LIVECOMMIT);
-    section(T(433));
+    section(T(9092));
     toggle(T(165), ID_TYPO);
     page_y() += 4;
-    choice(T(444), ADV_TYPOLV, {T(224), T(225), T(226)});   // 打ち間違いの直しの強さ (typo_bias_of。ユーザー 2026-11-06)
-    section(T(445));
+    choice(T(9103), ADV_TYPOLV, {T(224), T(225), T(226)});   // 打ち間違いの直しの強さ (typo_bias_of。ユーザー 2026-11-06)
+    section(T(9104));
     // 文脈を読む字数は数字で (0〜80。ユーザー 2026-11-06「自分で入力できるように」)
     make(L"STATIC", T(227), SS_CENTERIMAGE, PX, page_y(), PC - PX - 8, 24, 0);
     make(L"STATIC", T(228), SS_CENTERIMAGE, PC, page_y(), 24, 24, 0);
@@ -3617,13 +3706,13 @@ void build_convert() {
 
 void build_cands() {
     into(PAGE_CANDS);
-    page_title(T(418));
+    page_title(T(9077));
     toggle(T(111), ID_LIVE);
     toggle(T(159), ID_CANDTREE);
     toggle(T(284), ID_REPHRASE);
     toggle(T(285), ID_PROOF);
     // 日付の候補 (issue #92): 先頭に出す形と、曜日のカッコを全角に。並びは date_forms の番号 (先頭の「決めない」が -1)
-    section(T(434));
+    section(T(9093));
     choice(T(396), ADV_DATETOP, {T(397), L"2026年1月7日", L"2026年1月7日(木)", L"1月7日", L"1月7日(木)", L"1月7日(木曜日)",
                                  L"1/7", L"1/7(木)", L"2026/1/7", L"2026-1-7", L"令和8年1月7日", L"令和8年1月7日(木)", L"20260107", L"260107"});
     toggle(T(398), ADV_DATEPAREN);
@@ -3631,7 +3720,7 @@ void build_cands() {
 
 void build_look() {
     into(PAGE_LOOK);
-    page_title(T(419));
+    page_title(T(9078));
     choice(T(96), ADV_THEME, {T(97), T(98), T(99), T(343)});
     button(T(322), ADV_THEME_EDIT, PC, 162);
     page_y() += 40;
@@ -3678,13 +3767,13 @@ void build_keys() {
 
 void build_layout() {
     into(PAGE_LAYOUT);
-    page_title(T(420));
+    page_title(T(9079));
     load_layouts();
     {
-        HWND cb = choice(T(442), ADV_LAYOUT, {});
+        HWND cb = choice(T(9101), ADV_LAYOUT, {});
         for (auto& l : g_layouts) SendMessageW(cb, CB_ADDSTRING, 0, LPARAM(l.name.c_str()));
     }
-    hint(T(443));
+    hint(T(9102));
     g_layout_y = page_y();
     // 流儀の分かれる所 (配列ソフトの設定と同じ)。位置は layout_relayout が決める
     make(L"STATIC", L"", SS_NOPREFIX, PX, page_y(), PW, 20, ADV_LAYOUT_NOTE);
@@ -3693,14 +3782,13 @@ void build_layout() {
     toggle(T(67), ADV_LCONT);
     toggle(T(68), ADV_LTAP);
     toggle(T(69), ADV_LREP);
-    g_lother = make(L"STATIC", T(70), SS_NOPREFIX, PX, page_y(), PW, 38, 0);
-    SetPropW(g_lother, L"shunti_dim", reinterpret_cast<HANDLE>(1));
+    g_lother = make(L"BUTTON", T(418), WS_TABSTOP, PX, page_y(), 180, 25, ADV_LADD);
 }
 
 void build_romaji() {
     into(PAGE_ROMAJI);
-    page_title(T(421));
-    hint(T(440));
+    page_title(T(9080));
+    hint(T(9099));
     g_rlist = table_list(ADV_RLIST, 300, T(83), 230, T(84), 230);
     make(L"STATIC", T(85), SS_CENTERIMAGE, PX, page_y(), 44, 24, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, PX + 48, page_y() + 1, 110, 24, ADV_RKEY);
@@ -3714,11 +3802,11 @@ void build_romaji() {
 
 void build_apps() {
     into(PAGE_APPS);
-    page_title(T(422));
+    page_title(T(9081));
     choice(T(56), ADV_APPOPEN, {T(57), T(58)});
     // ソフトごとの日本語入力のオン・オフ (ソフトを閉じたときの状態を覚えて、次に起動したとき戻す。ユーザー 2026-10-20)
     section(T(87));
-    hint(T(441));
+    hint(T(9100));
     g_alist = table_list(ADV_ALIST, 280, T(88), 350, T(89), 120);
     button(T(90), ADV_ATOGGLE, PX, 170);
     button(T(91), ADV_ADEL, PX + 178, 130);
@@ -3728,7 +3816,7 @@ void build_apps() {
 
 void build_learn() {
     into(PAGE_LEARN);
-    page_title(T(423));
+    page_title(T(9082));
     // ユーザー辞書は「辞書の管理」の窓にまとめた (登録・ファイルから登録・パック。2026-11-18 ユーザー)
     section(T(13));
     button(T(252), ID_DICTMGR, PX, 190);
@@ -3740,7 +3828,7 @@ void build_learn() {
     toggle(T(312), ID_INFERREAD);  // 読みを推し量って覚える (既定はオン)
     toggle(T(60), ADV_PRIVATE);
     // 消去は期間を選んで (全期間なら全部。2026-11-06 ユーザー)
-    section(T(435));
+    section(T(9094));
     combo(PX, page_y() + 1, 100, ID_RECENT_SPAN, {T(168), T(169), T(170), T(171), T(172), T(173), T(217)});
     select(ID_RECENT_SPAN, 1);
     button(T(174), ID_RECENT_FORGET, PX + 108, 180);
@@ -3750,8 +3838,8 @@ void build_learn() {
 
 void build_voice() {
     into(PAGE_VOICE);
-    page_title(T(424));
-    section(T(436));
+    page_title(T(9083));
+    section(T(9095));
     toggle(T(399), ID_VOICEON);     // 音声入力を使う (12/28)
     toggle(T(303), ID_VOICEAUTO);   // 声の入力: 無音で自動確定 (12/09)
     page_y() += 4;
@@ -3759,7 +3847,7 @@ void build_voice() {
     toggle(T(305), ID_VOICELEARN);  // 声の入力の学習 (β、12/09)
     button(T(306), ID_VOICERESET, PX, 170);
     page_y() += 36;
-    section(T(437));
+    section(T(9096));
     toggle(T(216), ID_CLIPHIST);
     button(T(373), ID_CLIPRULES, PX, 170);   // クリップボードの書き換え (12/26)
     page_y() += 34;
@@ -3767,12 +3855,12 @@ void build_voice() {
 
 void build_about() {
     into(PAGE_ABOUT);
-    page_title(T(425));
-    section(T(438));
+    page_title(T(9084));
+    section(T(9097));
     button(T(415), ID_EXPORT, PX, 150);   // 設定を書き出す… (12/29)
     button(T(416), ID_IMPORT, PX + 158, 150);   // 設定を読み込む…
     page_y() += 36;
-    section(T(439));
+    section(T(9098));
     std::wstring about = std::wstring(L"shunti IME ") + VERSION;
 #ifdef SHUNTI_INPUT_LOG
     about += T(126);
@@ -3808,7 +3896,7 @@ void build() {
     build_voice();
     build_about();
     g_wnd = top;
-    make(L"STATIC", T(426), SS_NOPREFIX | SS_CENTERIMAGE, 0, 0, 80, 20, ID_TRYLABEL);
+    make(L"STATIC", T(9085), SS_NOPREFIX | SS_CENTERIMAGE, 0, 0, 80, 20, ID_TRYLABEL);
     SetWindowSubclass(make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 0, 0, 100, 24, ID_TRY), try_sub, 3, 0);
     show_settings();
     show_advanced_settings();
@@ -3953,7 +4041,7 @@ LRESULT CALLBACK try_sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR, DWORD_PTR
         HGDIOBJ of = SelectObject(dc, g_font);
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, high_contrast() ? GetSysColor(COLOR_GRAYTEXT) : mix_color(content_text(), content_color(), 100));
-        DrawTextW(dc, T(427), -1, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+        DrawTextW(dc, T(9086), -1, &rc, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
         SelectObject(dc, of);
         ReleaseDC(h, dc);
     }
