@@ -1884,11 +1884,9 @@ class InputHandler(
             if (ai.glideAlts.isNotEmpty() && composingText == ai.glideAltComp) {
                 for (t in ai.glideAlts) if (t != cands.firstOrNull() && sg.none { it.second == t }) sg.add(10 to t)
             }
-            val kindOrder = sg.map { it.first }.distinct()
             val use = settings.suggestUse
             val hidden = Suppressed.filterAny(sg.map { it.second }).toHashSet()
-            suggestions = sg.filter { renderable(it.second) && it.second in hidden }.distinctBy { it.second }
-                .sortedWith(compareBy<Pair<Int, String>>({ kindOrder.indexOf(it.first) }, { -(use[it.second] ?: 0) })).take(12)
+            suggestions = Brackets.orderSuggestions(brackets, sg.filter { renderable(it.second) && it.second in hidden }.distinctBy { it.second }, use)
         } else {
             suggestions = emptyList()
         }
