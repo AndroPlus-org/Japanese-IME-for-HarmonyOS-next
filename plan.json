@@ -98,9 +98,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/26-win-settings",
       "sha": "9b5e42aaf831a304748966040c344b3d7654e2c9"
+    },
+    {
+      "number": 135,
+      "title": "英単語が「ぃね」「ヨウツベ」になる・英単語の後の「を」がローマ字のまま残るのを直す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/135",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/27-latin-top",
+      "sha": "03321c03845130a0aced485b49d8230eec017907"
     }
   ],
   "conflicts": [],
-  "content_key": "0e8223092a6918e8f8bbc2ac1e83fe95a374856dee8314fdd68a11ddcf6e82cc",
-  "android_key": "a1b25dce29850dfcb2a1217f5115ebef0f52c73bbe7186b7a5c515d0bbdafc5e"
+  "content_key": "90c6a81d129da6841fe8461222b6cddd21837a4f76500e1917f29e4c453f9b5d",
+  "android_key": "677847870acde836d528cbd1794161e178b3ad2ad28a294873eadd741cdfff98"
 }
