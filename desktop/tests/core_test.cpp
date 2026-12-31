@@ -3743,6 +3743,22 @@ int main(int argc, char** argv) {
         const auto& c2 = s.view().cands;
         if (c2.size() >= 2 && (c2[0] == u"OpenAI" || c2[1] == u"OpenAI")) printf("ok   dict latin word top 2: %s / %s\n", u8(c2[0]).c_str(), u8(c2[1]).c_str());
         else { printf("FAIL dict latin word not 2nd (%d cands)\n", int(c2.size())); failures++; }
+        const auto first = [&](const char* typed, const u16& want) {   // 変換した 1 位の文
+            s.cancel();
+            keys(s, typed);
+            keys(s, "{sp}");
+            const u16 got = s.view().text;
+            if (got == want) printf("ok   latin first %s\n", typed);
+            else { printf("FAIL latin first %s: got [%s]\n", typed, u8(got).c_str()); failures++; }
+        };
+        first("line", u"LINE");   // もう 1 位の英字の語は 2 番目に下げない (ぃね・ヨウツベ にならない)
+        first("youtube", u"YouTube");
+        conv.set_latin_mid2(true);   // 今のモデルでアプリが使う設定
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+        first("reactnohookwokakikaeta", u"reactのhookを書き換えた");   // かなにならなかった k は「を」と別のキー (hookwo を残さない)
+        s.cancel();
+        conv.set_latin_mid2(false);
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
         keys(s, "{esc}");
         keys(s, "openainohougaii");   // 文の途中の英字の語: キーの並びを渡して網に入れる (順位はモデル次第なので表示だけ)
         {
@@ -3752,6 +3768,26 @@ int main(int argc, char** argv) {
             printf("     probe openai in sentence: 1st %s, OpenAI at %d\n", c3.empty() ? "" : u8(c3[0]).c_str(), at);
         }
         keys(s, "{esc}");
+    }
+
+    {   // ---- xn (ん)・gwo・kwo の綴りがあっても、英単語の終わりなら助詞を分ける。「ん」のつもりの xn はそのまま
+        conv.set_latin_mid2(true);   // 今のモデルでアプリが使う設定
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+        Composer s(&conv, &learning, &dict);
+        s.options.private_mode = true;
+        const std::pair<const char*, const char16_t*> all[] = {
+            {"tomodachinoblogwoyonda", u"友達のblogを読んだ"}, {"dropboxnoyouryou", u"dropboxの容量"}, {"dxnosuishin", u"dxの推進"},
+            {"taxniwotoru", u"単位を取る"}, {"nimaxnenn", u"2万円"}, {"kwo-ta-", u"クォーター"}};
+        for (auto& [typed, want] : all) {
+            keys(s, typed);
+            keys(s, "{sp}");
+            const u16 got = s.view().text;
+            if (got == want) printf("ok   word end %s\n", typed);
+            else { printf("FAIL word end %s: got [%s]\n", typed, u8(got).c_str()); failures++; }
+            s.cancel();
+        }
+        conv.set_latin_mid2(false);
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
     }
 
     // ---- 打ちすぎた字を消してもキーの並びを使い続ける (英字が出なくならない) / 長く打っても前の打ち間違いの直しが消えない
