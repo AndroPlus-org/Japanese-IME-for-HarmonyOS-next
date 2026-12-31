@@ -384,6 +384,9 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     fun canProduce(reading: String, surface: String): Boolean =
         reading.isNotEmpty() && surface.isNotEmpty() && convertNow("", reading, 30).cands.contains(surface)
 
+    /** 綴り (小文字) の辞書の英字の語の書き方 (openai → OpenAI)。無ければ空 */
+    fun latinWord(key: String): String = engine.latinWord(key)
+
     fun hasWord(reading: String, surface: String): Boolean =
         reading.isNotEmpty() && surface.isNotEmpty() && engine.hasWord(reading, surface)
 

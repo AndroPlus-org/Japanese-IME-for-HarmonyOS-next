@@ -110,25 +110,9 @@ class InputHandler(
     /** 読み kana に合う打ったキーの並び (読みの字ごとの「その字までのキーの数」つき)。読みに英字が残るときだけ (PC の prime_keys と同じ) */
     fun keysFor(kana: String): Pair<String, IntArray>? {
         if (!keysValid || rawKeys.isEmpty() || kana.none { it in 'a'..'z' || it in 'A'..'Z' }) return null
-        val conv = JapaneseConverter(tables.ROMAJI_TABLE)
-        val sim = StringBuilder()
-        val span = ArrayList<Int>()
-        var k = 0
-        for (ch in rawKeys) {
-            val lk = ch.lowercaseChar()
-            if (lk in 'a'..'z' || lk == '-' || lk == '\'') {
-                k++
-                val r = conv.processKey(ch.toString())
-                val end = if (conv.pending().isEmpty()) k else k - 1
-                for (c in r.committed) { sim.append(c); span.add(end) }
-            } else {
-                for (c in conv.flushPending()) { sim.append(c); span.add(k) }
-                k++
-                sim.append(ch); span.add(k)
-            }
-        }
-        for (c in conv.flushPending()) { sim.append(c); span.add(k) }
-        val s = sim.toString()
+        val sim = TypedLatin.simulate(rawKeys, JapaneseConverter(tables.ROMAJI_TABLE))
+        val s = sim.kana
+        val span = sim.ends
         val off = when {
             s.startsWith(kana) -> 0
             s.endsWith(kana) -> s.length - kana.length
@@ -137,6 +121,13 @@ class InputHandler(
         val ks = if (off == 0) 0 else span[off - 1]
         val ke = span[off + kana.length - 1]
         return rawKeys.substring(ks, ke) to IntArray(kana.length) { span[off + it] - ks }
+    }
+
+    /** 読み kana の from 字目から to 字目の前までを、打った英字のまま候補に足す (いめ → IME・ime)。tail = その後ろの付属語 */
+    private fun addTypedLatin(cands: MutableList<String>, kana: String, from: Int, to: Int, tail: String = "") {
+        if (!keysValid || rawKeys.length < 2) return
+        val keys = TypedLatin.keys(rawKeys.toString(), TypedLatin.simulate(rawKeys, JapaneseConverter(tables.ROMAJI_TABLE)), kana, from, to)
+        if (keys.isNotEmpty()) TypedLatin.add(cands, keys, host.ai?.latinWord(keys.lowercase()) ?: "", tail)
     }
 
     /** まだかなに決まっていないローマ字 (QWERTY) */
@@ -1299,6 +1290,8 @@ class InputHandler(
             addUnique(x)
             if (BunsetsuExtras.isSuggestionKindNonLearning(kind, x, aiTop, seg)) nonLearning.add(x)
         }
+        val from = bSegs.take(i).sumOf { it.length }
+        addTypedLatin(out, bSegs.joinToString(""), from, from + head.length, tail)
         // 学習した順 (文節の読みで。モデルの 1 位を覆さない範囲で)
         var list = ArrayList(learning.applyLearnedOrder(seg, out))
         // 準候補も末尾に
@@ -1864,6 +1857,7 @@ class InputHandler(
         for (e in (tables.EMOJI_MAP[target] ?: emptyList()) + (tables.KAOMOJI_MAP[target] ?: emptyList())) {
             if (e !in cands) cands.add(e)
         }
+        addTypedLatin(cands, composingText, 0, target.length)
         cands = ArrayList(learning.applyLearnedOrder(target, cands))
         // 提案: 候補に混ぜず分ける (エンジンの提案 + こちらの日付・括弧・絵文字・顔文字)。候補からは外す
         if (settings.separateSuggest && ai != null) {

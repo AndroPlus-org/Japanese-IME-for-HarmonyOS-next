@@ -96,6 +96,9 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
     fun complete(prefix: String, max: Int = 3, maxExtra: Int = 6): List<String> =
         if (handle == 0L || prefix.isEmpty()) emptyList() else nativeComplete(handle, prefix, maxExtra, max).toList()
 
+    /** 綴り (小文字) の辞書の英字の語の書き方。無ければ空 (辞書を読むだけ。どのスレッドからでもよい) */
+    fun latinWord(key: String): String = if (handle == 0L || key.isEmpty()) "" else nativeLatinWord(handle, key)
+
     fun hasWord(reading: String, surface: String): Boolean =
         if (handle == 0L || reading.isEmpty() || surface.isEmpty()) false else nativeHasWord(handle, reading, surface)
 
@@ -172,6 +175,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         @JvmStatic private external fun nativePhraseEnds(h: Long, kana: String, top: String): IntArray
         @JvmStatic private external fun nativeUserClear(h: Long)
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeLatinWord(h: Long, key: String): String
         @JvmStatic private external fun nativeHasWord(h: Long, reading: String, surface: String): Boolean
         @JvmStatic private external fun nativeAiSet(h: Long, path: String)
         @JvmStatic private external fun nativeAiLearn(h: Long, ctx: String, reading: String, text: String): Float
