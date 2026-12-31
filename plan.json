@@ -101,7 +101,7 @@
     },
     {
       "number": 135,
-      "title": "英単語が「ぃね」「ヨウツベ」になる・英単語の後の「を」がローマ字のまま残るのを直す",
+      "title": "英単語が「ぃね」「ヨウツベ」になる・後ろの「を」がローマ字のまま残る・「週一」が「週位置」になるのを直す",
       "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/135",
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/27-latin-top",
