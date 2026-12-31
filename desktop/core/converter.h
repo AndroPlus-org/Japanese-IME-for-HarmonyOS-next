@@ -108,6 +108,8 @@ public:
     std::vector<u16> path_variants(const u16& reading, const u16& text) const;
     // 確定した文になる経路のうちコストのいちばん低いものの語 (読み・表記・品詞)。経路が無ければ空
     std::vector<Word> path_pos(const u16& reading, const u16& text) const;
+    // 読みがちょうど reading の辞書の語 (よく使う順)
+    std::vector<u16> words_of(const u16& reading, int max) const;
     u16 latin_word(const u16& key) const;
     std::vector<u16> readings_of(const u16& text) const;   // 表記の読みの候補を辞書から推し量る (再変換)。先頭がいちばん安い道。読めない漢字があれば空
     bool has_word(const u16& reading, const u16& surface) const;   // 読み・表記の語が辞書にあるか   // 綴り (小文字) の辞書の英字の語の表記 (無ければ空)
@@ -117,8 +119,6 @@ public:
     // costs = 語のコストと左とのつながりのコストの和 (小さいほど合う。kkc_complete_next)
     std::vector<u16> complete_next(const u16& prefix, const std::vector<u16>& next, int max, int max_extra = 6, int left = 0,
                                    std::vector<int32_t>* costs = nullptr);
-    // 読みがちょうど reading の辞書の語 (よく使う順)
-    std::vector<u16> words_of(const u16& reading, int max) const;
     // ユーザー辞書の語を網に入れ直す (前の分は消す)
     int set_user_words(const std::vector<UserDict::Form>& forms, int bonus = 800);
     // AI学習 (設定、既定オフ): 確定した文から、変換の点に上乗せする小さいモデルを育てる (engine.h の kkc_romance_*)。

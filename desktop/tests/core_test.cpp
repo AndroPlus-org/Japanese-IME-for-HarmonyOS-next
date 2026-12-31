@@ -21,6 +21,7 @@
 #include "../core/datetime.h"
 #include "../core/layout.h"
 #include "../core/meanings.h"
+#include "../core/layout_import.h"
 #include "../core/pos_classes.h"
 #include "../core/romaji.h"
 #include "../core/settings.h"
@@ -99,6 +100,20 @@ static u16 segs_of(const View& v) {
         if (sp.kind == SpanKind::Focused) o += u"]";
     }
     return o;
+}
+
+// 同梱の配列 (desktop/layouts の <名前>.bnz と .txt) を表に直して読む。name は古い形の名前 (dvorak.tsv) でもよい
+static std::string layout_text(const fs::path& dir, std::string name) {
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, ".tsv") == 0) name.resize(name.size() - 4);
+    std::string t;
+    auto rd = [&](const std::string& f, std::string& out) {
+        std::ifstream in(dir / f, std::ios::binary);
+        if (!in) return false;
+        out.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        return true;
+    };
+    shunti::load_layout_files(rd, name, t);
+    return t;
 }
 
 int main(int argc, char** argv) {
@@ -496,18 +511,16 @@ int main(int argc, char** argv) {
         }
         int n_layouts = 0;
         for (auto& de : fs::directory_iterator(dir)) {   // 同梱の配列が全部読めること
-            if (de.path().extension() != ".tsv") continue;
+            if (de.path().extension() != ".bnz") continue;
             n_layouts++;
-            std::ifstream in(de.path(), std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(dir, de.path().stem().string());
             Layout x;
             std::string e;
             if (!x.load(t, &e)) { printf("FAIL layout %s: %s\n", de.path().filename().string().c_str(), e.c_str()); failures++; }
         }
         printf("     layouts: %d 個\n", n_layouts);
         {   // AZIK (kind romaji): キーは読み替えず、ローマ字の表に綴りを足す
-            std::ifstream in(dir / "azik.tsv", std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(dir, "azik");
             Layout A;
             A.load(t);
             if (A.kind() != Layout::Kind::Romaji || A.handles("k") || A.romaji_pairs().size() < 400) { printf("FAIL azik layout\n"); failures++; }
@@ -534,8 +547,7 @@ int main(int argc, char** argv) {
         }
         {   // ACT・DvorakJP・SKY・gACT10 (kind romaji + キーの読み替え・元の表なし。例は作者の解説書から)
             auto load = [&](const char* name) {
-                std::ifstream in(dir / name, std::ios::binary);
-                std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                const std::string t = layout_text(dir, name);
                 Layout x;
                 if (!x.load(t)) { printf("FAIL %s load\n", name); failures++; }
                 return x;
@@ -1833,8 +1845,7 @@ int main(int argc, char** argv) {
         // Dvorak で隣の物理キーを打った (ふつうのローマ字の直しは QWERTY の隣を見るので直せない)
         fs::path ldir = fs::path(argv[1]).parent_path() / ".." / ".." / ".." / ".." / ".." / "desktop" / "layouts";
         auto load_layout = [&](const char* name) {
-            std::ifstream in(ldir / name, std::ios::binary);
-            std::string t((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const std::string t = layout_text(ldir, name);
             Layout x;
             if (!x.load(t)) { printf("FAIL %s load\n", name); failures++; }
             return x;
@@ -1880,6 +1891,56 @@ int main(int argc, char** argv) {
             if (ms) *ms = spent;
             return s.take_commit();
         };
+        {   // かな入力の数字の段・端のキーも隣として直す (JIS かなの ぬ = 1 の隣は ふ = 2・た = q。ろ = ro の隣は め = /)
+            Layout jk = load_layout("jis_kana.tsv");
+            auto has = [](const std::vector<std::string>& v, const char* k) { return std::find(v.begin(), v.end(), k) != v.end(); };
+            const auto a1 = jk.unit_alts("1"), aro = jk.unit_alts("ro");
+            expect("kana typo 1 next 2", has(a1, "2") && has(a1, "q") ? u"ok" : u"ng", u"ok");
+            expect("kana typo ro next /", has(aro, "/") ? u"ok" : u"ng", u"ok");
+            const auto aq = qwerty_layout().unit_alts("q");   // ローマ字では数字に直さない
+            expect("romaji typo q not 1", !has(aq, "1") && has(aq, "w") ? u"ok" : u"ng", u"ok");
+        }
+        {   // ほかの配列ソフトの配列定義ファイルを読む (2027-01-01)
+            auto conv = [&](const char* name, const std::string& text, const char* key, const char* want) {
+                LayoutImport r;
+                std::string err;
+                Layout x;
+                const bool ok = import_layout(text, "t", r, err) && x.load(r.tsv);
+                std::string got;
+                if (ok) {
+                    const std::string k = std::string("\n") + key + "\t";
+                    const size_t i = ("\n" + r.tsv).find(k);
+                    if (i != std::string::npos) got = r.tsv.substr(i - 1 + k.size(), r.tsv.find('\n', i - 1 + k.size()) - (i - 1 + k.size()));
+                }
+                expect(name, from_utf8(got), from_utf8(want));
+            };
+            const std::string yab =
+                "[配列]\n名称=テスト\n[ローマ字シフト無し]\n１,２,３,４,５,６,７,８,９,０,無,無,無\n"
+                "ｋａ,と, 1,こ,'「」'左,つ,ん,い,か,り,－,無\n後,し,て,け,せ,は,と,き,い,ん,無,無\n す,を,に,な,さ,っ,る,の,も,［］入左,無\n"
+                "<k>\n無,無,無,無,無,無,無,無,無,無,無,無,無\nふぁ,ご\n"
+                "[ローマ字１プリフィックスシフト]\n無,無,無,無,無,無,無,無,無,無,無,無,無\nぁ,ゃ,ね\n"
+                "[ローマ字左親指シフト]\n無,無,無,無,無,無,無,無,無,無,無,無,無\nを,あ,濁\n";
+            conv("import yab romaji", yab, "q", "か");
+            conv("import yab prefix key", yab, "e", "{p1}");
+            conv("import yab prefix", yab, "p1>w", "ゃ");
+            conv("import yab thumb", yab, "lthumb+e", "゛");
+            conv("import yab chord", yab, "k+w", "ご");
+            conv("import yab quoted+cmd", yab, "t", "「」{left}");
+            conv("import yab text+cmd", yab, "/", "［］{enter}{left}");
+            conv("import yab bs", yab, "a", "{bs}");
+            const std::string dj =
+                "同時に打鍵する配列\n/* 単打 */\n[\n１|２|３|４|５|６|７|８|９|０|ー|＾|￥|\nー|に|は|、|ち|ぐ|ば|こ|が|ひ|げ|「|\n"
+                "の|と|か|ん|っ|く|う|い|し|な|{BS}|」|\n]\n/* [K] */\n-25[\nぁ|ぃ|ぅ|ぇ|ぉ| | | | | | | | |\nふぁ|ご|\n]\n"
+                "-muhenkan[\n | | | | | | | | | | | | |\nぁ|え|\n]\n";
+            conv("import dvorakj single", dj, "w", "に");
+            conv("import dvorakj cmd", dj, "'", "{bs}");
+            conv("import dvorakj chord", dj, "k+w", "ご");
+            conv("import dvorakj thumb", dj, "lthumb+w", "え");
+            conv("import google romaji", "a\tあ\nka\tか\ntt\tっ\tt\n", "ka", "か");
+            LayoutImport r;
+            std::string err;
+            expect("import dvorakj sequential rejected", import_layout("順に打鍵する配列\n[\na|b|\n]\n", "t", r, err) ? u"ng" : u"ok", u"ok");
+        }
         Layout dv = load_layout("dvorak.tsv");
         for (const char* typed : {"yorosikuonedaisimasu", "yorosdkuonegaisimasu"}) {   // g (QWERTY の u) の隣の h (d)・i (g) の隣の d (h)
             double ms = 0;

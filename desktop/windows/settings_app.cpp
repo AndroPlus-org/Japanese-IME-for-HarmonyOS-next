@@ -26,6 +26,8 @@
 #include "../core/backup.h"
 #include "../core/clip_rules.h"
 #include "../core/flow.h"
+#include "../core/layout.h"
+#include "../core/layout_import.h"
 #include "../core/settings.h"
 #include "../core/store.h"
 #include "../core/text.h"
@@ -42,7 +44,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.3";
+constexpr wchar_t VERSION[] = L"1.0.4";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -466,8 +468,8 @@ void open_theme_editor();
 // ---- カテゴリ (左の一覧)。項目は全部 g_page の子として作っておき、選んだカテゴリの分だけを見せる ----
 enum Page { PAGE_INPUT, PAGE_CONVERT, PAGE_CANDS, PAGE_LOOK, PAGE_KEYS, PAGE_LAYOUT, PAGE_ROMAJI, PAGE_APPS, PAGE_LEARN, PAGE_VOICE, PAGE_ABOUT, PAGE_COUNT };
 struct PageName { int text; wchar_t icon; };   // 文言の番号と、絵の字 (Segoe Fluent Icons・Segoe MDL2 Assets)
-const PageName PAGES[PAGE_COUNT] = {{50, 0xE70F}, {32, 0xE8AB}, {418, 0xE8FD}, {419, 0xE790}, {72, 0xE8D7}, {420, 0xE765},
-                                    {421, 0xE8D2}, {422, 0xE71D}, {423, 0xE82D}, {424, 0xE720}, {425, 0xE946}};
+const PageName PAGES[PAGE_COUNT] = {{50, 0xE70F}, {32, 0xE8AB}, {9077, 0xE8FD}, {9078, 0xE790}, {72, 0xE8D7}, {9079, 0xE765},
+                                    {9080, 0xE8D2}, {9081, 0xE71D}, {9082, 0xE82D}, {9083, 0xE720}, {9084, 0xE946}};
 int g_page_now = PAGE_INPUT;       // 見せているカテゴリ
 int g_page_to = PAGE_INPUT;        // 項目を足しているカテゴリ (into)
 int g_page_y[PAGE_COUNT] = {};     // カテゴリごとの、次の項目を置く高さ
@@ -1652,7 +1654,7 @@ void open_dict_sync(HWND owner) {
 // 記号ごとの全角/半角・テンキー・候補の数・無変換キー・再変換・プライベート・ローマ字の表・辞書の書き出し
 const wchar_t SYMS[] = L"!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 enum { ADV_SYM0 = 500, ADV_NUMPAD = 600, ADV_PAGE, ADV_APPOPEN, ADV_PRIVATE, ADV_ROMAJI, ADV_EXPORT, ADV_TYPOLV, ADV_CTXL, ADV_CTXR,
-       ADV_KEYMAP = 710, ADV_LAYOUT = 711, ADV_LAYOUT_NOTE = 712, ADV_LTHUMBS = 713, ADV_LCONT, ADV_LTAP, ADV_LREP, ADV_RLIST = 720, ADV_RKEY, ADV_RKANA, ADV_RADD, ADV_RDEL, ADV_ALIST = 730, ADV_ATOGGLE, ADV_ADEL, ADV_THEME = 740, ADV_ICON, ADV_STRIP, ADV_THEME_EDIT,
+       ADV_KEYMAP = 710, ADV_LAYOUT = 711, ADV_LAYOUT_NOTE = 712, ADV_LTHUMBS = 713, ADV_LCONT, ADV_LTAP, ADV_LREP, ADV_LADD, ADV_RLIST = 720, ADV_RKEY, ADV_RKANA, ADV_RADD, ADV_RDEL, ADV_ALIST = 730, ADV_ATOGGLE, ADV_ADEL, ADV_THEME = 740, ADV_ICON, ADV_STRIP, ADV_THEME_EDIT,
        ADV_SLIST = 800, ADV_SKEY, ADV_SFUNC, ADV_SADD, ADV_SCHG, ADV_SDEL, ADV_SUP, ADV_SDOWN, ADV_SRESET, ADV_SKIND,
        ADV_DATETOP = 750, ADV_DATEPAREN };
 // キー割り当ての型 (Google 日本語入力 = Mozc の keymap と同じ字)
@@ -1661,7 +1663,7 @@ const std::vector<Keymap>& keymaps() {
     static const std::vector<Keymap> KEYMAPS = {{"msime", L"MS-IME"}, {"atok", L"ATOK"}, {"kotoeri", T(17)}};
     return KEYMAPS;
 }
-// キー配列: 置いてある layout_<id>.tsv を全部 (設定のフォルダ → インストール先)。名前・作者・公式ページは表の #! の行から
+// キー配列: 置いてある layout_<id>.bnz・.tsv を全部 (設定のフォルダ → インストール先)。名前・作者・公式ページは表の #! の行から
 struct LayoutEntry { std::string id; std::wstring name, note; bool thumbs = false; };   // thumbs: 親指シフトの配列 (表に lthumb・rthumb がある)
 HWND g_lthumb_label = nullptr, g_lother = nullptr;
 HWND g_alist = nullptr;   // ソフトごとの日本語入力の一覧
@@ -1677,14 +1679,16 @@ void load_layouts() {
         std::error_code ec;
         for (auto& de : std::filesystem::directory_iterator(dir, ec)) {
             const std::wstring fn = de.path().filename().wstring();
-            if (fn.size() < 12 || fn.compare(0, 7, L"layout_") != 0 || de.path().extension() != L".tsv") continue;
+            const std::wstring ext = de.path().extension().wstring();
+            if (fn.size() < 12 || fn.compare(0, 7, L"layout_") != 0 || (ext != L".tsv" && ext != L".bnz")) continue;
             const std::wstring idw = fn.substr(7, fn.size() - 11);
             const std::string id(idw.begin(), idw.end());
             bool dup = false;
             for (auto& f : found) dup = dup || f.id == id;
             if (dup) continue;   // 設定のフォルダに同じ名前があればそちら
-            std::string t;
-            if (!read_file(de.path(), t)) continue;
+            std::string t;   // .bnz (+ .txt) は表に直してから名前などを読む
+            auto rd = [&](const std::string& f, std::string& out) { return read_file(dir / std::wstring(f.begin(), f.end()), out); };
+            if (!load_layout_files(rd, id, t)) continue;
             LayoutEntry e{id, idw, L""};
             std::wstring author, url;
             size_t i = 0;
@@ -1762,8 +1766,8 @@ void layout_relayout() {
     }
     place(GetDlgItem(g_page, ADV_LREP), PX, 0, PW, 22, any);
     if (any) y += 32;
-    place(g_lother, PX, 0, PW, 38, true);
-    g_page_y[PAGE_LAYOUT] = y + 46;
+    place(g_lother, PX, 0, 180, 25, true);
+    g_page_y[PAGE_LAYOUT] = y + 35;
     if (g_page_now == PAGE_LAYOUT) page_resized();
 }
 
@@ -1811,6 +1815,90 @@ void adv_save(bool private_clicked = false) {
     if (!save_settings(g_dir / L"settings.json", g_s))
         MessageBoxW(g_wnd, T(12), L"shunti IME", MB_ICONWARNING);
 }
+
+// 配列のファイルを足す: shunti IME の表 (.tsv) のほか、やまぶき・紅皿 (.yab・.bnz)・DvorakJ・Google 日本語入力のローマ字テーブルを
+// 表に直し (core/layout_import)、読めるか確かめてから設定のフォルダに layout_my_<名前>.tsv で書く
+void layout_add() {
+    wchar_t path[MAX_PATH] = L"";
+    const std::wstring filter = std::wstring(T(420)) + L'\0' + L"*.tsv;*.yab;*.bnz;*.txt" + L'\0' + L'\0';
+    OPENFILENAMEW of = {};
+    of.lStructSize = sizeof(of);
+    of.hwndOwner = g_wnd;
+    of.lpstrFilter = filter.c_str();
+    of.lpstrFile = path;
+    of.nMaxFile = MAX_PATH;
+    of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    if (!GetOpenFileNameW(&of)) return;
+    std::string raw;
+    if (!read_file(path, raw)) {
+        MessageBoxW(g_wnd, T(14), T(13), MB_ICONWARNING);
+        return;
+    }
+    // やまぶき・紅皿は UTF-8、DvorakJ やほかの古い配布物は Shift_JIS のことがある: UTF-8 として読めなければ Shift_JIS
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, raw.data(), int(raw.size()), nullptr, 0) <= 0 && !raw.empty()) {
+        const int n = MultiByteToWideChar(932, 0, raw.data(), int(raw.size()), nullptr, 0);
+        std::wstring w(size_t(std::max(n, 0)), L'\0');
+        if (n > 0) MultiByteToWideChar(932, 0, raw.data(), int(raw.size()), w.data(), n);
+        raw = to_utf8(U(w));
+    }
+    std::wstring stem = fs::path(path).stem().wstring();
+    if (stem.compare(0, 7, L"layout_") == 0) stem = stem.substr(7);
+    LayoutImport imp;
+    std::string err;
+    Layout check;
+    if (!import_layout(raw, to_utf8(U(stem)), imp, err) || !check.load(imp.tsv, &err) || !check.loaded()) {
+        MessageBoxW(g_wnd, (std::wstring(T(419)) + L"\n" + W8(err)).c_str(), L"shunti IME", MB_ICONWARNING);
+        return;
+    }
+    // 表の名前 (id) は英数字だけで作る (日本語のファイル名は、同じ名前のものを上書きできるように名前から短い印を作る)。
+    // 入っている配列 (nicola など) を隠さないよう my_ を付ける
+    std::string id;
+    for (wchar_t c : stem) {
+        if ((c >= L'a' && c <= L'z') || (c >= L'0' && c <= L'9') || c == L'_' || c == L'-') id += char(c);
+        else if (c >= L'A' && c <= L'Z') id += char(c + 32);
+    }
+    if (id.size() < stem.size()) {
+        uint32_t h = 2166136261u;
+        for (wchar_t c : stem) { h ^= uint32_t(c); h *= 16777619u; }
+        char hex[16];
+        snprintf(hex, sizeof(hex), "%06x", h & 0xFFFFFFu);
+        id += (id.empty() ? "" : "_") + std::string(hex);
+    }
+    id = "my_" + id;
+    // できるだけ広く使われている形のまま置く: やまぶき・紅皿は .bnz、ローマ字テーブルは .txt (名前を書いた .bnz と組)。
+    // DvorakJ は書き直す処理がまだ無いので shunti IME の表 (.tsv)。同じ名前の別の形は消す (.bnz が先に読まれるため)
+    const std::wstring base = (g_dir / (L"layout_" + std::wstring(id.begin(), id.end()))).wstring();
+    std::error_code rm;
+    for (const wchar_t* ext : {L".bnz", L".txt", L".tsv"}) fs::remove(base + ext, rm);
+    auto write = [](const std::wstring& file, const std::string& text) {
+        std::ofstream o(file, std::ios::binary);
+        o << text;
+        o.close();
+        return bool(o);
+    };
+    bool ok;
+    if (imp.format == "yab") {
+        ok = write(base + L".bnz", raw);
+    } else if (imp.format == "romaji") {
+        ok = write(base + L".txt", raw) &&
+             write(base + L".bnz", "[配列]\r\n名称=" + to_utf8(U(stem)) + "\r\n種類=ローマ字\r\n");
+    } else {
+        ok = write(base + L".tsv", imp.tsv);
+    }
+    if (!ok) {
+        MessageBoxW(g_wnd, T(14), T(13), MB_ICONWARNING);
+        return;
+    }
+    load_layouts();
+    HWND cb = GetDlgItem(g_page, ADV_LAYOUT);
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    for (auto& l : g_layouts) SendMessageW(cb, CB_ADDSTRING, 0, LPARAM(l.name.c_str()));
+    g_s.layout = id;
+    SendMessageW(cb, CB_SETCURSEL, WPARAM(layout_index(id)), 0);
+    adv_save();
+    layout_relayout();
+}
+
 
 void open_romaji_table() {
     fs::path p = g_dir / L"romaji.tsv";
@@ -2720,6 +2808,7 @@ bool adv_command(int id, int code) {
     else if (id == ADV_ROMAJI) open_romaji_table();
     else if ((id == ADV_LAYOUT || id == ADV_LTHUMBS) && code == CBN_SELCHANGE) { adv_save(); layout_relayout(); }
     else if ((id == ADV_LCONT || id == ADV_LTAP || id == ADV_LREP) && code == BN_CLICKED) adv_save();
+    else if (id == ADV_LADD && code == BN_CLICKED) layout_add();
     else if (id == ADV_RADD) romaji_add();
     else if (id == ADV_RDEL) romaji_del();
     else if (id == ADV_ATOGGLE) app_toggle();
@@ -3693,8 +3782,7 @@ void build_layout() {
     toggle(T(67), ADV_LCONT);
     toggle(T(68), ADV_LTAP);
     toggle(T(69), ADV_LREP);
-    g_lother = make(L"STATIC", T(70), SS_NOPREFIX, PX, page_y(), PW, 38, 0);
-    SetPropW(g_lother, L"shunti_dim", reinterpret_cast<HANDLE>(1));
+    g_lother = make(L"BUTTON", T(418), WS_TABSTOP, PX, page_y(), 180, 25, ADV_LADD);
 }
 
 void build_romaji() {
