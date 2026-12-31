@@ -26,12 +26,20 @@
 #include "../core/settings.h"
 #include "../core/shortcut.h"
 #include "../core/text.h"
+#include "../core/typo_alts.h"
 #include "../core/unknown_words.h"
 #include "../windows/voice_inline.h"
 
 #ifdef _WIN32
 #include <windows.h>
 #include "../windows/host_proto.h"
+#endif
+
+#ifdef __GLIBC__
+#include <malloc.h>
+#if __GLIBC_PREREQ(2, 33)
+#define HEAP_USED() ([] { const auto m = mallinfo2(); return double(m.uordblks + m.hblkhd) / 1048576; }())   // 使っているヒープ (MB)
+#endif
 #endif
 
 using namespace shunti;
@@ -1135,6 +1143,12 @@ int main(int argc, char** argv) {
         const u16 sent_top = top(u"いちになる");
         if (!has_ascii_digit(sent_top)) printf("ok   small number いちになる top: %s\n", u8(sent_top).c_str());
         else { printf("FAIL small number いちになる top: %s\n", u8(sent_top).c_str()); failures++; }
+        // 数だと分かる所は、数字の代わりに漢数字にする (週位置 にしない)。数として独立していない所は変えない
+        for (auto& [r, want] : std::vector<std::pair<u16, u16>>{{u"まんいちのためにしゅういちでつづけている", u"万一のために週一で続けている"}, {u"きょうはいちにちじゅうぱそこんのまえにすわっていた", u"今日は一日中パソコンの前に座っていた"}, {u"このいちにおく", u"この位置に置く"}}) {
+            const u16 got = top(r.c_str());
+            if (got == want) printf("ok   small number in sentence: %s\n", u8(got).c_str());
+            else { printf("FAIL small number in sentence: got [%s]\n", u8(got).c_str()); failures++; }
+        }
         for (const char16_t* r : {u"いち", u"に", u"さん", u"よん", u"し", u"ご", u"ろく", u"なな", u"しち", u"はち", u"きゅう", u"く", u"ぜろ", u"れい", u"じゅう"}) {
             auto v = cands(r);
             const int at = first_digit_in(v);
@@ -1789,6 +1803,30 @@ int main(int argc, char** argv) {
         printf("     live: %s  corrected: [%s]\n", u8(s.view().text).c_str(), u8(marked).c_str());
         if (marked.empty()) { printf("FAIL live typo correction not marked\n"); failures++; }
         keys(s, "{esc}");
+    }
+
+    {   // 長い文の打ち直し: 固定した前の方の分を作らなくても、直しの読みは並びまで同じ
+        std::string t;
+        for (int i = 0; i < 12; i++) t += "kyouhaasakaraamegahutteirunodekaigihatyuusidesu";
+        for (const std::string& k : {t, t + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", t + "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnna"}) {
+            std::vector<std::string> units;
+            units_from_keys(from_utf8(k), units);
+            std::vector<u16> orig, full, part;
+            for (auto& u : units) orig.push_back(qwerty_layout().unit_text(u));
+            Romaji rom;
+            const u16 all = decode_unit_texts(orig, true, rom);
+            const size_t off = all.size() - 5;
+            alt_readings(orig, qwerty_layout().typo_variants(units), true, rom, all, off, full);
+            size_t kana = 0;
+            const size_t cut = settled_units(orig, rom, off, kana), n = units.size();
+            units.erase(units.begin(), units.begin() + long(cut));
+            orig.erase(orig.begin(), orig.begin() + long(cut));
+            const auto alts = qwerty_layout().typo_variants(units);
+            alt_readings(orig, alts, true, rom, all.substr(kana), off - kana, part);
+            const bool few = k != t || n - cut <= 60;   // 同じ字の繰り返しのときは除かない
+            printf("%s long text alternatives: %zu readings, %zu of %zu keys\n", part == full && !full.empty() && few ? "ok  " : "FAIL", full.size(), n - cut, n);
+            if (part != full || full.empty() || !few) failures++;
+        }
     }
 
     {   // キー配列の打ち間違いの直し (2026-11-15): 物理キーの 1 打を直した並びを、同じ配列で読みに直して変換に渡す。
@@ -3711,6 +3749,22 @@ int main(int argc, char** argv) {
         const auto& c2 = s.view().cands;
         if (c2.size() >= 2 && (c2[0] == u"OpenAI" || c2[1] == u"OpenAI")) printf("ok   dict latin word top 2: %s / %s\n", u8(c2[0]).c_str(), u8(c2[1]).c_str());
         else { printf("FAIL dict latin word not 2nd (%d cands)\n", int(c2.size())); failures++; }
+        const auto first = [&](const char* typed, const u16& want) {   // 変換した 1 位の文
+            s.cancel();
+            keys(s, typed);
+            keys(s, "{sp}");
+            const u16 got = s.view().text;
+            if (got == want) printf("ok   latin first %s\n", typed);
+            else { printf("FAIL latin first %s: got [%s]\n", typed, u8(got).c_str()); failures++; }
+        };
+        first("line", u"LINE");   // もう 1 位の英字の語は 2 番目に下げない (ぃね・ヨウツベ にならない)
+        first("youtube", u"YouTube");
+        conv.set_latin_mid2(true);   // 今のモデルでアプリが使う設定
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
+        first("reactnohookwokakikaeta", u"reactのhookを書き換えた");   // かなにならなかった k は「を」と別のキー (hookwo を残さない)
+        s.cancel();
+        conv.set_latin_mid2(false);
+        conv.open(lex.data(), lex.size(), model.data(), model.size(), 1);
         keys(s, "{esc}");
         keys(s, "openainohougaii");   // 文の途中の英字の語: キーの並びを渡して網に入れる (順位はモデル次第なので表示だけ)
         {
@@ -5072,6 +5126,29 @@ int main(int argc, char** argv) {
                        typo_sugg ? 1 : 0, spans.size(), fixed.cands.size(), typed.cands.size());
                 failures++;
             }
+        }
+    }
+
+    {   // 変換の控えの上限: 違う語をたくさん変換しても、結果は同じでメモリは増え続けない
+        Converter mc;
+        mc.set_latin_mid2(true);
+#ifdef HEAP_USED
+        const double h0 = HEAP_USED();
+#endif
+        if (!mc.open(lex.data(), lex.size(), model.data(), model.size(), 1)) { printf("FAIL cache limit open\n"); failures++; }
+        else {
+            const u16 r = u"きょうはあさからあめがふっているのでかいぎはちゅうしです";
+            const std::vector<u16> first = mc.convert(u"会社", r, 32).cands;
+            const char16_t* M[] = {u"かん", u"せい", u"こう", u"しょう", u"き", u"とう", u"か", u"し", u"そう", u"ちょう", u"けい", u"ほう", u"じ", u"きょう", u"たい", u"ぶん", u"けん",
+                                   u"しん", u"ご", u"はん", u"さい", u"りょう", u"ゆう", u"かく", u"せん", u"い", u"どう", u"めい", u"ひ"};
+            for (int i = 0; i < 400; i++) mc.convert(u"会社", u16(M[i % 29]) + M[(i * 7 + i / 29) % 29] + M[(i * 3 + 5) % 29] + M[(i * 11 + i / 13) % 29], 32);
+            if (mc.convert(u"会社", r, 32).cands == first && !first.empty()) printf("ok   same candidates after 400 conversions\n");
+            else { printf("FAIL candidates changed after 400 conversions\n"); failures++; }
+#ifdef HEAP_USED
+            const double mb = HEAP_USED() - h0;
+            printf("%s engine memory after 400 conversions: %.1f MB (up to 58)\n", mb <= 58 ? "ok  " : "FAIL", mb);
+            if (mb > 58) failures++;
+#endif
         }
     }
 

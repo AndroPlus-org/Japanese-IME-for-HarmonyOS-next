@@ -1408,6 +1408,7 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     if (hit.empty()) return;
     const u16 x = hit + suffix;
     if (keep_first && !cands.empty() && cands[0] == x) return;
+    const bool top = !cands.empty() && cands[0] == x;   // もう 1 位 (LINE・YouTube) なら 2 番目に下げない
     auto it = std::find(cands.begin(), cands.end(), x);
     if (it != cands.end()) cands.erase(it);
     u16 keys;
@@ -1415,7 +1416,7 @@ void Composer::add_latin_hint(const u16& reading, const u16& typed, const u16& s
     u16 bare;
     for (char16_t c : hit) if (c != u' ') bare += c;
     const bool exact = keys == bare && std::any_of(keys.begin(), keys.end(), [](char16_t c) { return c >= u'A' && c <= u'Z'; });
-    const size_t at = keep_first ? 1 : (exact ? 0 : 1);
+    const size_t at = !keep_first && (exact || top) ? 0 : 1;
     cands.insert(cands.begin() + long(std::min(at, cands.size())), x);
     if (exact && !keep_first) live_top_ = hit;
     if (keep_hit) fixed_extras.push_back(x);
@@ -2388,19 +2389,27 @@ void Composer::prime_alts(const u16& reading) {
         if (!layout_typo(lt)) return;
         use_keys = lt.qwerty;
     }
+    std::vector<std::string> units;
     if (use_keys) {
-        std::vector<std::string> units;
         if (!options.typo_keys || !raw_valid_ || !units_from_keys(raw_, units)) return;
         const Layout& Q = qwerty_layout();
         lt.letters = true;
         lt.orig.clear();
         for (auto& u : units) lt.orig.push_back(Q.unit_text(u));
-        lt.alts = Q.typo_variants(units);
     }
-    const u16 all = frozen_reading() + kana_;
-    const size_t n = all.size();
+    u16 all = frozen_reading() + kana_;
+    size_t n = all.size();
     if (n < reading.size() || all.compare(n - reading.size(), reading.size(), reading) != 0) return;
     Romaji rom = romaji_;
+    if (use_keys) {
+        size_t kana = 0;
+        const size_t cut = settled_units(lt.orig, rom, n - reading.size(), kana);
+        units.erase(units.begin(), units.begin() + long(cut));
+        lt.orig.erase(lt.orig.begin(), lt.orig.begin() + long(cut));
+        all.erase(0, kana);
+        n -= kana;
+        lt.alts = qwerty_layout().typo_variants(units);
+    }
     std::vector<u16> out;
     if (!alt_readings(lt.orig, lt.alts, lt.letters, rom, all, n - reading.size(), out)) return;
     conv_->set_alt_readings(out, reading.size());
@@ -2664,8 +2673,16 @@ void Composer::replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<i
         }
         if (const u16 last = split_word_end(rom, keys.substr(0, size_t(k)), lk); !last.empty()) emit(last, k - int(rom.pending().size()));
         k++;
+        const u16 held = rom.pending() + lk;
         Romaji::Result r = rom.process(lk);
-        emit(r.committed, rom.pending().empty() ? k : k - 1);
+        // かなにならずに英字のまま出た字 (channelwo の l) は、その字のキーで決まったことにする。続くかな (を) と同じキーにすると、
+        // 英字の語の終わりがかなの区切りに合わず、channelwo のように助詞まで英字で残る
+        size_t lit = 0;
+        while (lit + 1 < held.size() && lit < r.committed.size() && r.committed[lit] == held[lit] && is_lower(held[lit])) {
+            emit(u16(1, held[lit]), k - int(held.size()) + int(lit) + 1);
+            lit++;
+        }
+        emit(r.committed.substr(lit), rom.pending().empty() ? k : k - 1);
     }
 }
 

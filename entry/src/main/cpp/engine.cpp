@@ -245,9 +245,9 @@ struct Lex {
     bool latin = false;  // 英字のエッジ (K_LATIN) を作るか (モデルがエッジの種類 K_LATIN を知っているとき。kkc_open が決める)
     // 英字だけの語 (a-z A-Z と数字、2 字以上) の表: 小文字の綴り -> 表記・品詞・コスト (kkc_open が作って使い回す)
     LatinTable latin_words;
-    // 表記の先頭の字 -> (語の番号, 読みの番号)。漢字を含む 2 字以上の語だけ。確定済みの漢字の語の続き (直滑 + こう → 降) を探すのに使う。
+    // 表記の先頭の字 -> 語の番号 (読みは e_first から引く: reading_of_ent)。漢字を含む 2 字以上の語だけ。確定済みの漢字の語の続き (直滑 + こう → 降) を探すのに使う。
     // 初めて要るときに作る (kanji_continuation_edges)
-    mutable std::unordered_map<char32_t, std::vector<std::pair<uint32_t, uint32_t>>> head_idx;
+    mutable std::unordered_map<char32_t, std::vector<uint32_t>> head_idx;
     mutable bool head_built = false;
     int32_t abbr_lid = -1, abbr_rid = -1;   // 略語 (読みのアルファベットから作る GDP・IME) の品詞 (kkc_open で辞書の GDP から写す)
     static constexpr int RB = 16;      // 版 2 の読みの区切り
@@ -278,6 +278,9 @@ struct Lex {
         for (int k = i - i % RB; k <= i; k++) n = next_reading(k, buf);
         return buf;
     }
+
+    // j 番目の語の読みの番号
+    int reading_of_ent(uint32_t j) const { return int(std::upper_bound(e_first, e_first + nread + 1, j) - e_first) - 1; }
 
     static int cmp(const uint16_t* r, int rn, const uint16_t* k, int n) {
         const int m = std::min(rn, n);
@@ -617,11 +620,12 @@ bool digit_surface(const ustr& s) {
 }
 
 // 読みが小さい数 (0〜10。いち・に・ご・じゅう など) か
-bool small_number_reading(const ustr& r) {
+bool small_number_reading(const ustr& r, int64_t* out = nullptr) {
     int64_t v;
-    if (parse_num(r, v)) return v >= 0 && v <= 10;
     bool sk;
-    return parse(r, v, sk) && v >= 0 && v <= 10;
+    if (!parse_num(r, v) && !parse(r, v, sk)) return false;
+    if (out) *out = v;
+    return v >= 0 && v <= 10;
 }
 
 // 0〜50 の数の読み (まるいち・まるにじゅう・いち) に当たる白丸の数字 (①) を at 番目に。読み全体が数のときだけ。無ければ空
@@ -639,6 +643,26 @@ ustr circled_number(const ustr& r, size_t& at) {
 // 小さい数の読みの数字だけのエッジの上乗せ。辞書の最大コスト (32,300) より大きくして、
 // 同じ区間の普通の語に必ず負けるようにする (いち -> 1 が 位置 を押しのけるのを止める。2026-12-24)
 constexpr int32_t SMALL_NUMBER_DIGIT_PENALTY = 100000;
+
+// 小さい数の数字だけの表記 (1) は選ばせないので、数だと分かっている所が関係の無い語になる (週いちで -> 週位置で)。
+// 数字と同じつながり方をする漢数字 (一) を足す。数として独立している所だけ: 後ろが助詞か文の終わりで、助数詞 (いちがつ) でなく、
+// 英単語の一部でもない (sandwich の san・heroku の roku)。じゅう は名詞の後では「中」(一日中) なので 9 まで
+void small_number_edges(const ustr& r, std::vector<Edge>& E) {
+    static const ustr COUNTER_LIKE[] = {U"がつ", U"にち", U"にん", U"かい", U"かげつ", U"とう"};   // 助詞と同じ字で始まる助数詞
+    for (size_t i = 0, n = E.size(); i < n; i++) {
+        Edge d = E[i];
+        const size_t s = size_t(d.s), e = size_t(d.e);
+        int64_t v = 0;
+        if (d.kind != K_NUM || d.cost < SMALL_NUMBER_DIGIT_PENALTY || !s || !is_kana(r[s - 1]) || e - s < 2) continue;
+        if (e < r.size() && ustr(U"でのはにもがをとか、。！？").find(r[e]) == ustr::npos) continue;
+        if (!small_number_reading(r.substr(s, e - s), &v) || v < 1 || v > 9) continue;
+        if (std::any_of(std::begin(COUNTER_LIKE), std::end(COUNTER_LIKE), [&](const ustr& c) { return r.compare(e, c.size(), c) == 0; })) continue;
+        if (std::any_of(E.begin(), E.end(), [&](const Edge& x) { return x.kind == K_LATIN && x.s <= d.s && x.e >= d.e; })) continue;
+        d.surf = kanji(v);
+        d.cost -= SMALL_NUMBER_DIGIT_PENALTY;
+        E.push_back(std::move(d));
+    }
+}
 
 void number_edges(const Lex& L, const ustr& r, std::vector<Edge>& out) {
     const int base = 4000, per_char = -150;
@@ -1745,18 +1769,15 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
     if (ctx.empty() || !is_kanji(ctx.back()) || r.empty()) return;
     if (!L.head_built) {   // 表記の先頭の字の索引を作る (よく使う語だけ: 辞書のコスト 7000 未満)
         L.head_built = true;
-        uint16_t rb[Lex::MAXR];
-        for (int i = 0; i < L.nread; i++) {
-            if (L.ver != 1) L.next_reading(i, rb);
-            for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++) {
-                const Ent en = L.ent(j);
-                if (en.slen < 1 || en.cost >= 7000) continue;   // 1 字の語も入れる (左の文脈の終わりが完成した語かを見るため)
-                const uint16_t* q = L.s_blob + en.soff;
-                bool kan = false;
-                for (int x = 0; x < en.slen && !kan; x++) kan = is_kanji(q[x]);
-                if (kan) L.head_idx[char32_t(q[0])].push_back({j, uint32_t(i)});
-            }
+        for (uint32_t j = 0; j < L.e_first[L.nread]; j++) {
+            const Ent en = L.ent(j);
+            if (en.slen < 1 || en.cost >= 7000) continue;   // 1 字の語も入れる (左の文脈の終わりが完成した語かを見るため)
+            const uint16_t* q = L.s_blob + en.soff;
+            bool kan = false;
+            for (int x = 0; x < en.slen && !kan; x++) kan = is_kanji(q[x]);
+            if (kan) L.head_idx[char32_t(q[0])].push_back(j);
         }
+        for (auto& kv : L.head_idx) kv.second.shrink_to_fit();
     }
     const int n = int(r.size());
     int best_j = 0;
@@ -1771,7 +1792,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
         if (it == L.head_idx.end()) continue;
         // 左の文脈の終わりがそれだけでよく使う語 (東京・会社) なら、語の切れ目で終わっているとみて続きを探さない (dev が 0.5 点落ちた)
         bool complete = false;
-        for (const auto& [j, ri] : it->second) {
+        for (const uint32_t j : it->second) {
             const Ent en = L.ent(j);
             if (en.slen != int(k) || en.cost >= 6000) continue;
             const uint16_t* q = L.s_blob + en.soff;
@@ -1780,7 +1801,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
             if (same) { complete = true; break; }
         }
         if (complete) continue;
-        for (const auto& [j, ri] : it->second) {
+        for (const uint32_t j : it->second) {
             const Ent en = L.ent(j);
             if (en.slen <= int(k)) continue;
             const uint16_t* q = L.s_blob + en.soff;
@@ -1788,7 +1809,7 @@ void kanji_continuation_edges(const Lex& L, const ustr& ctx, const ustr& r, std:
             for (size_t x = 0; x < k && head; x++) head = q[x] == P[x];
             if (!head) continue;
             int rn = 0;
-            const uint16_t* rd = L.reading(int(ri), rn, rb);
+            const uint16_t* rd = L.reading(L.reading_of_ent(j), rn, rb);
             // 読みの終わりが今の読みの先頭 jj 字と同じ (前の k 字に読みが 1 字以上は残る)
             for (int jj = std::min(n, rn - int(k)); jj >= 1; jj--) {
                 bool tail = true;
@@ -2811,7 +2832,8 @@ struct kkc_engine {
     uint32_t lex_tag = 0;
     int index_used = 0;                         // 辞書の索引から指した中身 (1 = ブルームフィルタ、2 = 英単語)
     Pool pool;
-    std::unordered_map<int, std::vector<float>> prow[3];   // 版 5 の Pa・Pb・Pc の行 (使った文字だけ計算して覚える)
+    struct PRow { std::vector<float> v; uint32_t used = 0; };
+    std::unordered_map<int, PRow> prow[3];   // 版 5 の Pa・Pb・Pc の行 (使った文字だけ計算して覚える。trim_cache)
     double times[5] = {0, 0, 0, 0, 0};
     float typo_bias = 0;
     // 直しを候補の 1 位にする差 (1 字あたりのコスト)。kkc_set_typo_promote。200 で web の文 400 のうち 1 位を替えたのは 0、
@@ -2834,9 +2856,11 @@ struct kkc_engine {
     int char_filter = 7;   // 1 = 変体仮名・かなの拡張、2 = ヒエログリフ、4 = 麻雀牌・ドミノ・トランプ
     std::vector<std::pair<int, ustr>> suggest;   // (種類 KKC_SUGGEST_*, 表記)
     std::vector<int> typo_spans;   // 直前の変換の打ち間違いの直しのパスで、直したエッジの読みの区間 (始め, 終わり) の並び (kkc_typo_spans)
-    // 語の k は文脈に依らないので、打鍵をまたいで取っておく (表記+種別 -> K の行)。多くなったら捨てる
-    std::unordered_map<ustr, int> kcache;
+    // 語の k は文脈に依らないので、打鍵をまたいで取っておく (表記+種別 -> K の行)。多くなったら、しばらく使っていないものを捨てる
+    struct KRow { int id; uint32_t used; };
+    std::unordered_map<ustr, KRow> kcache;
     std::vector<float> K;
+    uint32_t tick = 0;   // scores を呼んだ回数 (used に入れて、最近使ったものを残す)
     std::vector<float> last_u;
     std::vector<uint8_t> heard_gap, heard_hlc;   // 12/09 次の kkc_convert_heard の間の段階・高低の確かさ (kkc_set_heard_extra)
     std::vector<Edge> ph_E;           // 直前の声の変換 (kkc_convert_phones・kkc_convert_heard) のラティス (スパンは音素の位置) と音素の数
@@ -3052,6 +3076,50 @@ void encode(kkc_engine* E, const std::vector<int>& tok, const std::vector<int>& 
     layernorm(x.data(), T, d, M.normw, M.normb, E->h.data());
 }
 
+// y += a·x。8 つずつ書くと -O2 でも SIMD になる (4 倍速い)。1 つずつ足すのと値は同じ
+void axpy(float a, const float* __restrict x, float* __restrict y, int n) {
+    int j = 0;
+    for (; j + 8 <= n; j += 8)
+        for (int k = 0; k < 8; k++) y[j + k] += a * x[j + k];
+    for (; j < n; j++) y[j] += a * x[j];
+}
+
+// 控え (語の k と文字の行) の数の上限。超えたら、最近使った順に半分だけ残す (1 度に全部捨てると、次の変換で作り直す分が重い)。
+// 1 つの変換で足すのは多くても千ほどなので、K の確保は 8192 行 (4MB)、行は 13MB ほどに収まる
+constexpr size_t KCACHE_MAX = 7000, PROW_MAX = 12000;
+void trim_cache(kkc_engine* E) {
+    auto half = [](std::vector<uint32_t>& t) {   // 残すもののうち、いちばん前に使った時
+        std::nth_element(t.begin(), t.begin() + long(t.size() / 2), t.end());
+        return t[t.size() / 2];
+    };
+    std::vector<uint32_t> t;
+    if (E->kcache.size() > KCACHE_MAX) {
+        for (auto& kv : E->kcache) t.push_back(kv.second.used);
+        const uint32_t lim = half(t);
+        std::vector<int*> keep(E->kcache.size(), nullptr);   // K の行 -> 残す語
+        for (auto it = E->kcache.begin(); it != E->kcache.end();) {
+            if (it->second.used < lim) { it = E->kcache.erase(it); continue; }
+            keep[size_t(it->second.id)] = &it->second.id;
+            ++it;
+        }
+        const size_t dk = size_t(E->m.dk);
+        int n = 0;
+        for (size_t i = 0; i < keep.size(); i++) {   // K を前に詰める
+            if (!keep[i]) continue;
+            std::copy_n(E->K.begin() + long(i * dk), dk, E->K.begin() + long(size_t(n) * dk));
+            *keep[i] = n++;
+        }
+        E->K.resize(size_t(n) * dk);
+    }
+    if (E->prow[0].size() + E->prow[1].size() + E->prow[2].size() > PROW_MAX) {
+        t.clear();
+        for (auto& c : E->prow) for (auto& kv : c) t.push_back(kv.second.used);
+        const uint32_t lim = half(t);
+        for (auto& c : E->prow)
+            for (auto it = c.begin(); it != c.end();) it = it->second.used < lim ? c.erase(it) : std::next(it);
+    }
+}
+
 // エッジごとの u (学習側の forward_u と同じ)
 void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::vector<float>& u) {
     const Model& M = E->m;
@@ -3093,13 +3161,14 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
     // 語ごとの k (表記と種別で 1 つ。打鍵をまたいで取っておく)
     auto& word_id = E->kcache;
     auto& K = E->K;
-    if (word_id.size() > 30000) { word_id.clear(); K.clear(); }
+    trim_cache(E);
+    const uint32_t tick = ++E->tick;
     auto word_k = [&](const Edge& e) {
         ustr key = e.surf;
         key.push_back(char32_t(0x110000 + e.kind));
         if (e.mark) key.push_back(char32_t(0x120000 + e.mark));
         auto it = word_id.find(key);
-        if (it != word_id.end()) return it->second;
+        if (it != word_id.end()) { it->second.used = tick; return it->second.id; }
         const int nc = int(e.surf.size());
         OPC(OP_WORDK, 1); OPC(OP_ELEM, (nc + 7ull) * d);
         const float inv = 1.0f / float(std::max(nc, 1));
@@ -3111,7 +3180,7 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
             auto prow = [&](int part, int v) -> const float* {
                 auto& cache = E->prow[part];
                 auto it = cache.find(v);
-                if (it != cache.end()) return it->second.data();
+                if (it != cache.end()) { it->second.used = tick; return it->second.v.data(); }
                 OPC(OP_PROW, 1); OPC(OP_MAC_F32, (unsigned long long)d * d); OPC(OP_WBYTES, (unsigned long long)d * d * 4);
                 std::vector<float> out(size_t(d), 0.0f);
                 const float* er = M.emb.row(v, tbuf.data());
@@ -3119,15 +3188,13 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
                 for (int i = 0; i < d; i++) {
                     const float x = er[i];
                     if (x == 0.0f) continue;
-                    const float* wr = W0 + size_t(i) * d;
-                    for (int j = 0; j < d; j++) out[size_t(j)] += x * wr[j];
+                    axpy(x, W0 + size_t(i) * d, out.data(), d);
                 }
-                return cache.emplace(v, std::move(out)).first->second.data();
+                return cache.emplace(v, kkc_engine::PRow{std::move(out), tick}).first->second.v.data();
             };
             for (int j = 0; j < d; j++) hid[j] = 0;
             for (char32_t c : e.surf) {
-                const float* p = prow(0, M.vid(c));
-                for (int j = 0; j < d; j++) hid[j] += p[j];
+                axpy(1.0f, prow(0, M.vid(c)), hid.data(), d);
             }
             const float* pb = prow(1, M.vid(e.surf.front()));
             const float* pc = prow(2, M.vid(e.surf.back()));
@@ -3155,7 +3222,7 @@ void scores(kkc_engine* E, int rstart, int n, const std::vector<Edge>& ed, std::
         int id = int(K.size() / dk);
         K.resize(K.size() + dk);
         linear(nullptr, hid.data(), 1, d, M.k2w, dk, M.k2b, dk, K.data() + size_t(id) * dk);
-        word_id[key] = id;
+        word_id[key] = {id, tick};
         return id;
     };
     u.resize(ed.size());
@@ -3449,6 +3516,9 @@ KKC_API kkc_engine* kkc_open_index(const void* lex, size_t lex_size, const void*
             e->qw.push_back(quantize(w.l1w, M.d, M.ff));
             e->qw.push_back(quantize(w.l2w, M.ff, M.d));
         }
+        // float に戻した重み (版 5 以降) は、整数版があればもう使わない
+        std::vector<std::vector<float>>().swap(e->m.own);
+        for (LayerW& w : e->m.L) w.inw = w.outw = w.l1w = w.l2w = nullptr;
     }
 #endif
     return e;
@@ -4629,6 +4699,7 @@ KKC_API int kkc_convert(kkc_engine* e, const uint16_t* ctx, int nctx, const uint
     }
     if (M.n_user > 0 || M.n_style > 0) personalize(e, r, E);   // M5: 表記ゆれの候補と、エッジごとのマーク
     e->times[0] = ms_since(t0);
+    small_number_edges(r, E);
     std::vector<ustr> res;
     e->suggest.clear();
     e->typo_spans.clear();
