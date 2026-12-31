@@ -241,6 +241,8 @@ class QwertyKeyboardView(
                     release()
                 }
                 val i = e.actionIndex
+                downX = e.getX(i)
+                downY = e.getY(i)
                 activeId = e.getPointerId(i)
                 pressed = keyAt(e.getX(i), e.getY(i))
                 if (e.actionMasked == MotionEvent.ACTION_DOWN && glide) {
@@ -284,6 +286,7 @@ class QwertyKeyboardView(
                 if (k != null && k != pressed && pressed?.action !in setOf("del", "left", "right")) {
                     cancelLong()
                     pressed = k
+                    downX = Float.NaN   // ずらして選び直したキーは、迷わずそのキー
                     invalidate()
                 }
             }
@@ -323,12 +326,24 @@ class QwertyKeyboardView(
         activeId = -1
     }
 
+    private var downX = Float.NaN   // 押した位置 (TouchFix)
+    private var downY = 0f
+
+    /** 押した位置に近い、ほかの字のキー (境目の近くを押したときだけ) */
+    private fun nearKeys(k: Key): List<Pair<Char, Float>> {
+        if (downX.isNaN()) return emptyList()
+        val keys = laidOut.filter { it.first.action.startsWith("char:") }
+        fun off(r: RectF) = TouchFix.off((downX - r.centerX()) / r.width(), (downY - r.centerY()) / r.height())
+        val typed = keys.filter { it.first == k }.minOfOrNull { off(it.second) } ?: return emptyList()
+        return TouchFix.near(typed, keys.filter { it.first.action != k.action }.map { it.first.action[5] to off(it.second) })
+    }
+
     private fun press(k: Key) {
         val a = k.action
         when {
             a.startsWith("char:") -> {
                 val c = a.substring(5)
-                h.handleKeyPress(if (shift > 0) c.uppercase() else c)   // かなでも Shift で大文字 (そこから英字のまま、PC と同じ)
+                h.handleKeyPress(if (shift > 0) c.uppercase() else c, if (kana && shift == 0) nearKeys(k) else emptyList())   // かなでも Shift で大文字 (そこから英字のまま、PC と同じ)
                 if (shift == 1) shift = 0
             }
             a.startsWith("punct:") && kana -> h.handlePunctKey(a.substringAfter(':'))

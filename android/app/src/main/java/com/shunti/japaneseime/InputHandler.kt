@@ -123,6 +123,29 @@ class InputHandler(
         return rawKeys.substring(ks, ke) to IntArray(kana.length) { span[off + it] - ks }
     }
 
+    // 境目の近くを押したキーの、隣のキー (TouchFix)
+    private val touchAlts = ArrayList<TouchFix.Alt>()
+
+    /** 入力中の読みの終わりの kana を、隣のキーに替えて試す材料。境目の近くを押していない・途中を書き換えたなら null */
+    fun touchFor(kana: String): TouchFix.Job? {
+        if (touchAlts.isEmpty() || !keysValid || !settings.touchFix || isRangeShrunk() || !composingText.endsWith(kana) || kana.length > TOUCH_MAX) return null
+        return TouchFix.Job(rawKeys.toString(), composingText, composingText.length - kana.length, romaji.pending(),
+            touchAlts.toList()) { JapaneseConverter(tables.ROMAJI_TABLE) }.takeIf { it.valid }
+    }
+
+    /** 1 位が押し間違いを直した文なら、読みも直した方に替える (文節に分けるとき、直した読みで分けるため) */
+    private fun adoptTouchFix() {
+        val swaps = host.ai?.fixedSwaps(composingText).orEmpty()
+        if (swaps.isEmpty() || typoTop.isEmpty() || candidates.firstOrNull() != typoTop) return
+        val job = touchFor(composingText) ?: return
+        val reading = job.reading(swaps) ?: return
+        val keys = job.keys(swaps)
+        rawKeys.setLength(0)
+        rawKeys.append(keys)
+        composingText = reading
+        touchAlts.clear()
+    }
+
     /** 読み kana の from 字目から to 字目の前までを、打った英字のまま候補に足す (いめ → IME・ime)。tail = その後ろの付属語 */
     private fun addTypedLatin(cands: MutableList<String>, kana: String, from: Int, to: Int, tail: String = "") {
         if (!keysValid || rawKeys.length < 2) return
@@ -449,6 +472,7 @@ class InputHandler(
         if (composingText.isEmpty() && romaji.pending().isEmpty()) {
             ctx = host.ic?.getTextBeforeCursor(40, 0)?.toString() ?: ""
             rawKeys.setLength(0)   // 新しい入力: 打ったキーも始めから
+            touchAlts.clear()
             keysValid = true
             alphaRun = false
             predictions = emptyList()
@@ -459,7 +483,7 @@ class InputHandler(
      * QWERTY のキー。英数モードでは打った字をそのまま入れる。かなモードではローマ字をかなにする
      * (HarmonyOS 版 handleKeyPress と同じ: かなに決まった分を読みに足し、決まらない分は pendingRomaji に残す)
      */
-    fun handleKeyPress(key: String) {
+    fun handleKeyPress(key: String, near: List<Pair<Char, Float>> = emptyList()) {
         dropIfTaken()
         dismissPendingInferred()
         if (inputMode == InputMode.ALPHANUMERIC) {
@@ -510,6 +534,7 @@ class InputHandler(
             }
         }
         val r = romaji.processKey(key)
+        for ((c, cost) in near) touchAlts.add(TouchFix.Alt(rawKeys.length, c, cost))
         rawKeys.append(key)
         composingText += r.committed
         inputState = if (composingText.isNotEmpty() || r.pending.isNotEmpty()) InputState.COMPOSING else InputState.IDLE
@@ -608,6 +633,7 @@ class InputHandler(
                 if (romaji.pending().isNotEmpty()) {
                     romaji.backspace()
                     if (rawKeys.isNotEmpty()) rawKeys.setLength(rawKeys.length - 1)
+                    touchAlts.removeAll { it.at >= rawKeys.length }
                 } else if (composingText.isNotEmpty()) {
                     keysValid = false
                     composingUndoStack.add(composingText.takeLast(1))
@@ -888,7 +914,8 @@ class InputHandler(
             host.render()
             return
         }
-        val (reading, tail) = splitAtConversionEnd(composingText)
+        val (typed, tail) = splitAtConversionEnd(composingText)
+        val reading = (if (tail.isEmpty()) host.ai?.fixedReading(typed, text) else null) ?: typed   // 押し間違いを直した文は、直した読みで覚える
         val nonLearning = privateField || isNonLearningCandidate(reading, text)
         val undo = if (nonLearning) null else learnCommit(reading, text)
         if (!nonLearning) observeUnknownWord(reading, text)
@@ -1047,6 +1074,7 @@ class InputHandler(
         livePending = false
         romaji.reset()
         rawKeys.setLength(0)
+        touchAlts.clear()
         keysValid = true
         suggestions = emptyList()
         if (touchField && (composingText.isNotEmpty() || inputState != InputState.IDLE)) {
@@ -1135,6 +1163,7 @@ class InputHandler(
         flushRomaji()
         val ai = host.ai ?: return
         if (composingText.isEmpty()) return
+        adoptTouchFix()
         splitBunsetsu(ai, composingText)
         conversionEnd = 0
         suggestions = emptyList()
@@ -1992,6 +2021,7 @@ class InputHandler(
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)
         private const val PASTE_WAIT_MS = 1500L   // アプリに頼んだ貼り付けの字が入るのを待つ長さ
         private const val FIELD_CHECK_MS = 150L   // 未確定の範囲が消えた通知を信じるまでの時間
+        private const val TOUCH_MAX = 60          // これより長い読みでは押し間違いを直さない (AiConverter が前の方を固定する長さ)
         private const val RESTART_RETRY_MS = 80L  // 入力のやり直しの後、欄を読み直すまでの時間
         private const val LEARNING_SAVE_MS = 500L // 確定から学習をファイルに書くまでの時間 (HarmonyOS 版と同じ)
         private const val RETYPE_MS = 10_000L     // 確定してから打ち直しとみなす時間 (PC 版と同じ)

@@ -17,7 +17,9 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
                  /** 1 位の経路 (paths[0]) の文節ごとの読みの終わり (PC 版と同じ決まり。学習の置き換えの単位)。分からなければ空 */
                  val phraseEnds: IntArray = IntArray(0),
                  /** 1 位の候補の語ごとの品詞の左 ID (ends と同じ並び。PC 版の Conversion の words の lid)。分からなければ空 */
-                 val lids: IntArray = IntArray(0))
+                 val lids: IntArray = IntArray(0),
+                 /** 打ったとおりの読みでのいちばん良い経路のコスト (低いほど文として自然。別の読みの変換と比べるのに使う) */
+                 val cost: Double = 0.0)
 
     /** 文の中の語 (読み・表記・品詞の左 ID) */
     class PosWord(val reading: String, val surface: String, val lid: Int)
@@ -32,6 +34,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         if (handle == 0L || kana.isEmpty()) return Result(emptyList(), IntArray(0), IntArray(0))
         if (keys != null && keys.second.size == kana.length) nativeSetKeys(handle, keys.first, keys.second)
         val raw = nativeConvert(handle, ctx, kana, max * 2, model, times)
+        val cost = nativeLastCost(handle)
         val seg = nativeSegments(handle)
         val segPos = nativeSegmentPos(handle)
         val paths = nativePaths(handle).toList()
@@ -45,7 +48,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         val ok = raw.isNotEmpty() && cands.isNotEmpty() && cands[0] == raw[0]
         val n = if (ok) seg.size / 2 else 0
         return Result(cands, IntArray(n) { seg[2 * it] }, IntArray(n) { seg[2 * it + 1] }, sugg, paths, phraseEnds,
-            if (segPos.size == n) segPos else IntArray(0))
+            if (segPos.size == n) segPos else IntArray(0), cost)
     }
 
     /**
@@ -175,6 +178,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         @JvmStatic private external fun nativePhraseEnds(h: Long, kana: String, top: String): IntArray
         @JvmStatic private external fun nativeUserClear(h: Long)
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeLastCost(h: Long): Double
         @JvmStatic private external fun nativeLatinWord(h: Long, key: String): String
         @JvmStatic private external fun nativeHasWord(h: Long, reading: String, surface: String): Boolean
         @JvmStatic private external fun nativeAiSet(h: Long, path: String)

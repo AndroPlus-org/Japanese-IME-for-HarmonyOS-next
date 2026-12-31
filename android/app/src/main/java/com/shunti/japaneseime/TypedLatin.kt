@@ -8,7 +8,8 @@ object TypedLatin {
     /** キーの並びをかなにした読みと、読みの字ごとの「その字までのキーの数」 */
     class Sim(val kana: String, val ends: List<Int>)
 
-    fun simulate(raw: CharSequence, conv: JapaneseConverter): Sim {
+    /** flush = false なら、まだかなに決まらない終わりのローマ字は conv に残す */
+    fun simulate(raw: CharSequence, conv: JapaneseConverter, flush: Boolean = true): Sim {
         val sim = StringBuilder()
         val ends = ArrayList<Int>()
         var k = 0
@@ -25,7 +26,7 @@ object TypedLatin {
                 sim.append(ch); ends.add(k)
             }
         }
-        for (c in conv.flushPending()) { sim.append(c); ends.add(k) }
+        if (flush) for (c in conv.flushPending()) { sim.append(c); ends.add(k) }
         return Sim(sim.toString(), ends)
     }
 
