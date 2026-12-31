@@ -1,42 +1,9 @@
 {
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
-  "upstream_sha": "e959b46029ba51bb10c05ba339140deaa79aae64",
-  "base_sha": "e959b46029ba51bb10c05ba339140deaa79aae64",
-  "included": [
-    {
-      "number": 135,
-      "title": "英単語が「ぃね」「ヨウツベ」になる・後ろの「を」がローマ字のまま残る・「週一」が「週位置」になるのを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/135",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/27-latin-top",
-      "sha": "42104708d69caeff6c4202839e33467a0bb3a5f7"
-    }
-  ],
-  "conflicts": [
-    {
-      "number": 124,
-      "title": "文節が語の途中で切れるのを直す",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/124",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/04-segments",
-      "sha": "1231242184a5b6ae01ba4f3cca9698a7d4d32711",
-      "files": [
-        "desktop/core/composer.cpp"
-      ],
-      "kind": "upstream"
-    },
-    {
-      "title": "このリポジトリだけの変更",
-      "url": "",
-      "branch": "既定のブランチ",
-      "kind": "own",
-      "files": [
-        "desktop/core/composer.cpp",
-        "desktop/core/converter.cpp",
-        "entry/src/main/cpp/phrase_ends.h"
-      ]
-    }
-  ],
-  "content_key": "c02b9523bfdca3b7a2ae95c15a3149e465fecd5d94778bfeaabc90c6bc5b5015",
-  "android_key": "d97e56c57b904d9431d5c3b675e03e954e5adff427b30a5734d88a939f05792a"
+  "upstream_sha": "76c2bd89f1a22eeccbd84a27f38fe8cd2792b490",
+  "base_sha": "76c2bd89f1a22eeccbd84a27f38fe8cd2792b490",
+  "included": [],
+  "conflicts": [],
+  "content_key": "42743d3feb21a79c7f7d4c246063c9acad8e3ffeb79996e5ee27582a673c450d",
+  "android_key": "b767c8f4cc7ccb4da5559609eacb87e41a6ee94bf5faf358db5defff1a36c008"
 }
