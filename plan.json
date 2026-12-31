@@ -106,9 +106,17 @@
       "base": "claude/harmonyos-japanese-ime-app-3OaxO",
       "branch": "draft/27-latin-top",
       "sha": "42104708d69caeff6c4202839e33467a0bb3a5f7"
+    },
+    {
+      "number": 136,
+      "title": "Android: 候補を薄い線で区切り、多いときは一覧を開けるようにする",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/136",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "draft/29-cand-list",
+      "sha": "30b7fac78af763ddd94dce447aa2768e4624faa8"
     }
   ],
   "conflicts": [],
   "content_key": "ae344fdcb5b4d45061081ce86bc4081261f911e991b50b79b619c73104f38815",
-  "android_key": "ba1198f2f2fbf74e4b00522277655148e4b3da42d1aabdd649ec7affb2e91d9e"
+  "android_key": "073653fc4bd22235e9320a7540839c758ed88434dc3706910a9706bfaf875cb2"
 }
