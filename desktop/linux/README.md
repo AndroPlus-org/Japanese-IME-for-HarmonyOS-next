@@ -54,10 +54,21 @@ im-config -n fcitx5
 - 句読点 (、。！？) を打ったら確定する (最初はオフ)
 - AI学習を使う (最初はオフ。確定した文から、この PC の中で変換を育てる)
 - 変換モデル (軽量 XS5: メモリの少ない PC 向け / 標準 S8: より高精度)
+- 変換中に、選んでいる候補の意味を表示する
+- コピーした URL の追跡用の部分などを、自動で書き換える (最初はオフ。規則は「クリップボードの書き換えの規則」で変える。`wl-clipboard` か `xclip` を使う)
+
+次の 4 つは、同じ画面のボタンから開きます。
+
+- **くわしい設定**: 打ち間違いの直しの強さ、間違っていそうな文節から変えるか、何度も打つ文、ライブ変換での短い言葉、半角で入れる記号、日付の候補の形、近くの駅・市区町村
+- **ショートカットキー**: 24 の操作のキー。最初は Windows 版の MS-IME 型と同じ (確定した直後の Ctrl+Backspace で、変換中に戻る など)
+- **ほかの端末と辞書を同期する**: Google ドライブなどのフォルダに置いたファイルで、ユーザー辞書をそろえる (最初はオフ)。ファイルを送り届けるのは、そのフォルダを同期するアプリ
+- **設定を書き出す・読み込む**: 設定・ユーザー辞書・学習を 1 つのファイルにする
+
+近くの駅・市区町村は、場所の名前 (横浜駅 など) を書くか、空のままにして位置情報から調べます。位置情報は GeoClue (`geoclue-2.0`) から受け取り、保存も送信もしません。位置情報を使えるかどうかは、デスクトップの設定 (GNOME なら「プライバシー」の「位置情報」) で決まります。
 
 ### ユーザー辞書
 
-`~/.local/share/shunti-ime/userdict.json` に書きます (Linux 版には登録の画面がまだありません)。書き換えると次の変換から使われます。
+設定の「ユーザー辞書を編集する」か、アプリの一覧の「shunti IME のユーザー辞書」で登録します。中身は `~/.local/share/shunti-ime/userdict.json` にあり、直接書き換えても、次の変換から使われます。
 
 ```json
 [
@@ -85,7 +96,7 @@ sudo apt remove fcitx5-shunti
 
 ## ソースからビルドする
 
-Fcitx5 の開発用ファイルと CMake が要ります (Ubuntu なら `sudo apt install fcitx5-modules-dev libfcitx5core-dev cmake g++`)。リポジトリの一番上で:
+Fcitx5 と Qt 6 の開発用ファイルと CMake が要ります (Ubuntu なら `sudo apt install fcitx5-modules-dev libfcitx5core-dev qt6-base-dev cmake g++`。試験には `fcitx5 dbus python3-dbus python3-gi` も)。リポジトリの一番上で:
 
 ```bash
 # 辞書とモデル (entry/src/main/resources/rawfile/kkc_*.bin)
@@ -100,6 +111,8 @@ cd build-linux && cpack -G DEB
 
 # 試験: Fcitx5 を画面なしで起動して、アプリと同じやり方 (DBus) でキーを送る
 dbus-run-session -- python3 desktop/linux/tests/dbus_test.py
+dbus-run-session -- python3 desktop/linux/tests/dbus_layout_test.py
+dbus-run-session -- python3 desktop/linux/tests/dbus_features_test.py
 ```
 
 ## ライセンス

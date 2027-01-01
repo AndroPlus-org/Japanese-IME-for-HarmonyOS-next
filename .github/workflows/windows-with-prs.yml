@@ -1,7 +1,7 @@
-# 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版と Android 版を作って、1 つの Release に出す。
+# 上流 (shuntilettuce) の最新のソースに、このフォークから上流へ出している PR を取り込んだ Windows 版・Linux 版・Android 版を作って、1 つの Release に出す。
 #
-# - 上流へは出さない、このリポジトリの版だけの機能は、既定のブランチに入れておくと取り込む (説明は .github/own-features.txt に 1 行足す)
-# - 6 時間ごとに見て、Windows 版か Android 版の中身が前の Release と変わっていれば出す (Linux・サイトだけの変更では出さない)
+# - 上流へは出さない、このリポジトリだけの機能は、既定のブランチに入れておくと取り込む (説明は .github/own-features.txt・own-features-linux.txt・own-features-android.txt に 1 行足す)
+# - 6 時間ごとに見て、Windows 版・Linux 版・Android 版のどれかの中身が前の Release と変わっていれば出す (サイトだけの変更では出さない)
 # - 変わっていない側は作らずに、前の Release のファイルを引き継ぐ
 # - Android 版の署名の鍵は、環境 android-signing の秘密 (既定のブランチでだけ使える) に入れてある。ソースを動かすビルドには鍵を渡さず、
 #   署名だけの手順で使う。証明書の SHA-256 をリポジトリの変数 ANDROID_SIGNING_CERT に入れると、Android 版も作るようになる
@@ -50,12 +50,16 @@ jobs:
     outputs:
       version: ${{ steps.prepare.outputs.version }}
       changed: ${{ steps.prepare.outputs.changed }}
+      linux_version: ${{ steps.prepare.outputs.linux_version }}
+      linux_changed: ${{ steps.prepare.outputs.linux_changed }}
       android_version: ${{ steps.prepare.outputs.android_version }}
       android_changed: ${{ steps.prepare.outputs.android_changed }}
       tag: ${{ steps.prepare.outputs.tag }}
       title: ${{ steps.prepare.outputs.title }}
       zip_tag: ${{ steps.prepare.outputs.zip_tag }}
       zip_name: ${{ steps.prepare.outputs.zip_name }}
+      deb_tag: ${{ steps.prepare.outputs.deb_tag }}
+      deb_name: ${{ steps.prepare.outputs.deb_name }}
       apk_tag: ${{ steps.prepare.outputs.apk_tag }}
       apk_name: ${{ steps.prepare.outputs.apk_name }}
     env:
@@ -119,7 +123,7 @@ jobs:
           python3 .github/scripts/prepare_release.py --work "$RUNNER_TEMP/src" --plan "$RUNNER_TEMP/plan.json" \
             --releases "$RUNNER_TEMP/releases.json" --repo "$GITHUB_REPOSITORY" --notes "$RUNNER_TEMP/notes.md" $FORCE $ANDROID | tee -a "$GITHUB_OUTPUT"
       - name: ソースをまとめる
-        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.android_changed == 'true'
+        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.linux_changed == 'true' || steps.prepare.outputs.android_changed == 'true'
         run: |
           cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
           cd "$RUNNER_TEMP/src"
@@ -128,7 +132,7 @@ jobs:
           git commit -q -m 'Windows build'
           git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
       - uses: actions/upload-artifact@v4
-        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.android_changed == 'true'
+        if: steps.prepare.outputs.changed == 'true' || steps.prepare.outputs.linux_changed == 'true' || steps.prepare.outputs.android_changed == 'true'
         with:
           name: source
           retention-days: 3
@@ -223,6 +227,58 @@ jobs:
           if-no-files-found: error
           path: desktop/build/shunti-IME-windows-*.zip
 
+  # Linux 版の .deb を作り、入れてから試験する (画面は使わず、Fcitx5 に DBus でキーを送る)
+  linux:
+    needs: merge
+    if: needs.merge.outputs.linux_changed == 'true'
+    runs-on: ubuntu-24.04   # ここの Fcitx5 と Qt で作ると、Ubuntu 24.04 と Debian 13 より新しい所で動く
+    env:
+      DEB: fcitx5-shunti_${{ needs.merge.outputs.linux_version }}_amd64.deb
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+      - name: 必要な物を入れる
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends fcitx5 fcitx5-modules fcitx5-modules-dev libfcitx5core-dev qt6-base-dev cmake g++ dpkg-dev \
+            dbus python3-dbus python3-gi xvfb xauth xclip
+      - name: 辞書とモデルを取る
+        run: |
+          tar -xzf source.tar.gz
+          python3 tools/fetch_ai_assets.py
+      - name: ビルド
+        run: |
+          cmake -S desktop/linux -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j "$(nproc)"
+          (cd build && cpack -G DEB)
+          mkdir out
+          mv "build/$DEB" out/
+      - name: 中身を確かめて入れる
+        run: |
+          dpkg-deb -c "out/$DEB" | awk '{print $NF}' > files.txt
+          for f in kkc_lex.bin kkc_model.bin kkc_model_light.bin kkc_variants.tsv kkc_register.bin kkc_synonyms.tsv kkc_proof.tsv kkc_homophones.tsv \
+                   english_words.tsv kkc_meanings.tsv kkc_context.bin near_places.tsv; do
+            grep -q "/share/shunti-ime/$f\$" files.txt || { echo "::error::$f が入っていない"; exit 1; }
+          done
+          sudo apt-get install -yq --no-install-recommends "./out/$DEB"
+          ldd -r "$(dpkg -L fcitx5-shunti | grep '/shunti\.so$')" /usr/bin/shunti-ime-dict | tee ldd.txt
+          ! grep -q 'not found\|undefined symbol' ldd.txt
+      - name: 試験
+        run: |
+          t=desktop/linux/tests
+          dbus-run-session -- /usr/bin/python3 $t/dbus_test.py
+          dbus-run-session -- /usr/bin/python3 $t/dbus_layout_test.py
+          for g in options keys sync near backup; do dbus-run-session -- /usr/bin/python3 $t/dbus_features_test.py $g; done
+          xvfb-run -a dbus-run-session -- /usr/bin/python3 $t/dbus_features_test.py clip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
+          path: out/*.deb
+
   # Android 版を作って試験する。上流と PR のコードを動かすので、署名の鍵は渡さない
   android:
     needs: merge
@@ -315,11 +371,11 @@ jobs:
           path: signed/*.apk
 
   release:
-    needs: [merge, test, build, android, sign]
+    needs: [merge, test, build, linux, android, sign]
     # 変わっていない側の手順は飛ばされる。失敗した手順が 1 つでもあれば出さない
     if: >-
       !cancelled() && !failure() && github.event_name != 'pull_request' && needs.merge.result == 'success' &&
-      (needs.merge.outputs.changed == 'true' || needs.merge.outputs.android_changed == 'true')
+      (needs.merge.outputs.changed == 'true' || needs.merge.outputs.linux_changed == 'true' || needs.merge.outputs.android_changed == 'true')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -329,16 +385,20 @@ jobs:
       TAG: ${{ needs.merge.outputs.tag }}
       ZIP_TAG: ${{ needs.merge.outputs.zip_tag }}
       ZIP_NAME: ${{ needs.merge.outputs.zip_name }}
+      DEB_TAG: ${{ needs.merge.outputs.deb_tag }}
+      DEB_NAME: ${{ needs.merge.outputs.deb_name }}
       APK_TAG: ${{ needs.merge.outputs.apk_tag }}
       APK_NAME: ${{ needs.merge.outputs.apk_name }}
     steps:
       - uses: actions/download-artifact@v4
       - name: 変わっていない側を前の Release から取る
         run: |
-          mkdir -p windows android
+          mkdir -p windows linux android
           if [ -n "$ZIP_NAME" ]; then gh release download "$ZIP_TAG" -R "$GITHUB_REPOSITORY" -p "$ZIP_NAME" -D windows; fi
+          if [ -n "$DEB_NAME" ]; then gh release download "$DEB_TAG" -R "$GITHUB_REPOSITORY" -p "$DEB_NAME" -D linux; fi
           if [ -n "$APK_NAME" ]; then gh release download "$APK_TAG" -R "$GITHUB_REPOSITORY" -p "$APK_NAME" -D android; fi
           test -n "$(ls windows/*.zip)"
+          test -n "$(ls linux/*.deb)"
           if ls android/*.apk; then sed -i "s/@@APK_SHA256@@/$(sha256sum android/*.apk | cut -d' ' -f1)/" source/notes.md; fi
           if grep -q '@@' source/notes.md; then echo '::error::Android 版の APK が無い'; exit 1; fi
       - name: ソースを windows-build ブランチに入れる
@@ -360,5 +420,5 @@ jobs:
       - name: Release を出す
         run: |
           shopt -s nullglob
-          gh release create "$TAG" windows/*.zip android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
+          gh release create "$TAG" windows/*.zip linux/*.deb android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
             --title "$TITLE" --notes-file source/notes.md
