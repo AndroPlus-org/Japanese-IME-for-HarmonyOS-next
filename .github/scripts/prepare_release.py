@@ -86,6 +86,20 @@ def old_features(body):
     return found
 
 
+def compared(releases):
+    """変わったことを比べる相手の Release: (Release, すぐ前のものか)。無ければ (None, True)
+
+    直しだけの Release が続くと、その前に追加した機能が目立たなくなる。すぐ前が直しだけなら、機能が最後に変わった Release の 1 つ前と比べて、その分も一緒に載せる
+    """
+    mine = sorted((r for r in releases if '<!-- build-key: ' in (r.get('body') or '') and not r.get('draft')),
+                  key=lambda r: r.get('published_at') or '', reverse=True)
+    has = [old_features(r['body']) for r in mine]
+    for i in range(len(mine) - 1):
+        if has[i] != has[i + 1]:
+            return (mine[i + 1], False) if i else (mine[0], True)
+    return (mine[0] if mine else None), True
+
+
 def feature_table(own):
     """分野ごとに、機能の名前だけを並べた表"""
     cats = [c for fs in own.values() for c, _, _ in fs]
@@ -230,8 +244,7 @@ def main():
     own = {'Windows': features('own-features.txt')}
     if apk:
         own['Android'] = features('own-features-android.txt')
-    last = max((r for r in releases if '<!-- build-key: ' in (r.get('body') or '') and not r.get('draft')),
-               key=lambda r: r.get('published_at') or '', default=None)
+    last, just_before = compared(releases)
     whole, changes = news(own, plan['included'], sha, base, last['body']) if last else ([], [])
 
     # アプリの更新の画面に出る分 (Windows 版だけが読む)。新しいものから先に、8 行まで
@@ -251,7 +264,8 @@ def main():
 
     lines = ['<!-- 更新の確認', *[f'- {s}' for s in shown], '-->']
     if last:
-        lines += ['## 前のバージョンから変わったこと', '', *[f'- {kind} ({side}) {line(name, text)}' for side, kind, name, text in changes],
+        since = '前のバージョン' if just_before else (last.get('name') or last['tag_name']).split(' (')[0] + ' '
+        lines += [f'## {since}から変わったこと', '', *[f'- {kind} ({side}) {line(name, text)}' for side, kind, name, text in changes],
                   *[f'- {t}' for t in whole],
                   *([] if whole or changes else ['- 細かい直しだけです (機能の追加はありません)']), '']
     lines += ['## ダウンロード', '', '| | ファイル | 中身 | 入れ方 |', '|---|---|---|---|',
