@@ -421,4 +421,4 @@ jobs:
         run: |
           shopt -s nullglob
           gh release create "$TAG" windows/*.zip linux/*.deb android/*.apk -R "$GITHUB_REPOSITORY" --target "${{ steps.source.outputs.sha }}" \
-            --title "$TITLE" --notes-file source/notes.md
+            --title "$TITLE" --notes-file source/notes.md --latest
