@@ -80,15 +80,17 @@ def line(name, text):
 
 
 def brief(text):
-    """説明の 1 文目だけ。終わりのかっこ書きも除く"""
-    depth, start = 0, len(text)
+    """説明の 1 文目だけ。終わりのかっこ書きも除く。「。」のキーのように、かぎかっこの中の句点では切らない"""
+    depth, quote, start = 0, 0, len(text)
     for i, c in enumerate(text):
         if c == '(':
             depth += 1
             start = i if depth == 1 else start
         elif c == ')':
             depth -= 1
-        elif c == '。' and depth == 0:
+        elif c in '「」':
+            quote += 1 if c == '「' else -1
+        elif c == '。' and depth == 0 and quote <= 0:
             text = text[:i]
             break
     return text[:start].rstrip() if text.endswith(')') and start < len(text) else text
