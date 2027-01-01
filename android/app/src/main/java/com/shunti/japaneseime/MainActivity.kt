@@ -66,6 +66,11 @@ class MainActivity : Activity() {
         outState.putInt("scroll", pages.scrollY)
     }
 
+    override fun onStop() {
+        super.onStop()
+        pages.leaveTryField()
+    }
+
     override fun onDestroy() {
         pages.stop()
         super.onDestroy()
