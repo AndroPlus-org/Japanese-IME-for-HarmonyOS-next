@@ -466,6 +466,14 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
 
     fun complete(prefix: String, max: Int) = engine.complete(prefix, max)
 
+    /** 郵便番号 (7 桁) の住所を裏で引いて渡す (フォークだけの機能。NumberStrip) */
+    fun address(zip: String, done: (List<String>) -> Unit) {
+        if (!worker.isShutdown) worker.execute {
+            val a = runCatching { engine.convertWithSegments("", zip, 1, true).sugg.filter { it.first == 3 }.map { it.second } }.getOrElse { emptyList() }
+            main.post { done(a) }
+        }
+    }
+
     // ---- 予測の語 (フォークだけの機能。ForkWords) ----
     /** 決まり文句 (読み, 表記)。打ち間違いを直した形の続きに使う */
     var phrases: List<Pair<String, String>> = emptyList()

@@ -193,7 +193,7 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
 文そのものは入っていない。上のモデルの学習に使っているものと同じ素材で、CC BY-SA の素材は使っていない。
 作り方は [tools/context_words](./tools/context_words/README.md)。
 
-### 英語の予測の語の一覧（Windows 版・Linux 版）— MIT
+### 英語の予測の語の一覧（Windows 版・Linux 版・Android 版）— MIT
 
 `desktop/data/english_words.tsv`。FineWeb-2 日本語（上と同じもの、ODC-By 1.0）の約88万ページのうち、日本語の行に出てくる英単語を数え、
 12以上のサイトに出てくる約1万3000語を、サイトの多い順に並べたもの。文そのものは入っていない。

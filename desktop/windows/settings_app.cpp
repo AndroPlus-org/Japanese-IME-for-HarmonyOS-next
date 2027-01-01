@@ -50,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.10";
+constexpr wchar_t VERSION[] = L"1.0.4.11";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -58,6 +58,7 @@ enum Id {
 };
 enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184, ID_LIVESHORT = 186 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
 enum { ID_OFTEN = 189 };   // 何度も確定した文
+enum { ID_ENGSPACE = 197, ID_LISTMARK };   // 英単語の間の空白・「・」の続き
 
 enum { ID_NEAR = 170, ID_NEARFROM, ID_NEARASK, ID_NEARSTAT, ID_NEARSET };   // 近くの駅・市区町村の候補
 enum { ID_NAV = 190, ID_TRY, ID_TRYLABEL };   // 左の一覧と、下の試し打ち
@@ -772,6 +773,8 @@ void save() {
     g_s.doubtful_first = checked(ID_DOUBT);
     g_s.proof_ranuki = checked(ID_RANUKI);
     g_s.often_sentences = checked(ID_OFTEN);
+    g_s.english_space = checked(ID_ENGSPACE);
+    g_s.list_mark = checked(ID_LISTMARK);
     near_read();
     g_s.space_literal = checked(ID_SPACELIT);
     g_s.latin_auto = checked(ID_LATIN);
@@ -3496,6 +3499,8 @@ void build_fork_items() {
     into(PAGE_CONVERT);
     section(T(9075));
     toggle(T(9073), ID_DOUBT);
+    toggle(T(9155), ID_ENGSPACE);
+    toggle(T(9156), ID_LISTMARK);
     button(T(9023), ID_POLISH, PX, 170);   // AI 推敲 (Claude API)
     button(T(9107), ID_LLM, PX + 180, 220);   // 大きな AI で選び直す (パソコンの中)
     page_y() += 34;
@@ -3959,6 +3964,8 @@ void show_settings() {
     check(ID_DOUBT, g_s.doubtful_first);
     check(ID_RANUKI, g_s.proof_ranuki);
     check(ID_OFTEN, g_s.often_sentences);
+    check(ID_ENGSPACE, g_s.english_space);
+    check(ID_LISTMARK, g_s.list_mark);
     near_show();
     check(ID_SPACELIT, g_s.space_literal);
     check(ID_LATIN, g_s.latin_auto);
@@ -4251,6 +4258,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_POLISH) open_polish();
             else if (id == ID_LLM) open_llm();
             else if (id == ID_OFTEN && code == BN_CLICKED) save();
+            else if ((id == ID_ENGSPACE || id == ID_LISTMARK) && code == BN_CLICKED) save();
             else if (id >= ID_NEAR && id <= ID_NEARSET) near_command(id, code);
             else if (id >= ID_SPONSOR && id <= ID_ORIGIN) fork_link_open(id);
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();

@@ -2,7 +2,7 @@
 #   cmake -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && sudo cmake --install build
 # 辞書とモデル (entry/src/main/resources/rawfile/kkc_*.bin) は share/shunti-ime に入る (python tools/fetch_ai_assets.py で取得)。
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-shunti VERSION 1.0.4 LANGUAGES CXX)
+project(fcitx5-shunti VERSION 1.0.4.2 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)   # Fcitx5 5.1 の見出し (std::span など) が C++20 を要る
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -79,7 +79,7 @@ endforeach()
 # .deb (Debian・Ubuntu 向け): cpack -G DEB
 set(CPACK_PACKAGE_NAME "fcitx5-shunti")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
-set(CPACK_PACKAGE_CONTACT "shuntilettuce")
+set(CPACK_PACKAGE_CONTACT "AndroPlus-org")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "SPlus IME: AI kana-kanji conversion (shuntelligence) for Fcitx5")
 # 依存は手で書く (dpkg-shlibdeps に任せると Qt が t64 の名前だけになり、Ubuntu 26.04・Debian sid では
 # libqt6gui6・libqt6widgets6 に名前が戻ったので入らない。issue #95・#99)。中身は 24.04 で shlibdeps が出した物と同じ

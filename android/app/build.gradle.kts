@@ -121,7 +121,7 @@ dependencies {
 }
 
 // ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
-val forkBuild = 5   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
+val forkBuild = 21   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
 android {
     defaultConfig {
         applicationId = "jp.androplus.japaneseime"
@@ -137,6 +137,6 @@ buildKkc.configure {   // 辞書の同期 (Windows 版と同じ core/dict_sync.h
 dependencies {   // SMS の認証コード (SmsCode.kt)。フォーク版だけで使う、Google Play 開発者サービスの部品
     implementation("com.google.android.gms:play-services-auth-api-phone:18.1.0")
 }
-copyAiAssets.configure {   // 近くの駅・市区町村の表 (NearPlaces.kt)
-    from(File(repo, "desktop/data")) { include("near_places.tsv") }
+copyAiAssets.configure {   // 近くの駅・市区町村の表 (NearPlaces.kt) と、英単語の一覧 (EnglishWords.kt)
+    from(File(repo, "desktop/data")) { include("near_places.tsv", "english_words.tsv") }
 }
