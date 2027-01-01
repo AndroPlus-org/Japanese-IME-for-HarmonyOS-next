@@ -1,17 +1,8 @@
 {
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
-  "upstream_sha": "76c2bd89f1a22eeccbd84a27f38fe8cd2792b490",
-  "base_sha": "76c2bd89f1a22eeccbd84a27f38fe8cd2792b490",
-  "included": [
-    {
-      "number": 139,
-      "title": "読みの欄では、ライブ変換をせずかなのまま入れる (Windows・Android)",
-      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/139",
-      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
-      "branch": "draft/40-kana-field",
-      "sha": "1d38181139e756ed2ef5e558cfebecdccdc3e39e"
-    }
-  ],
+  "upstream_sha": "02295535239e9a26e9c3ae71b94b4ed4f9bb037a",
+  "base_sha": "02295535239e9a26e9c3ae71b94b4ed4f9bb037a",
+  "included": [],
   "conflicts": [],
   "content_key": "180f3b09408e40ad97da4b8438004b4686ca209787db55ce4048c409a86b3492",
   "linux_key": "3bf00d2ae2d7ce8bf603a38a8628533cfb6d3b1775f36b9834d0784c914d2b45",
