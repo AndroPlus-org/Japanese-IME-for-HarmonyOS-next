@@ -31,6 +31,9 @@ cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS 
 "%OUT%\userdict_extra_test.exe" "%OUT%\udwork" >nul || (echo FAIL userdict_extra_test & exit /b 1)
 rem 大きな AI での選び直し (picker.h)。AI の代わりに、決めた答えを返すものを使う
 call "%~dp0build_picker_test.bat" || (echo FAIL picker & exit /b 1)
+rem 更新の前の DLL が残した窓のクラスを消す
+cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /DUNICODE /D_UNICODE /Fo"%OUT%\\" /Fe"%OUT%\stale_classes_test.exe" "%~dp0stale_classes_test.cpp" /link user32.lib >nul || exit /b 1
+"%OUT%\stale_classes_test.exe" || (echo FAIL stale classes & exit /b 1)
 rem 推敲 (右 Ctrl の長押し)
 call "%~dp0build_polish_test.bat" || (echo FAIL polish & exit /b 1)
 "%OUT%\core_test.exe" "%ROOT%\entry\src\main\resources\rawfile\kkc_lex.bin" "%ROOT%\entry\src\main\resources\rawfile\kkc_model.bin" "%OUT%\work"
