@@ -210,6 +210,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     boolean("voice_enabled", s.voice_enabled);
     boolean("voice_auto_commit", s.voice_auto_commit);
     boolean("polish", s.polish);
+    boolean("llm", s.llm);
     str("polish_model", s.polish_model);
     str("polish_instruction", s.polish_instruction);
     str("voice_hold_mode", s.voice_hold_mode);
@@ -327,6 +328,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"voice_enabled\": ") + b(s.voice_enabled) + ",\n";
     o += std::string("  \"voice_auto_commit\": ") + b(s.voice_auto_commit) + ",\n";
     o += std::string("  \"polish\": ") + b(s.polish) + ",\n";
+    o += std::string("  \"llm\": ") + b(s.llm) + ",\n";
     o += "  \"polish_model\": " + json::quote(s.polish_model) + ",\n";
     o += "  \"polish_instruction\": " + json::quote(s.polish_instruction) + ",\n";
     o += "  \"voice_hold_mode\": " + json::quote(s.voice_hold_mode) + ",\n";

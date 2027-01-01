@@ -490,6 +490,7 @@ bool Composer::press(const KeyEvent& ev) {
     unknown_sync();
     if (unknown_.enabled() && unknown_.has_pending_inferred()) dismiss_inferred();
     last_commit_ = {};   // 取り消せるのは確定の直後だけ (このキーで確定したらまた覚える)
+    pick_polls_ = 0;     // 候補を選び始めた後に、一覧を入れ替えない (続きを打ったら、次の変換でまた頼む)
     bool handled = false;
     switch (state_) {
         case State::Idle:
@@ -1524,11 +1525,37 @@ static u16 frozen_prefix_reading(const std::vector<Word>& ws) {
 // 字を打っている間は変換を待つ。消す・動かすなどのキーでは、今までどおりその場で変換する
 void Composer::after_input(bool typed) {
     live_pending_ = typed && options.live_wait && options.live_display;
+    if (typed && conv_ && conv_->picker() && state_ == State::Input && kana_.size() <= 2 && !options.secure_field) conv_->picker()->warm(conv_ctx());
     if (state_ == State::Input && typed && !kana_.empty()) composing_watermark_ = frozen_reading() + kana_;
     if (!live_pending_) update_live();
 }
 
+// 空白で変換するときに、大きな AI の答えを待つ時間 (ms)。打っている間に頼んであるので、たいていは待たない
+constexpr int PICK_WAIT = 300;
+// 手が止まってから答えを見に行く回数 (flush_live を呼ぶ側のタイマー 1 回ごと)
+constexpr int PICK_POLLS = 6;
+
+void Composer::redo_live(int wait_ms) {
+    live_key_.clear();
+    pick_wait_ = wait_ms;
+    update_live();
+    pick_wait_ = 0;
+}
+
+bool Composer::flush_pick() {
+    if (!conv_ || !conv_->picker() || state_ != State::Input || pick_key_.empty() || pick_key_ != live_key_ || live_key_ != live_key_now()) {
+        pick_polls_ = 0;
+        return false;
+    }
+    if (conv_->picker()->busy() && --pick_polls_ > 0) return true;
+    redo_live(0);
+    pick_polls_ = 0;
+    rebuild_view();
+    return true;
+}
+
 bool Composer::flush_live() {
+    if (!live_pending_ && pick_polls_ > 0) return flush_pick();
     if (!live_pending_) return false;
     live_pending_ = false;
     if (state_ == State::Input) {
@@ -1610,7 +1637,11 @@ Conversion Composer::live_conversion() {
     }
     if (pre_r > 0) {
         prime_keys(kana_.substr(pre_r));
-        Conversion t = conv_->convert(conv_ctx() + pre_s, kana_.substr(pre_r), kCandidates);
+        Conversion t;
+        {
+            Converter::PickScope pick(options.secure_field ? nullptr : conv_, pick_wait_);
+            t = conv_->convert(conv_ctx() + pre_s, kana_.substr(pre_r), kCandidates);
+        }
         typo_spans_.clear();
         for (auto& sp : conv_->typo_spans()) typo_spans_.push_back({sp.first + int(pre_r), sp.second + int(pre_r)});
         if (auto rs = retry_slip(conv_ctx() + pre_s, kana_.substr(pre_r), t, true); !rs.empty()) {
@@ -1644,7 +1675,10 @@ Conversion Composer::live_conversion() {
         c.cost = t.cost;
     } else {
         prime_keys(kana_);
-        c = conv_->convert(conv_ctx(), kana_, kCandidates);
+        {
+            Converter::PickScope pick(options.secure_field ? nullptr : conv_, pick_wait_);
+            c = conv_->convert(conv_ctx(), kana_, kCandidates);
+        }
         typo_spans_ = conv_->typo_spans();
         if (auto sp = retry_slip(conv_ctx(), kana_, c, true); !sp.empty()) typo_spans_ = std::move(sp);
     }
@@ -1687,6 +1721,7 @@ void Composer::update_live() {
         live_cands_.clear();
         live_quasi_.clear();
         live_key_.clear();
+        pick_key_.clear();
         n_cands_.clear();
         n_top_.clear();
         return;
@@ -1744,6 +1779,9 @@ void Composer::update_live() {
     }
     live_key_ = key;
     live_read_ = kana_;
+    const bool missed = conv_->pick_missed() && !options.secure_field;
+    pick_key_ = missed ? key : u16();
+    pick_polls_ = missed ? PICK_POLLS : 0;
     sugg_focus_ = -1;
     live_sugg_.clear();
     live_sugg_kinds_.clear();
@@ -2873,7 +2911,13 @@ void Composer::drop_hidden(const u16& reading, Conversion& c) {
 std::vector<Composer::Seg> Composer::convert_phrases(const u16& ctx, const u16& reading, std::vector<u16>* whole) {
     std::vector<Seg> out;
     if (conv_) prime_keys(reading);
-    Conversion c = conv_ ? conv_->convert(ctx, reading, kCandidates) : Conversion();
+    Conversion c;
+    if (conv_) {
+        // 打っている間の一覧で待って間に合わなかったら、同じことをもう一度待たない
+        const int wait = !pick_key_.empty() && pick_key_ == live_key_now() ? 0 : PICK_WAIT;
+        Converter::PickScope pick(whole && !options.secure_field ? conv_ : nullptr, wait);
+        c = conv_->convert(ctx, reading, kCandidates);
+    }
     if (conv_) retry_slip(ctx, reading, c, false);
     last_tree_ = std::move(c.tree);
     fix_homophones(ctx, c);
@@ -2915,6 +2959,8 @@ void Composer::convert_all() {
     flush_romaji();
     if (kana_.empty() && !unfreeze_last()) { to_idle(); return; }   // 読みを消し切って固定した文だけのときは、最後の文節を読みに戻す
     sync_user_dict();
+    if (!pick_key_.empty() && pick_key_ == live_key_ && live_key_ == live_key_now()) redo_live(PICK_WAIT);   // 打っている間の一覧にも答えを入れる
+    pick_polls_ = 0;
     segs_ = frozen_;
     std::vector<Seg> rest = convert_phrases(conv_ctx(), kana_, &whole_);
     tree_ = std::move(last_tree_);

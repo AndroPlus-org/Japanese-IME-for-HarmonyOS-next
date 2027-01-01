@@ -15,8 +15,10 @@
 #include <iterator>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 #include <thread>
@@ -32,6 +34,7 @@
 #include "../core/store.h"
 #include "../core/text.h"
 #include "../core/unknown_words.h"
+#include "llm_download.h"
 #include "polish_api.h"
 #include "shortcut_key.h"
 #include "strings.h"
@@ -2511,6 +2514,8 @@ void open_polish() {
     SetFocus(GetDlgItem(g_pl, PL_ON));
 }
 
+#include "llm_settings.h"
+
 // ---------------------------------------------------------------- クリップボードの書き換え (12/26)
 // テンプレートのオン・オフと自分の決まり。変えるたびに clip_rules.json に書く (shunti_clip.exe がコピーのたびに読む)
 enum { CR_ENABLED = 900, CR_NOTIFY, CR_TPL, CR_RULES, CR_DEL, CR_KIND, CR_SITE, CR_FIND, CR_REPL, CR_ADD, CR_TEST, CR_RESULT,
@@ -3471,6 +3476,7 @@ void build_fork_items() {
     section(T(9075));
     toggle(T(9073), ID_DOUBT);
     button(T(9023), ID_POLISH, PX, 170);   // AI 推敲 (Claude API)
+    button(T(9107), ID_LLM, PX + 180, 220);   // 大きな AI で選び直す (パソコンの中)
     page_y() += 34;
     into(PAGE_CANDS);
     section(T(9076));
@@ -4213,6 +4219,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_RECENT_FORGET) forget_recent_learning();
             else if (id == ID_LOG_CUT) cut_recent_log();
             else if (id == ID_POLISH) open_polish();
+            else if (id == ID_LLM) open_llm();
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];
