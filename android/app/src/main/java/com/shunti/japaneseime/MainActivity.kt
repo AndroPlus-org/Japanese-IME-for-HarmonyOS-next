@@ -456,7 +456,8 @@ class MainActivity : Activity() {
         val ver = packageManager.getPackageInfo(packageName, 0).versionName
         col.addView(text("バージョン $ver", 14f, secondary = true))
         // 更新の確認: アプリは通信しない (権限も無い) ので、Android 版の Release の一覧をブラウザで開いて、版を見比べてもらう (ユーザー 2026-11-05)
-        col.addView(button("github release") { open("https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases?q=android&expanded=true") })
+        // 検索 (?q=android) を付けると、GitHub が説明文の表の枠を外して出すので付けない。どの Release にも APK がある
+        col.addView(button("GitHub Release") { open("https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases") })
         col.addView(button("ライセンス") { showDoc("ライセンス", "licenses.txt") })
         col.addView(button("プライバシーポリシー") { showDoc("プライバシーポリシー", "privacy.txt") })
         col.addView(button("ソースコード (GitHub)") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
