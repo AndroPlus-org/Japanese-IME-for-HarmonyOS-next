@@ -22,5 +22,7 @@ extern DateStyle g_date_style;
 std::vector<u16> datetime_predict(const u16& reading, std::time_t now);
 // 数字だけの読みの書き換え (和暦・桁区切り・万の混ぜ書き・漢数字・丸数字)。数字だけでなければ空
 std::vector<u16> number_forms(const u16& reading);
+// 1 つの日付として読めるか (12がつ25にち・れいわ8ねん)。文節をまとめるのに使う
+bool is_date_reading(const u16& reading);
 
 }  // namespace shunti

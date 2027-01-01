@@ -137,6 +137,43 @@ void SentenceFlow::record_suggest(const u16& t) {
     save();
 }
 
+void SentenceFlow::note_sentence(const u16& reading, const u16& text) {
+    constexpr size_t MIN = 6, MAX = 40, MAX_SENTENCES = 2000;
+    if (reading.size() < MIN || text.size() < MIN || text.size() > MAX || reading.size() > MAX * 3) return;
+    for (char16_t c : reading + text) if (c < 0x20) return;
+    for (char16_t c : reading) if ((c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z')) return;   // ローマ字が残った打ち間違い
+    refresh();
+    const u16 key = u"O" + reading;
+    if (!table_.count(key)) {
+        // 上限に来たら、いちばん使っていない文を 1 つ捨てる
+        size_t n = 0;
+        auto worst = table_.end();
+        int least = 1 << 30;
+        for (auto i = table_.lower_bound(u"O"); i != table_.end() && i->first[0] == u'O'; ++i, n++) {
+            int c = 0;
+            for (const auto& x : i->second) c += x.second;
+            if (c < least) { least = c; worst = i; }
+        }
+        if (n >= MAX_SENTENCES && worst != table_.end()) table_.erase(worst);
+    }
+    bump(key, text);
+    dirty_ = true;
+}
+
+u16 SentenceFlow::sentence_for(const u16& prefix, const std::vector<u16>& next) const {
+    constexpr int TIMES = 3;
+    constexpr size_t HEAD = 3;
+    u16 best;
+    if (prefix.size() < HEAD) return best;
+    const u16 key = u"O" + prefix;
+    int most = TIMES - 1;
+    for (auto i = table_.lower_bound(key); i != table_.end() && i->first.compare(0, key.size(), key) == 0; ++i) {
+        if (i->first.size() == key.size() || !continues_with(i->first, key.size(), next)) continue;
+        for (const auto& x : i->second) if (x.second > most) { most = x.second; best = x.first; }
+    }
+    return best;
+}
+
 void SentenceFlow::bump(const u16& key, const u16& v) {
     auto it = table_.find(key);
     if (it == table_.end()) {

@@ -106,6 +106,37 @@ object SentenceFlow {
     private fun top(key: String, n: Int): List<String> =
         table[key]?.entries?.filter { it.value >= MIN_COUNT }?.sortedByDescending { it.value }?.take(n)?.map { it.key } ?: emptyList()
 
+    /** 何度も確定した文を覚えるか (設定「何度も打つ文を頭の読みから出す」。初めはオフ) */
+    var keepSentences = false
+
+    /** 確定した文を数える ("O" + 読み -> 文)。6〜40 字の文だけ、2000 文まで (PC 版 flow.cpp の note_sentence と同じ) */
+    @Synchronized
+    fun noteSentence(reading: String, text: String) {
+        if (!keepSentences || reading.length !in SENTENCE_MIN..SENTENCE_MAX * 3 || text.length !in SENTENCE_MIN..SENTENCE_MAX) return
+        if ((reading + text).any { it < ' ' } || reading.any { it in 'a'..'z' || it in 'A'..'Z' }) return   // ローマ字が残った打ち間違い
+        val key = "O$reading"
+        if (key !in table) {   // 上限に来たら、いちばん使っていない文を 1 つ捨てる
+            val kept = table.entries.filter { it.key.startsWith("O") }
+            if (kept.size >= MAX_SENTENCES) kept.minByOrNull { it.value.values.sum() }?.let { table.remove(it.key) }
+        }
+        bump(key, text)
+        dirty = true
+    }
+
+    /** 読みが prefix で始まり、3 回以上確定した文のうち、いちばん多いもの。無ければ null。next = 続きのかな (空なら絞らない) */
+    @Synchronized
+    fun sentenceFor(prefix: String, next: String = ""): String? {
+        if (!keepSentences || prefix.length < SENTENCE_HEAD) return null
+        val key = "O$prefix"
+        return table.entries.filter { it.key.length > key.length && it.key.startsWith(key) && (next.isEmpty() || it.key[key.length] in next) }
+            .flatMap { it.value.entries }.filter { it.value >= SENTENCE_COUNT }.maxByOrNull { it.value }?.key
+    }
+    private const val SENTENCE_MIN = 6
+    private const val SENTENCE_MAX = 40
+    private const val SENTENCE_HEAD = 3
+    private const val SENTENCE_COUNT = 3
+    private const val MAX_SENTENCES = 2000
+
     /** 節そのものも覚えるか (設定「確定した後に続きを出す」がオフなら覚えない) */
     var keepClauses = true
 

@@ -15,6 +15,9 @@ cl /nologo /O2 /MP /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNI
 rem keeping short words in kana with live conversion
 cl /nologo /O2 /MP /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I"%ENG%" /Fo"%OUT%\\" /Fe"%OUT%\live_short_test.exe" "%~dp0live_short_test.cpp" %SRC% "%OUT%\engine_avx2.obj" || exit /b 1
 "%OUT%\live_short_test.exe" "%RAW%\kkc_lex.bin" "%RAW%\kkc_model.bin" "%OUT%\work" || exit /b 1
+rem predictions and candidates only in this fork
+cl /nologo /O2 /MP /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /D_CRT_SECURE_NO_WARNINGS /I"%ENG%" /Fo"%OUT%\\" /Fe"%OUT%\predict_fork_test.exe" "%~dp0predict_fork_test.cpp" %SRC% "%OUT%\engine_avx2.obj" || exit /b 1
+"%OUT%\predict_fork_test.exe" "%RAW%\kkc_lex.bin" "%RAW%\kkc_model.bin" "%OUT%\work" || exit /b 1
 if /I not "%~1"=="live" exit /b 0
 cl /nologo /O2 /MP /EHsc /std:c++17 /utf-8 /W3 /DNOMINMAX /DUNICODE /D_UNICODE /DSHUNTI_LLM_TEST /D_CRT_SECURE_NO_WARNINGS /I"%ENG%" /Fo"%OUT%\\" /Fe"%OUT%\llm_client_test.exe" "%~dp0llm_client_test.cpp" "%ROOT%\desktop\windows\llm_client.cpp" %SRC% "%OUT%\engine_avx2.obj" ole32.lib shell32.lib || exit /b 1
 "%OUT%\llm_client_test.exe" "%RAW%\kkc_lex.bin" "%RAW%\kkc_model.bin" "%OUT%\work" "%ROOT%\desktop\build\dist" "%~2"

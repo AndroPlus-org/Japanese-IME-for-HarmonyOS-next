@@ -498,3 +498,5 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_com_shunti_japaneseime_Engine_nat
     for (size_t i = 0; i < alts.size(); i++) put(3 + 2 * n + i, jstring16(env, alts[i]));
     return arr;
 }
+
+#include "fork_jni.inc"

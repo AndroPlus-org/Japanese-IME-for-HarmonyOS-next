@@ -216,6 +216,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("nextPhrases", true)
         set(v) = p.edit().putBoolean("nextPhrases", v).apply()
 
+    /** 何度も確定した文を、頭の読みから候補に出す (SentenceFlow.sentenceFor。フォークだけの機能) */
+    var oftenSentences: Boolean
+        get() = p.getBoolean("oftenSentences", false)
+        set(v) = p.edit().putBoolean("oftenSentences", v).apply()
+
     companion object {
         const val HEIGHT_MIN = 80
         const val HEIGHT_MAX = 130

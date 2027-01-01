@@ -204,6 +204,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     boolean("english_predict", s.english_predict);
     boolean("proof_ranuki", s.proof_ranuki);
     boolean("doubtful_first", s.doubtful_first);
+    boolean("often_sentences", s.often_sentences);
     boolean("space_literal", s.space_literal);
     boolean("punct_commit", s.punct_commit);
     boolean("clip_history", s.clip_history);
@@ -325,6 +326,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"english_predict\": ") + b(s.english_predict) + ",\n";
     o += std::string("  \"proof_ranuki\": ") + b(s.proof_ranuki) + ",\n";
     o += std::string("  \"doubtful_first\": ") + b(s.doubtful_first) + ",\n";
+    o += std::string("  \"often_sentences\": ") + b(s.often_sentences) + ",\n";
     o += std::string("  \"space_literal\": ") + b(s.space_literal) + ",\n";
     o += std::string("  \"punct_commit\": ") + b(s.punct_commit) + ",\n";
     o += std::string("  \"clip_history\": ") + b(s.clip_history) + ",\n";
