@@ -21,6 +21,7 @@
 #include "host_proto.h"
 #include "input_log.h"
 #include "llm_client.h"
+#include "near_win.h"
 #include "polish_api.h"
 #include "polish_client.h"
 #include "shortcut_key.h"
@@ -35,6 +36,8 @@ using namespace shunti::win;
 namespace {
 
 std::mutex g_core_mu;   // Core (変換エンジン・学習・ユーザー辞書) を使うのは 1 度に 1 つの組み立てだけ
+NearPlaces g_places;     // 近くの駅・市区町村 (near_win::loop が入れる。g_core_mu を持って使う)
+bool g_typed = false;    // near_win::loop が前に見てから、打っている
 
 // 設定が変わっていたら、変換エンジンに効く分を反映する (g_core_mu を持って呼ぶ)
 void refresh_engine() {
@@ -88,6 +91,7 @@ struct Session {
         c->set_homophones(&k.homophones);
         c->set_meanings(&k.meanings);
         c->set_english(&k.english);
+        c->set_places(&g_places);
         c->set_app(app);
         c->flow = &k.flow;
         c->set_context_provider([this] { return left_ctx; });
@@ -165,6 +169,7 @@ bool handle(Session& s, const std::string& in, std::string& out) {
         s.units.resize(n);
         for (auto& u : s.units) u = r.bytes();
         if (r.b()) s.c->options = wire::get_options(r, s.proto);
+        g_typed = true;
         s.c->options.live_short = core().settings.get().live_short;   // やりとりの形を変えないよう、常駐が自分の設定から入れる
         if (!r.ok()) return false;
         if (lname != s.layout_name) s.load_layout(lname);
@@ -462,6 +467,22 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         dict_sync_win::loop(user_dir(), [](const std::function<void()>& write) {
             std::lock_guard<std::mutex> lock(g_core_mu);
             write();
+        });
+    }).detach();
+    // 近くの駅・市区町村の候補 (設定でオンにしたときだけ、いる場所を調べる)
+    std::thread([] {
+        std::string table;
+        if (!read_file(module_dir() / L"near_places.tsv", table)) return;
+        near_win::loop(table.data(), table.size(), [] {
+            std::lock_guard<std::mutex> lock(g_core_mu);
+            const Settings& s = core().settings.get();
+            const near_win::Want w{s.near_places, s.near_from, g_typed};
+            g_typed = false;
+            return w;
+        }, [](NearPlaces* p) {
+            std::lock_guard<std::mutex> lock(g_core_mu);
+            if (p) g_places = std::move(*p);
+            else g_places.clear();
         });
     }).detach();
     std::thread(voice_hook_thread).detach();

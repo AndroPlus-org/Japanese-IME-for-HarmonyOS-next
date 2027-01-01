@@ -62,6 +62,8 @@ rem 候補の意味の表 (作り方は tools\make_meanings.py)
 xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 rem 英語の予測の語の一覧 (作り方は tools\english_words)
 xcopy /D /Y /Q "%ROOT%\desktop\data\english_words.tsv" "%DIST%\" >nul
+rem 近くの駅・市区町村の表 (作り方は tools\near_places)
+xcopy /D /Y /Q "%ROOT%\desktop\data\near_places.tsv" "%DIST%\" >nul
 call :llm || exit /b 1
 echo built: %DIST%
 exit /b 0
