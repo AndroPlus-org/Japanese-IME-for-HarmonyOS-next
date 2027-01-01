@@ -515,7 +515,7 @@ class InputHandler(
         endDeleteRange(false)
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()   // 選んでいる候補 (+ 範囲の外の残りのかな) が見えている
         if (inputState == InputState.COMPOSING) {
-            if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
+            if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
         }
     }
 
@@ -842,7 +842,7 @@ class InputHandler(
         flushLiveNow()
         when (inputState) {
             InputState.SELECTING, InputState.BUNSETSU -> commitTopCandidate()
-            InputState.COMPOSING -> if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
+            InputState.COMPOSING -> if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
             InputState.IDLE -> {
                 if (pendingEditActive) {
                     confirmPendingInferredEdit()
@@ -904,7 +904,7 @@ class InputHandler(
             return
         }
         if (composingText.isNotEmpty()) {
-            insertLearned(if (confirm && !privateField) learning.confirmKana(composingText, ctx) else null, composingText, composingText)
+            insertLearned(if (confirm && !privateField && !(settings.liveDisplay && staysKana())) learning.confirmKana(composingText, ctx) else null, composingText, composingText)
         }
         endUnknownWordRun()
         resetComposition()
@@ -1920,6 +1920,13 @@ class InputHandler(
         if (settings.liveDisplay && inputState == InputState.COMPOSING && conversionEnd == 0 && composingText.isNotEmpty())
             BunsetsuExtras.candidateToCommit(candidates, false, 0, livePhrase)?.takeIf { it.isNotEmpty() } else null
 
+    /** 短いのでかなのまま見せるか。変換を待っている間は、前に変換した読みが短ければ (かなで見せていた続き)、変換するまでかなのまま */
+    private fun staysKana() = LiveShort.keeps(composingText, settings.liveShort) || (livePending && LiveShort.keeps(liveRead, settings.liveShort))
+    private var liveRead = ""   // 最後に変換した読み
+
+    /** ライブ変換で見せる文。短い言葉をかなのままにするときは null */
+    private fun liveText(): String? = if (staysKana()) null else liveTop()
+
     private fun showComposing() {
         if (deleteRange?.text == typedShown()) return   // ⌫ のスライドの途中に届いた変換の結果: 終わってから出す
         val ic = host.ic ?: return
@@ -1943,7 +1950,7 @@ class InputHandler(
             ic.setComposingText(composingShown, 1)
             return
         }
-        val live = liveTop()
+        val live = liveText()
         val shown = (live ?: composingText) + romaji.pending()   // 打ちかけのローマ字も後ろに出す
         composingShown = shown
         if (live == null && isRangeShrunk()) {
@@ -2016,6 +2023,7 @@ class InputHandler(
 
     fun updateCandidates() {
         livePending = false
+        liveRead = composingText
         if (inputState == InputState.BUNSETSU) return   // 文節の候補は文節ごとに出す (裏の変換の結果が届いても上書きしない)
         if (composingText.isEmpty()) {
             if (composingWatermark.isNotEmpty()) {

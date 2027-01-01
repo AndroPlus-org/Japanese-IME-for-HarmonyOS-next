@@ -169,6 +169,9 @@ class MainActivity : Activity() {
             settings.liveDisplay = it > 0
             settings.liveWait = it == 1
         })
+        col.addView(text("ライブ変換で、短い言葉をかなのままにする", 14f, secondary = true), lp(top = 8))
+        col.addView(radios(LiveShort.LABELS, maxOf(0, LiveShort.VALUES.indexOf(settings.liveShort))) { settings.liveShort = LiveShort.VALUES[it] })
+        col.addView(text("短い言葉を変換しないで入れたいときに。「確定」でかなのまま入り、変換したいときは空白 (変換) を押します。続けて打って長くなれば、いつもどおり変換します。", 12f, secondary = true))
         into(Part.CANDS)   // ここから into(Part.COMPOSE) まで、フォークだけの設定 (into は上流に出した「設定をカテゴリに分ける」の関数)
         val smsStatus = text("", 12f, secondary = true)
         col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; settings.showSmsStatus(smsStatus) }, lp(top = 8))
