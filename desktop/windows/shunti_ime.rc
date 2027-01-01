@@ -15,8 +15,8 @@
 STRINGS RCDATA "strings.json"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,4,7
- PRODUCTVERSION 1,0,4,7
+ FILEVERSION 1,0,4,8
+ PRODUCTVERSION 1,0,4,8
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
@@ -29,15 +29,15 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "shuntilettuce"
 #ifdef SHUNTI_INPUT_LOG
-            VALUE "FileDescription", "shunti IME (日本語入力) デバッグ版・入力を記録する"
+            VALUE "FileDescription", "SPlus IME (日本語入力) デバッグ版・入力を記録する"
 #else
-            VALUE "FileDescription", "shunti IME (日本語入力)"
+            VALUE "FileDescription", "SPlus IME (日本語入力)"
 #endif
-            VALUE "FileVersion", "1.0.4.7"
+            VALUE "FileVersion", "1.0.4.8"
             VALUE "InternalName", "shunti_ime"
             VALUE "LegalCopyright", "MIT License"
-            VALUE "ProductName", "shunti IME"
-            VALUE "ProductVersion", "1.0.4.7"
+            VALUE "ProductName", "SPlus IME"
+            VALUE "ProductVersion", "1.0.4.8"
         END
     END
     BLOCK "VarFileInfo"

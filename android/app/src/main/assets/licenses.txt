@@ -1,4 +1,5 @@
-shunti IME (Android 版)
+SPlus IME (Android 版)
+フォーク元の shunti IME (shuntilettuce) に機能を足した、AndroPlus の非公式のアプリです。
 
 ■ アプリのコードと変換エンジン
 MIT License (全文は下に)。Copyright (c) 2026 shuntilettuce

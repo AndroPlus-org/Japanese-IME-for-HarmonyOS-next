@@ -175,7 +175,7 @@ class UserDict private constructor(private val file: File) {
         val want = entries.filter { pack == null || it.pack == pack }
         return when (f) {
             Format.MSIME -> {
-                val o = StringBuilder("!Microsoft IME Dictionary Tool\r\n!shunti IME から書き出し\r\n")
+                val o = StringBuilder("!Microsoft IME Dictionary Tool\r\n!SPlus IME から書き出し\r\n")
                 if (!pack.isNullOrEmpty()) o.append("!パック: ").append(pack).append("\r\n")
                 for (e in want) o.append(e.reading).append('\t').append(e.word).append('\t').append(msLabel(e)).append("\r\n")
                 byteArrayOf(0xFF.toByte(), 0xFE.toByte()) + o.toString().toByteArray(Charsets.UTF_16LE)

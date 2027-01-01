@@ -133,7 +133,7 @@ inline bool save_key(const std::filesystem::path& dir, const std::string& key) {
     std::string k = detail::clean_key(key);
     if (k.empty()) return false;
     DATA_BLOB in{DWORD(k.size()), reinterpret_cast<BYTE*>(k.data())}, enc{};
-    if (!CryptProtectData(&in, L"shunti IME", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &enc)) return false;
+    if (!CryptProtectData(&in, L"SPlus IME", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &enc)) return false;
     const std::string data(reinterpret_cast<const char*>(enc.pbData), enc.cbData);
     LocalFree(enc.pbData);
     return write_file_atomic(detail::key_path(dir), data);
