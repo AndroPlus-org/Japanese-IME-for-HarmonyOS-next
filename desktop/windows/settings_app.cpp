@@ -35,6 +35,7 @@
 #include "../core/text.h"
 #include "../core/unknown_words.h"
 #include "llm_download.h"
+#include "near_win.h"
 #include "polish_api.h"
 #include "shortcut_key.h"
 #include "strings.h"
@@ -56,6 +57,7 @@ enum Id {
 enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184, ID_LIVESHORT = 186 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
 enum { ID_OFTEN = 189 };   // 何度も確定した文
 
+enum { ID_NEAR = 170, ID_NEARFROM, ID_NEARASK, ID_NEARSTAT, ID_NEARSET };   // 近くの駅・市区町村の候補
 enum { ID_NAV = 190, ID_TRY, ID_TRYLABEL };   // 左の一覧と、下の試し打ち
 
 // 変換モデル (settings.json の model の値と、画面の表示)。名前は配布の呼び名 (開発名は出さない)
@@ -738,6 +740,8 @@ void keep_private() {
     if (load_settings(g_dir / L"settings.json", now)) g_s.private_mode = now.private_mode;
 }
 
+#include "near_settings.h"
+
 void save() {
     if (g_loading) return;
     keep_private();
@@ -757,6 +761,7 @@ void save() {
     g_s.doubtful_first = checked(ID_DOUBT);
     g_s.proof_ranuki = checked(ID_RANUKI);
     g_s.often_sentences = checked(ID_OFTEN);
+    near_read();
     g_s.space_literal = checked(ID_SPACELIT);
     g_s.latin_auto = checked(ID_LATIN);
     g_s.caps_alpha = checked(ID_CAPS);
@@ -3488,6 +3493,7 @@ void build_fork_items() {
     toggle(T(9072), ID_ENGLISH);
     toggle(T(9074), ID_RANUKI);
     toggle(T(9150), ID_OFTEN);
+    near_build();
     g_wnd = top;
 }
 
@@ -3940,6 +3946,7 @@ void show_settings() {
     check(ID_DOUBT, g_s.doubtful_first);
     check(ID_RANUKI, g_s.proof_ranuki);
     check(ID_OFTEN, g_s.often_sentences);
+    near_show();
     check(ID_SPACELIT, g_s.space_literal);
     check(ID_LATIN, g_s.latin_auto);
     check(ID_CAPS, g_s.caps_alpha);
@@ -4194,6 +4201,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else layout_main();
             return 0;
         }
+        case NEAR_MSG: near_message(int(w), l); return 0;
         case WM_APP + 8: {
             std::unique_ptr<shunti::update::Latest> latest(reinterpret_cast<shunti::update::Latest*>(l));
             show_update(*latest, false);
@@ -4230,6 +4238,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_POLISH) open_polish();
             else if (id == ID_LLM) open_llm();
             else if (id == ID_OFTEN && code == BN_CLICKED) save();
+            else if (id >= ID_NEAR && id <= ID_NEARSET) near_command(id, code);
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];

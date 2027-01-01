@@ -23,6 +23,7 @@
 
 #include "converter.h"
 #include "english_words.h"
+#include "near_places.h"
 #include "unknown_words.h"
 #include "flow.h"
 #include "homophones.h"
@@ -168,6 +169,7 @@ public:
     void set_homophones(const Homophones* h) { homo_ = h; }   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     void set_meanings(const Meanings* m) { meanings_ = m; }
     void set_english(const EnglishWords* e) { english_ = e; }   // 英語の予測 (Git → GitHub)。無ければ出さない
+    void set_places(const NearPlaces* p) { places_ = p; }   // 近くの駅・市区町村の候補。いる場所が決まっていなければ出さない
     void set_app(const std::string& app) { app_ = app; }
     void set_context_provider(std::function<u16()> f) { context_ = std::move(f); }
     // 入力欄が変わったとき: これまでに確定した文 (文脈の代わり) を忘れる
@@ -459,6 +461,9 @@ private:
     const Synonyms* syn_ = nullptr;
     const Meanings* meanings_ = nullptr;
     const EnglishWords* english_ = nullptr;
+    const NearPlaces* places_ = nullptr;
+    std::vector<u16> places_seen_;   // 近くの地名として出した候補。選んだ回数を残さない (flow.tsv から、いた場所が分からないように)
+    void add_places(const u16& reading, const std::vector<u16>& next, std::vector<u16>& cands);
     // 打っている間の候補に足した英語の予測: 候補の文字列と、その中の英単語 (今日はGitHub・GitHub)
     std::vector<u16> live_eng_, live_eng_words_;
     void add_english();                                              // 今の打ちかけに合わせて live_eng_ を入れ直す

@@ -199,6 +199,12 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
 12以上のサイトに出てくる約1万3000語を、サイトの多い順に並べたもの。文そのものは入っていない。
 作り方は [tools/english_words](./tools/english_words/README.md)。
 
+### 近くの駅・市区町村の表（Windows 版・Android 版）— CC0 1.0
+
+`desktop/data/near_places.tsv`。[Wikidata](https://www.wikidata.org/)（CC0 1.0）にある、今ある駅と市区町村の名前・読み・位置（約1万300件）。
+読みの無い駅は英語の駅名から読みを作り、それで読めないものと Wikidata の読みが違うものは手で直した。
+作り方は [tools/near_places](./tools/near_places/README.md)。
+
 ### 辞書 shuntorge — 辞書ファイル全体は CC BY-SA 4.0（独自部分は単独では MIT）
 
 下の表の Wikipedia日本語版と JMdict/EDICT の部分が CC BY-SA 4.0 のため、`kkc_lex.bin` 全体を CC BY-SA 4.0 で配布している。

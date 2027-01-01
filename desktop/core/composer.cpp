@@ -1225,6 +1225,7 @@ u16 Composer::sugg_note(const u16& x) const {
     if (k == 2) return u"日付";
     if (k == 3) return u"住所";
     if (k == 4) return u"英語";
+    if (k == NearPlaces::KIND) return u"近く";
     bool emoji = false, letters = false;
     for (char16_t c : x) {
         emoji = emoji || (c >= 0xD800 && c <= 0xDBFF) || (c >= 0x2600 && c <= 0x27BF);
@@ -1363,6 +1364,28 @@ void Composer::mix_sugg_cands(const u16& reading, std::vector<u16>& cands) {
     }
 }
 
+// 近くの駅・市区町村を提案に足す (フォークだけの機能)。初めの 3 つの候補にあるものは、そのままにする
+void Composer::add_places(const u16& reading, const std::vector<u16>& next, std::vector<u16>& cands) {
+    for (size_t i = live_sugg_kinds_.size(); i-- > 0;)   // 打ちかけの子音だけが増えて作り直すとき、前の分を外す
+        if (live_sugg_kinds_[i] == NearPlaces::KIND) {
+            live_sugg_.erase(live_sugg_.begin() + long(i));
+            live_sugg_kinds_.erase(live_sugg_kinds_.begin() + long(i));
+        }
+    if (state_ == State::Input) places_seen_.clear();
+    if (!places_ || !places_->ready() || options.secure_field) return;
+    for (auto& x : places_->find(reading, next)) {
+        if ((learning_ && learning_->hidden(reading, x)) || contains(live_sugg_, x)) continue;
+        const auto it = std::find(cands.begin(), cands.end(), x);
+        if (it != cands.end()) {
+            if (it - cands.begin() < 3) continue;
+            cands.erase(it);   // 後ろの方にあるものは、提案の場所まで前に出す
+        }
+        live_sugg_.push_back(x);
+        live_sugg_kinds_.push_back(NearPlaces::KIND);
+        push_unique(places_seen_, x);
+    }
+}
+
 void Composer::add_proof_fixes(std::vector<u16>& cands) {
     // 校正 (2026-11-28): 1 位の文に二重敬語・慣用句の誤り・重言があれば、直した文を 1 位の直後に。1 位は変えない・選んでも学習しない
     if (proof_ && options.proofread && !cands.empty()) {
@@ -1473,7 +1496,7 @@ void Composer::select_suggestion(int index) {
         e.extra = "suggest";
         log(e);
     }
-    if (flow && !quiet()) flow->record_suggest(live_sugg_[size_t(index)]);
+    if (flow && !quiet() && !contains(places_seen_, live_sugg_[size_t(index)])) flow->record_suggest(live_sugg_[size_t(index)]);
     commit_text(t);
     to_idle();
     rebuild_view();
@@ -1498,7 +1521,7 @@ void Composer::select_candidate(int index) {
         unknown_observe_frozen();
         unknown_observe_tail(kana_, c);
         unknown_save();
-        if (flow && !quiet() && contains(sugg_set_, c)) flow->record_suggest(c);
+        if (flow && !quiet() && contains(sugg_set_, c) && !contains(places_seen_, c)) flow->record_suggest(c);
         if (contains(date_cands_, c)) note_date_use(c);
         completed_ = is_completion(kana_, c);
         if (completed_) learn_completion(c);
@@ -2034,6 +2057,7 @@ void Composer::list_live() {
     sugg_typo_.clear();
     date_cands_.clear();
     proof_notes_.clear();
+    add_places(kana_, next, cands);   // 近くの駅・市区町村 (フォークだけの機能)
     mix_sugg_cands(kana_, cands);
     // 校正 (2026-11-28): 1 位の文に二重敬語・慣用句の誤り・重言があれば、直した文を 1 位の直後に。1 位は変えない・選んでも学習しない
     add_proof_fixes(cands);
@@ -3246,6 +3270,7 @@ void Composer::load_cands(size_t i) {
             std::vector<u16> fixed_extras;
             if (!snapshot) clear_sugg();
             if (have_conv) append_seg_sugg(ch, s.tail_s, false);
+            if (segs_.size() == 1 && s.tail_r.empty()) add_places(s.reading, {}, list);
             if (!live_sugg_.empty()) mix_sugg_cands(s.reading, list);
             add_proof_fixes(list);
             add_datetime(head, list, s.tail_s, true);
@@ -3611,7 +3636,7 @@ void Composer::commit_all() {
                 new_learn_.push_back(learning_->record(s.reading, s.surface, 2, left, lid));
                 learn_name(pw, r0, s.reading.size(), left, true);
             }
-            if (flow && !quiet() && contains(s.sugg_set, s.surface)) flow->record_suggest(s.surface);
+            if (flow && !quiet() && contains(s.sugg_set, s.surface) && !contains(places_seen_, s.surface)) flow->record_suggest(s.surface);
             if (contains(s.date_cands, s.surface)) note_date_use(s.surface);
             log({"bseg", s.reading, s.surface, u16(), s.cands, s.sel});
         } else {

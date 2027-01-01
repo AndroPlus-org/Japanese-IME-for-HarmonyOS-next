@@ -532,6 +532,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         syncUserWords()
         DictSync.auto(this)
         ContactBook.sync(this, settings.contacts, clipWorker)   // 変換の worker を待たせない
+        NearPlaces.sync(this, settings.nearPlaces, clipWorker)
         input.offerMyMail(info)
         if (settings.smsCode) sms.onShown(info, ::insertCode)
         if (sms.label != null) render()

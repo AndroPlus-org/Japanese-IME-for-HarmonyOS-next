@@ -17,6 +17,8 @@ foreach ($f in $files) { Copy-Item (Join-Path $dist $f) (Join-Path $stage $f) }
 Copy-Item (Join-Path $dist 'kkc_meanings.tsv') $stage
 # 英語の予測の語の一覧
 Copy-Item (Join-Path $dist 'english_words.tsv') $stage
+# 近くの駅・市区町村の表
+Copy-Item (Join-Path $dist 'near_places.tsv') $stage
 # 同じ読みの語を選び直す表
 Copy-Item (Join-Path $dist 'kkc_context.bin') $stage
 # 大きな AI のプロセスと、その計算の部品 (llama.cpp の DLL)
