@@ -31,6 +31,20 @@ object Brackets {
     }
 
     /**
+     * 提案の並び: 種類ごとにまとめ、その中は選んだ回数の多い順。括弧は、その後ろを variants の並び (「」『』 などよく使う組が先) にそろえ、
+     * 12 個までの数にも入れない。前は辞書の順 (() [] 〘〙 …) のまま 12 個で切っていて、「」『』【】 が出なかった
+     */
+    fun orderSuggestions(brackets: List<String>, list: List<Pair<Int, String>>, use: Map<String, Int>): List<Pair<Int, String>> {
+        val kinds = list.map { it.first }.distinct()
+        val rank = brackets.withIndex().associate { it.value to it.index }
+        var others = 0
+        return list.sortedWith(compareBy({ kinds.indexOf(it.first) }, { -(use[it.second] ?: 0) }, { rank[it.second] ?: rank.size }))
+            .filter { it.second in rank || others++ < SUGGEST_MAX }
+    }
+    private const val SUGGEST_MAX = 12
+    const val AFTER = 4   // かっこ の候補で、括弧の組の前に並べる語の数
+
+    /**
      * 記号 1 字: 全角・半角の両方と仲間の記号 (打った字が先頭)。MS-IME と同じく・で ／ /、￥ で ＼ \ (ブログの報告 2026-11-02。
      * Windows 版 composer.cpp の MARKS・HarmonyOS 版 Brackets.ets と同じ)。英数字は空
      */

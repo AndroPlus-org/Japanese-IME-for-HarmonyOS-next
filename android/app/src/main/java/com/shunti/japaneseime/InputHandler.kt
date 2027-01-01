@@ -2085,11 +2085,9 @@ class InputHandler(
             if (ai.glideAlts.isNotEmpty() && composingText == ai.glideAltComp) {
                 for (t in ai.glideAlts) if (t != cands.firstOrNull() && sg.none { it.second == t }) sg.add(10 to t)
             }
-            val kindOrder = sg.map { it.first }.distinct()
             val use = settings.suggestUse
             val hidden = Suppressed.filterAny(sg.map { it.second }).toHashSet()
-            suggestions = sg.filter { renderable(it.second) && it.second in hidden }.distinctBy { it.second }
-                .sortedWith(compareBy<Pair<Int, String>>({ kindOrder.indexOf(it.first) }, { -(use[it.second] ?: 0) })).take(12)
+            suggestions = Brackets.orderSuggestions(brackets, sg.filter { renderable(it.second) && it.second in hidden }.distinctBy { it.second }, use)
         } else {
             suggestions = emptyList()
         }
@@ -2145,7 +2143,8 @@ class InputHandler(
         }
         suggestions = front + extra
         suggestionExtraFrom = front.size
-        suggestionExtraAfter = last + 1
+        // かっこ では、読みの続く当て字 (かっ子・勝っこ) の後ろまで下げると見えなくなるので、括弧・格好 のすぐ後ろに
+        suggestionExtraAfter = if (Brackets.variants(reading).isEmpty()) last + 1 else minOf(last + 1, Brackets.AFTER)
     }
 
     /**
