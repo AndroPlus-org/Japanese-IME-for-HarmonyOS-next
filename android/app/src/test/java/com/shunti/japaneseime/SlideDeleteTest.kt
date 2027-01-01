@@ -73,4 +73,11 @@ class SlideDeleteTest {
         assertEquals(1f, SlideDelete.ease(0.999f, 1f, 8f, 45f, 0.004f), 0f)
         assertEquals(1f, SlideDelete.ease(0f, 1f, 8f, 0f, 0.004f), 0f)   // 端末のアニメーションがオフ
     }
+
+    @Test fun ウェブページの欄では_今の段落の頭までしか選ばない() {
+        assertEquals("二つ目", SlideRange.reach("一つ目\n\n二つ目", web = true))
+        assertEquals("", SlideRange.reach("一つ目\n\n", web = true))   // 段落の頭: 選ばずに、⌫ 1 回分だけ
+        assertEquals("一つ目", SlideRange.reach("一つ目", web = true))
+        assertEquals("一つ目\n二つ目", SlideRange.reach("一つ目\n二つ目", web = false))
+    }
 }
