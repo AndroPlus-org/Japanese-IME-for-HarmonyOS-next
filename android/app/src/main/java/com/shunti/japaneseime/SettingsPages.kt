@@ -210,6 +210,9 @@ internal class SettingsPages(
 
     fun stop() = main.removeCallbacks(apply)
 
+    /** 画面を離れたとき: 試し打ちからカーソルを外す。残しておくと、次に設定を開いただけでキーボードが出る */
+    fun leaveTryField() { if (tryField.hasFocus()) root.requestFocus() }
+
     // ---- 部品
     private fun vertical() = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL }
     private fun wide(top: Int) = LinearLayout.LayoutParams(MATCH, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(top) }
