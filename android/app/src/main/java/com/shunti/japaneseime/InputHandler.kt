@@ -139,13 +139,14 @@ class InputHandler(
 
     /**
      * 文の中の語を打った英字にした候補 (日本語イメ → 日本語IME) を足す。1 位が打ち間違いの直し (“日本語名”) なら、打ったとおりでは
-     * 日本語になりにくい文なので 4 番目から、ほかは後ろに
+     * 日本語になりにくい文なので 4 番目から。辞書に大文字の書き方のある語 (API) も同じ。ほかは後ろに
      */
     private fun addLatinInSentence(cands: MutableList<String>, target: String) {
         val ai = host.ai ?: return
         val keysAt = typedKeys(composingText) ?: return
-        var at = if (ai.suggestions.any { it.first == 8 }) minOf(3, cands.size) else cands.size
-        for (c in ai.latinInSentence(target, keysAt)) if (c !in cands) cands.add(at++, c)
+        val found = ai.latinInSentence(target, keysAt)
+        var at = if (ai.latinKnown || ai.suggestions.any { it.first == 8 }) minOf(3, cands.size) else cands.size
+        for (c in found) if (c !in cands) cands.add(at++, c)
     }
 
     /** まだかなに決まっていないローマ字 (QWERTY) */
