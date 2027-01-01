@@ -184,7 +184,7 @@ class QwertyKeyboardView(
         canvas.drawRoundRect(rect, 10 * dp, 10 * dp, keyPaint)
         keyPaint.clearShadowLayer()
         text.color = theme.getValue("onAccent")
-        text.textSize = rect.height() * 0.5f
+        text.textSize = rect.height() * 0.5f * KeySymbols.textScale(p.symbol)
         canvas.drawText(p.symbol, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
     }
 
@@ -195,8 +195,9 @@ class QwertyKeyboardView(
 
     private fun drawSymbol(canvas: Canvas, s: String, fit: Float) {
         text.color = theme.getValue("textSecondary")
-        text.textSize = 12 * dp * fit
-        canvas.drawText(s, rect.right - 8 * dp * fit, rect.top + 13 * dp * fit, text)
+        val k = KeySymbols.textScale(s)
+        text.textSize = 12 * dp * fit * k
+        canvas.drawText(s, rect.right - 8 * dp * fit, rect.top + (13 + 4.5f * (k - 1)) * dp * fit, text)
     }
 
     /** 左右に分けるときの片側の幅 (0 = 分けない)。段ごとに「左 5 つ分・間・右 5 つ分」に並べる (SplitKeys) */
