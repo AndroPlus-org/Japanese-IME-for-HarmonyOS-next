@@ -332,16 +332,23 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
 
     private var latinPicks: Map<String, Word> = emptyMap()   // latinInSentence で出した候補と、英字にした語
 
+    /** latinInSentence の語が、辞書に大文字の書き方のある語 (API・OpenAI) か */
+    var latinKnown = false
+        private set
+
     /** 文の中のカタカナの語を、打った英字にした候補 (日本語イメ → 日本語IME・日本語ime)。無ければ空 */
     fun latinInSentence(target: String, keysAt: (Int, Int) -> String): List<String> {
         latinPicks = emptyMap()
+        latinKnown = false
         if (!target.startsWith(fKana)) return emptyList()
         val tail = target.substring(fKana.length)
         val ctx2 = (fCtx + fSurf).takeLast(40)
         val paths = cache[key(ctx2, tail)]?.let { withLearned(ctx2, tail, it) }?.paths ?: return emptyList()
         val p = TypedLatin.inSentence(paths) { a, b -> keysAt(fKana.length + a, fKana.length + b) } ?: return emptyList()
         val left = (ctx2 + p.before).takeLast(40)
-        latinPicks = TypedLatin.forms(p.keys, latinWord(p.keys.lowercase())).associate {
+        val word = latinWord(p.keys.lowercase())
+        latinKnown = word.any { it in 'A'..'Z' }
+        latinPicks = TypedLatin.forms(p.keys, word).associate {
             fSurf + p.before + it + p.after to Word(tail.substring(p.from, p.to), it, left, fKana.length + p.from)
         }
         return latinPicks.keys.toList()
