@@ -22,6 +22,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 
 from rebrand import rebrand
 
@@ -169,7 +170,7 @@ def edit_windows(edit, repo, base, number, version):
     # 更新の確認先をこのフォークに (上流のままだと、更新したときに PR の入っていない版に置き換わる)
     edit(WIN + 'update.cpp', [(rf'(?<=/repos/){re.escape(UPSTREAM_REPO)}(?=/releases)', repo)])
     edit('desktop/core/release_info.cpp', [(rf'(?<=github\.com/){re.escape(UPSTREAM_REPO)}(?=/releases/tag/)', repo),
-                                           # 更新の画面に出すバージョンは、タグの 0 埋めや「-android-v…」を除いて数字だけにする
+                                           # 更新の画面に出すバージョンは、タグの 0 埋めや、後ろに付く日時を除いて数字だけにする
                                            (r'(?<=best\.version = )ver(?=;)', '{}; for (int n : parts(ver)) best.version += (best.version.empty() ? "" : ".") + std::to_string(n)')])
 
 
@@ -224,13 +225,14 @@ def main():
         sys.exit('settings_app.cpp から版を読めない')
     base = '.'.join(m.groups())
     key = f'<!-- build-key: {plan["content_key"]} -->'
-    # タグは windows-v1.0.1.002 の形 (tagged を参照)。アプリの更新の確認がこの形のタグと添付の名前を探す
-    mine = [(r, re.fullmatch(r'windows-v([\d.]+)\.(\d+)', r['tag_name'])) for r in releases]
+    # タグは windows-v1.0.4.012-20270102-0930 の形 (tagged と下の 'tag' を参照)。前は日時が無いものと「-android-v…」が付くものがあった。
+    # どの Release にも Windows 版の zip と build-key が入っているので、いちばん新しいバージョンのうち、最後に出したものと比べる
+    mine = [(r, re.match(r'windows-v(\d+(?:\.\d+)*)\.(\d+)(?=-|$)', r['tag_name'])) for r in releases if not r.get('draft')]
     mine = [(r, t) for r, t in mine if t]
-    newest = max(mine, key=lambda x: [int(v) for v in x[0]['tag_name'][len('windows-v'):].split('.')], default=None)
+    newest = max(mine, key=lambda x: (ver(f'{x[1][1]}.{x[1][2]}'), x[0].get('published_at') or ''), default=None)
     changed = a.force or newest is None or key not in (newest[0].get('body') or '')
     number = 1 + max([int(t[2]) for _, t in mine if t[1] == base], default=0)
-    version = f'{base}.{number}' if changed else '.'.join(str(v) for v in ver(newest[0]['tag_name'][len('windows-v'):]))
+    version = f'{base}.{number}' if changed else f'{newest[1][1]}.{int(newest[1][2])}'
 
     # Linux 版
     m = re.search(r'project\(fcitx5-shunti VERSION (\d+(?:\.\d+)*) ', open(os.path.join(a.work, CMAKE), encoding='utf-8').read())
@@ -267,10 +269,10 @@ def main():
         'version': version, 'changed': str(changed).lower(),
         'linux_version': deb[0], 'linux_changed': str(linux_changed).lower(),
         'android_version': apk[0] if apk else '', 'android_changed': str(android_changed).lower(),
-        # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
-        # 古いバージョンが一番上に見えた。windows-v<今のバージョン>-… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、バージョンの数字だけを読む)。
-        # Linux 版と Android 版は、どちらが変わったときも両方のバージョンを書く (片方だけだと、後から出した方が下に並ぶことがある)
-        'tag': f'windows-v{tagged(version)}' + ('' if changed else (f'-android-v{tagged(apk[0])}' if apk else '') + f'-linux-v{tagged(deb[0])}'),
+        # GitHub の一覧は、同じ日 (世界標準時) の Release をタグの文字の順 (後ろの文字ほど上) に並べる。出した日時 (日本時間) を付けて、
+        # Windows 版のバージョンが同じ Release も新しいものが上に来るようにする。日時を先頭に置くと、入っているアプリの更新の確認が
+        # 「windows-v」のすぐ後ろの数字をバージョンとして読めなくなるので、バージョンの後ろに付ける
+        'tag': f'windows-v{tagged(version)}-{datetime.now(timezone(timedelta(hours=9))):%Y%m%d-%H%M}',
         'title': f'SPlus IME: Windows {version}・Linux {deb[0]}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
         'deb_tag': deb[1], 'deb_name': '' if linux_changed else deb[2],
