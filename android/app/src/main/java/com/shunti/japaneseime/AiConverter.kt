@@ -330,8 +330,26 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     /** 語の置き換え: 読み・表記・語の左の文。start = 読みの全体 (changedWords の target) の中での語の始まり (品詞を引く) */
     class Word(val reading: String, val surface: String, val left: String, val start: Int = -1)
 
+    private var latinPicks: Map<String, Word> = emptyMap()   // latinInSentence で出した候補と、英字にした語
+
+    /** 文の中のカタカナの語を、打った英字にした候補 (日本語イメ → 日本語IME・日本語ime)。無ければ空 */
+    fun latinInSentence(target: String, keysAt: (Int, Int) -> String): List<String> {
+        latinPicks = emptyMap()
+        if (!target.startsWith(fKana)) return emptyList()
+        val tail = target.substring(fKana.length)
+        val ctx2 = (fCtx + fSurf).takeLast(40)
+        val paths = cache[key(ctx2, tail)]?.let { withLearned(ctx2, tail, it) }?.paths ?: return emptyList()
+        val p = TypedLatin.inSentence(paths) { a, b -> keysAt(fKana.length + a, fKana.length + b) } ?: return emptyList()
+        val left = (ctx2 + p.before).takeLast(40)
+        latinPicks = TypedLatin.forms(p.keys, latinWord(p.keys.lowercase())).associate {
+            fSurf + p.before + it + p.after to Word(tail.substring(p.from, p.to), it, left, fKana.length + p.from)
+        }
+        return latinPicks.keys.toList()
+    }
+
     /** 1 位以外を選んだとき、1 位の経路と違う所を返す。分からなければ null (1 位を選んだ・経路に無い候補) */
     fun changedWords(target: String, chosen: String): List<Word>? {
+        latinPicks[chosen]?.let { return listOf(it) }
         if (!target.startsWith(fKana)) return null
         if (!chosen.startsWith(fSurf)) return frozenChange(chosen)
         val tail = target.substring(fKana.length)

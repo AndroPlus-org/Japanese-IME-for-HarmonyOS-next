@@ -57,6 +57,35 @@ object TypedLatin {
         for (f in forms(keys, word)) if (f + tail !in cands) cands.add(at++, f + tail)
     }
 
+    /** 文の中の 1 語を英字にした候補の材料: 前の文・英字にする所 (読みの位置)・後ろの文・打った英字 */
+    class Pick(val before: String, val from: Int, val to: Int, val after: String, val keys: String)
+
+    /**
+     * 変換の上位の道 (読みの終わり\u0001表記\u0001…) から、カタカナになった語 (日本語|イメ) を 1 つ選ぶ。英字の略語や英単語は、
+     * 当てはまる日本語が無くてカタカナになりやすい。keysAt = 読みの from 字目から to 字目の前までを打った英字
+     */
+    fun inSentence(paths: List<String>, keysAt: (Int, Int) -> String): Pick? {
+        for (p in paths.take(PATHS)) {
+            val w = p.split('\u0001')
+            if (w.size < 4) continue   // 1 語だけなら、読み全体の候補 (add) で出ている
+            var from = 0
+            for (i in 0 until w.size / 2) {
+                val to = w[2 * i].toIntOrNull() ?: break
+                val s = w[2 * i + 1]
+                if (s.length >= 2 && s.all { it in 'ァ'..'ヺ' || it == 'ー' }) {
+                    val keys = keysAt(from, to)
+                    if (keys.length in 2..MAX_UPPER) {
+                        fun join(r: IntRange) = r.joinToString("") { w[2 * it + 1] }
+                        return Pick(join(0 until i), from, to, join(i + 1 until w.size / 2), keys)
+                    }
+                }
+                from = to
+            }
+        }
+        return null
+    }
+
+    private const val PATHS = 8
     private const val MAX = 12
     private const val MAX_UPPER = 6
 }

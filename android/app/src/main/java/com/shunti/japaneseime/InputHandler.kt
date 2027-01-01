@@ -148,9 +148,27 @@ class InputHandler(
 
     /** 読み kana の from 字目から to 字目の前までを、打った英字のまま候補に足す (いめ → IME・ime)。tail = その後ろの付属語 */
     private fun addTypedLatin(cands: MutableList<String>, kana: String, from: Int, to: Int, tail: String = "") {
-        if (!keysValid || rawKeys.length < 2) return
-        val keys = TypedLatin.keys(rawKeys.toString(), TypedLatin.simulate(rawKeys, JapaneseConverter(tables.ROMAJI_TABLE)), kana, from, to)
+        val keys = typedKeys(kana)?.invoke(from, to) ?: return
         if (keys.isNotEmpty()) TypedLatin.add(cands, keys, host.ai?.latinWord(keys.lowercase()) ?: "", tail)
+    }
+
+    /** 読み kana の区間を打った英字を返す関数。打ったキーが分からなければ null */
+    private fun typedKeys(kana: String): ((Int, Int) -> String)? {
+        if (!keysValid || rawKeys.length < 2) return null
+        val raw = rawKeys.toString()
+        val sim = TypedLatin.simulate(raw, JapaneseConverter(tables.ROMAJI_TABLE))
+        return { from, to -> TypedLatin.keys(raw, sim, kana, from, to) }
+    }
+
+    /**
+     * 文の中の語を打った英字にした候補 (日本語イメ → 日本語IME) を足す。1 位が打ち間違いの直し (“日本語名”) なら、打ったとおりでは
+     * 日本語になりにくい文なので 4 番目から、ほかは後ろに
+     */
+    private fun addLatinInSentence(cands: MutableList<String>, target: String) {
+        val ai = host.ai ?: return
+        val keysAt = typedKeys(composingText) ?: return
+        var at = if (ai.suggestions.any { it.first == 8 }) minOf(3, cands.size) else cands.size
+        for (c in ai.latinInSentence(target, keysAt)) if (c !in cands) cands.add(at++, c)
     }
 
     /** まだかなに決まっていないローマ字 (QWERTY) */
@@ -1887,6 +1905,7 @@ class InputHandler(
             if (e !in cands) cands.add(e)
         }
         addTypedLatin(cands, composingText, 0, target.length)
+        addLatinInSentence(cands, target)
         cands = ArrayList(learning.applyLearnedOrder(target, cands))
         // 提案: 候補に混ぜず分ける (エンジンの提案 + こちらの日付・括弧・絵文字・顔文字)。候補からは外す
         if (settings.separateSuggest && ai != null) {

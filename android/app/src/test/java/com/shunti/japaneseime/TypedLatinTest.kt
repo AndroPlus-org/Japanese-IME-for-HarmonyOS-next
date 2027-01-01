@@ -50,6 +50,17 @@ class TypedLatinTest {
         assertEquals(listOf("アピ", "API", "api"), added(listOf("アピ", "API"), "api", "API"))
     }
 
+    /** 文の中では、カタカナになった語だけを英字にする */
+    @Test fun inSentence() {
+        fun path(vararg w: Pair<Int, String>) = w.joinToString("\u0001") { "${it.first}\u0001${it.second}" }
+        fun pick(raw: String, kana: String, vararg p: String) = TypedLatin.inSentence(p.toList()) { a, b -> keys(raw, kana, a, b) }?.let { it.before + "|" + it.keys + "|" + it.after }
+        assertEquals("日本語|ime|", pick("nihongoime", "にほんごいめ", path(4 to "日本語", 6 to "名"), path(4 to "日本語", 6 to "イメ")))
+        assertEquals("日本語|ime|を使う", pick("nihongoimewotukau", "にほんごいめをつかう", path(4 to "日本語", 6 to "イメ", 7 to "を", 10 to "使う")))
+        assertEquals(null, pick("nihongowotukau", "にほんごをつかう", path(4 to "日本語", 5 to "を", 8 to "使う")))
+        assertEquals(null, pick("ime", "いめ", path(2 to "イメ")))                       // 読み全体の方で出ている
+        assertEquals(null, pick("konpyuutawokau", "こんぴゅーたをかう", path(6 to "コンピュータ", 7 to "を", 9 to "買う")))   // 打ったキーが合わない
+    }
+
     /** 1 度選ぶと 2 番目、2 度選ぶと 1 番目に出て、文の中の変換でも使う語になる */
     @Test fun learnedAfterChosen() {
         val f = File.createTempFile("learned", ".json").also { it.delete() }
