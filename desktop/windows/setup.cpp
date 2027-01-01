@@ -19,7 +19,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
                     title, MB_ICONWARNING);
         return 1;
     }
-    const std::wstring q = L"SPlus IME " + l.version + T(144) + T(145) + T(146);
+    const std::wstring q = L"shunti IME " + l.version + T(144) + T(145) + T(146);
     if (MessageBoxW(nullptr, q.c_str(), title, MB_ICONQUESTION | MB_YESNO) != IDYES) return 0;
     std::wstring err;
     if (!shunti::update::download_and_install(l, err)) {

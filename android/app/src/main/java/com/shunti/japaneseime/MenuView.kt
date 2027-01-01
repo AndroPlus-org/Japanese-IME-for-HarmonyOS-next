@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Rect
 import android.graphics.RectF
 import android.text.Layout
 import android.text.StaticLayout
@@ -19,7 +18,8 @@ import android.view.ViewConfiguration
 /**
  * キーボードの上の ⚙ から開くメニュー (キーボードの場所に出す)。
  * 上: 片手 (左・右)・フローティング・テーマ・辞書に登録・アプリの設定・キーボードの切替・閉じる
- * 下: クリップボードの履歴 (文・画像・動画。タップで貼り付け・長押しで大きく見る。上下に動かせる)。描画も当たり判定も自前。
+ * 下: クリップボードの履歴 (文・画像・動画。タップで貼り付け・長押しで大きく見る)。カードの並べ方は ClipGrid。
+ * 上へ動かすとボタンも一緒に隠れて、キーボードの高さいっぱいに履歴が出る (見出しは上に残る)。描画も当たり判定も自前。
  */
 @SuppressLint("ViewConstructor")
 class MenuView(context: Context, private val host: Host, private val haptic: () -> Unit) : View(context) {
@@ -54,28 +54,49 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = JpFont.get(context) }
     private var hits: List<Pair<RectF, () -> Unit>> = emptyList()
-    private var longHits: List<Pair<RectF, () -> Unit>> = emptyList()   // 長押しで動くもの (履歴の行)
     private var pressed: RectF? = null
 
-    // 履歴の欄を上下に動かす
-    private var scrollY0 = 0f
-    private var maxScroll = 0f
-    private var listTop = 0f
-    private var downX = 0f
-    private var downY = 0f
-    private var lastY = 0f
-    private var dragging = false
+    // 履歴の一覧と、その動き
+    private val grid = ClipGrid(this) { host.clipThumb(it) }
+    private val scroll = FlingScroll(this, context)
+    private var clips: List<ClipStore.Clip> = emptyList()
+    private var stale = true       // 履歴が変わったので並べ直す
+    private var laidW = 0
+    private val headTop = 6 * dp + 2 * TILE_H * dp + 6 * dp   // 見出しの位置 (動かす前)
+    private val headH = 28 * dp
+    private var pressedClip: ClipGrid.Cell? = null
     private var longFired = false
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var stopped = false    // 流れているのを止めただけの指
     private val longPress = Runnable {
-        val hit = longHits.firstOrNull { it.first == pressed }
-        if (hit != null && !dragging) {
-            longFired = true
-            haptic()
-            pressed = null
-            hit.second()
-        }
+        val c = pressedClip ?: return@Runnable
+        longFired = true
+        haptic()
+        pressedClip = null
+        openPreview(c.clip, c.box.centerY() + gridTop())
     }
+
+    private fun gridTop() = headTop + headH - scroll.pos
+
+    /** 履歴が変わった・開いた: 次に描くときに並べ直す */
+    fun refresh() {
+        stale = true
+        invalidate()
+    }
+
+    private fun sync() {
+        if (!stale && laidW == width) return
+        clips = host.clipHistory
+        grid.layout(clips, width.toFloat())
+        scroll.max = headTop + headH + grid.height + 6 * dp - height
+        stale = false
+        laidW = width
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        stale = true
+    }
+
+    override fun computeScroll() = scroll.step()
 
     /** 長押しで開いた大きな見本 (null なら履歴の一覧) */
     private var preview: ClipStore.Clip? = null
@@ -88,8 +109,18 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
     override fun onDraw(canvas: Canvas) {
         paint.color = theme.getValue("panelBg")
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
+        sync()
         val out = ArrayList<Pair<RectF, () -> Unit>>()
-        val outLong = ArrayList<Pair<RectF, () -> Unit>>()
+        if (scroll.pos < headTop) drawTiles(canvas, out)
+        drawClips(canvas, out)
+        preview?.let {   // 長押しのポップアップ: 一覧の上に重ねる (画面は替えない)。外を押すと閉じる
+            out.clear()
+            drawPopup(canvas, it, out)
+        }
+        hits = out
+    }
+
+    private fun drawTiles(canvas: Canvas, out: ArrayList<Pair<RectF, () -> Unit>>) {
         val tiles = listOf(
             Triple("片手 (左)", host.oneHanded == "left") { host.toggleOneHanded("left") },
             Triple("片手 (右)", host.oneHanded == "right") { host.toggleOneHanded("right") },
@@ -102,81 +133,57 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         ) + (if (host.canSplit) listOf(Triple("左右に分ける", host.split) { host.toggleSplit() }) else emptyList())
         val cols = if (tiles.size > 8) 5 else 4
         val tw = (width - 8 * dp) / cols
-        val th = 46 * dp
+        val th = TILE_H * dp
         for ((i, t) in tiles.withIndex()) {
             val l = 4 * dp + (i % cols) * tw
-            val top = 6 * dp + (i / cols) * th
+            val top = 6 * dp + (i / cols) * th - scroll.pos
             val r = RectF(l + 3 * dp, top + 3 * dp, l + tw - 3 * dp, top + th - 3 * dp)
             paint.color = theme.getValue(if (r == pressed) "funcBg" else if (t.second) "accentSoft" else "specialBg")
             canvas.drawRoundRect(r, 8 * dp, 8 * dp, paint)
             label(canvas, t.first, r, 13f, if (t.second) "accentStrong" else "textPrimary", center = true)
             out.add(r to t.third)
         }
-        // クリップボード: 見出しと「固定以外を消す」
-        var y = 6 * dp + 2 * th + 6 * dp
-        val clips = host.clipHistory
-        text.textSize = 12 * dp
-        text.color = theme.getValue("textSecondary")
+    }
+
+    /** クリップボード: 見出しと「固定以外を消す」(動かしても上に残る)、その下にカードの一覧 */
+    private fun drawClips(canvas: Canvas, out: ArrayList<Pair<RectF, () -> Unit>>) {
+        val y = maxOf(0f, headTop - scroll.pos)
+        val listTop = y + headH
+        canvas.save()
+        canvas.clipRect(0f, listTop, width.toFloat(), height.toFloat())
+        grid.draw(canvas, theme, gridTop(), listTop, height.toFloat(), pressedClip?.clip?.id)
+        canvas.restore()
+        val clear = clips.any { !it.pinned }
+        val right = if (clear) width - 96 * dp else width.toFloat()
         text.textAlign = Paint.Align.LEFT
-        canvas.drawText("クリップボード (タップで貼り付け・長押しで見る)", 10 * dp, y + 16 * dp, text)
-        if (clips.any { !it.pinned }) {
-            val r = RectF(width - 96 * dp, y + 1 * dp, width - 6 * dp, y + 25 * dp)
+        text.textSize = 13 * dp
+        text.color = theme.getValue("textPrimary")
+        canvas.drawText("クリップボード", 10 * dp, y + 18 * dp, text)
+        val x = 10 * dp + text.measureText("クリップボード") + 8 * dp
+        text.textSize = 11 * dp
+        text.color = theme.getValue("textSecondary")
+        val hint = "長押しで拡大・固定・消去"
+        if (clips.isNotEmpty() && x + text.measureText(hint) < right) canvas.drawText(hint, x, y + 18 * dp, text)
+        if (clear) {
+            val r = RectF(right, y + 1 * dp, width - 6 * dp, y + 25 * dp)
             paint.color = theme.getValue(if (r == pressed) "funcBg" else "specialBg")
             canvas.drawRoundRect(r, 8 * dp, 8 * dp, paint)
             label(canvas, "固定以外を消す", r, 11f, "textSecondary", center = true)
             out.add(r to { host.clearClips() })
         }
-        y += 28 * dp
-        listTop = y
         if (clips.isEmpty()) {
             text.textSize = 12 * dp
             text.color = theme.getValue("textSecondary")
             text.textAlign = Paint.Align.LEFT
-            canvas.drawText("コピーした文・画像・動画がここに出ます", 10 * dp, y + 18 * dp, text)
+            canvas.drawText("コピーした文・画像・動画がここに出ます", 10 * dp, listTop + 18 * dp, text)
         }
-        val rowH = 52 * dp
-        maxScroll = maxOf(0f, clips.size * rowH + 4 * dp - (height - listTop))
-        scrollY0 = scrollY0.coerceIn(0f, maxScroll)
-        canvas.save()
-        canvas.clipRect(0f, listTop, width.toFloat(), height.toFloat())
-        var ry = listTop - scrollY0
-        for (c in clips) {
-            if (ry + rowH < listTop) { ry += rowH; continue }
-            if (ry > height) break
-            val r = RectF(6 * dp, ry + 2 * dp, width - 6 * dp, ry + rowH - 2 * dp)
-            paint.color = theme.getValue(if (r == pressed) "funcBg" else "keyBg")
-            canvas.drawRoundRect(r, 8 * dp, 8 * dp, paint)
-            var left = r.left + 10 * dp
-            val bmp = host.clipThumb(c)
-            if (c.kind != 0) {   // 見本 (正方形に切り抜く)。無ければ種類の字
-                val s = r.height() - 8 * dp
-                val box = RectF(r.left + 4 * dp, r.top + 4 * dp, r.left + 4 * dp + s, r.top + 4 * dp + s)
-                if (bmp != null) drawCover(canvas, bmp, box, 6 * dp) else {
-                    paint.color = theme.getValue("specialBg")
-                    canvas.drawRoundRect(box, 6 * dp, 6 * dp, paint)
-                }
-                if (c.kind == 2) playMark(canvas, box)
-                left = box.right + 10 * dp
-            }
-            val right = r.right - (if (c.pinned) 44 * dp else 10 * dp)
-            label(canvas, rowLabel(c), RectF(left, r.top, right, r.bottom), 14f, "textPrimary", center = false)
-            if (c.pinned) label(canvas, "固定", RectF(right, r.top, r.right - 6 * dp, r.bottom), 11f, "accentStrong", center = true)
-            // 欄の外に出た行は押せない
-            val vis = RectF(r.left, maxOf(r.top, listTop), r.right, r.bottom)
-            if (vis.height() > 8 * dp) {
-                out.add(r to { host.pasteClip(c) })
-                outLong.add(r to { openPreview(c, r.centerY()) })
-            }
-            ry += rowH
+        if (scroll.moving && scroll.max > 0f) {   // 動かしている間だけ、今の位置を右端に出す
+            val room = height - listTop
+            val len = maxOf(24 * dp, room * height / (height + scroll.max))
+            val top = listTop + (room - len) * scroll.pos / scroll.max
+            paint.color = theme.getValue("textSecondary")
+            canvas.drawRoundRect(RectF(width - 4 * dp, top, width - 1.5f * dp, top + len), 2 * dp, 2 * dp, paint)
         }
-        canvas.restore()
-        preview?.let {   // 長押しのポップアップ: 一覧の上に重ねる (画面は替えない)。外を押すと閉じる
-            out.clear()
-            outLong.clear()
-            drawPopup(canvas, it, out)
-        }
-        hits = out
-        longHits = outLong
     }
 
     private fun rowLabel(c: ClipStore.Clip): String = when (c.kind) {
@@ -280,18 +287,6 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
         invalidate()
     }
 
-    /** 見本を box に隙間なく (はみ出しは切る) 角を丸めて描く */
-    private fun drawCover(canvas: Canvas, b: Bitmap, box: RectF, radius: Float) {
-        val r = maxOf(box.width() / b.width, box.height() / b.height)
-        val sw = (box.width() / r).toInt()
-        val sh = (box.height() / r).toInt()
-        val src = Rect((b.width - sw) / 2, (b.height - sh) / 2, (b.width + sw) / 2, (b.height + sh) / 2)
-        canvas.save()
-        canvas.clipPath(Path().apply { addRoundRect(box, radius, radius, Path.Direction.CW) })
-        canvas.drawBitmap(b, src, box, paint)
-        canvas.restore()
-    }
-
     /** 動画の印 (▶ を丸の中に) */
     private fun playMark(canvas: Canvas, box: RectF) {
         val rad = minOf(box.width(), box.height()) * 0.18f
@@ -321,51 +316,56 @@ class MenuView(context: Context, private val host: Host, private val haptic: () 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                downX = e.x; downY = e.y; lastY = e.y
-                dragging = false
                 longFired = false
-                pressed = hits.firstOrNull { it.first.contains(e.x, e.y) }?.first
-                if (pressed != null) haptic()
-                if (pressed != null && longHits.any { it.first == pressed }) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                stopped = scroll.down(e)
+                if (!stopped) {
+                    pressed = hits.firstOrNull { it.first.contains(e.x, e.y) }?.first
+                    if (pressed != null) haptic() else pressedClip = clipAt(e)   // カードは、動かすだけのときに震えないよう離したときに
+                    if (pressedClip != null) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
                 invalidate()
             }
-            MotionEvent.ACTION_MOVE -> {
-                // 履歴の欄の中で縦に動かしたら、押したのをやめて欄を動かす
-                if (!dragging && preview == null && downY >= listTop && kotlin.math.abs(e.y - downY) > slop && maxScroll > 0) {
-                    dragging = true
-                    pressed = null
-                    removeCallbacks(longPress)
-                }
-                if (dragging) {
-                    scrollY0 = (scrollY0 - (e.y - lastY)).coerceIn(0f, maxScroll)
-                    invalidate()
-                }
-                lastY = e.y
-            }
+            MotionEvent.ACTION_MOVE -> if (preview == null && scroll.move(e)) release()   // 動かし始めたら、押したのをやめる
+            MotionEvent.ACTION_POINTER_UP -> scroll.pointerUp(e)
             MotionEvent.ACTION_UP -> {
-                removeCallbacks(longPress)
-                if (!dragging && !longFired) {
-                    val hit = hits.firstOrNull { it.first.contains(e.x, e.y) }
-                    if (hit != null && hit.first == pressed) hit.second()
+                val tap = !scroll.dragging && !longFired && !stopped
+                val hit = if (tap) hits.firstOrNull { it.first.contains(e.x, e.y) && it.first == pressed } else null
+                val clip = if (tap && hit == null) clipAt(e)?.takeIf { it.clip.id == pressedClip?.clip?.id } else null
+                scroll.up(e)
+                release()
+                hit?.second?.invoke()
+                if (clip != null) {
+                    haptic()
+                    host.pasteClip(clip.clip)
                 }
-                pressed = null
-                dragging = false
-                invalidate()
             }
             MotionEvent.ACTION_CANCEL -> {
-                removeCallbacks(longPress)
-                pressed = null
-                dragging = false
-                invalidate()
+                scroll.cancel()
+                release()
             }
         }
         return true
+    }
+
+    private fun clipAt(e: MotionEvent): ClipGrid.Cell? =
+        if (preview != null || e.y < maxOf(0f, headTop - scroll.pos) + headH) null else grid.at(e.x, e.y - gridTop())
+
+    private fun release() {
+        removeCallbacks(longPress)
+        pressed = null
+        pressedClip = null
+        invalidate()
     }
 
     /** メニューを開き直したら一覧の頭から */
     fun reset() {
         preview = null
         previewBmp = null
-        scrollY0 = 0f
+        scroll.toTop()
+        refresh()
+    }
+
+    private companion object {
+        const val TILE_H = 46f   // 上のボタンの 1 段の高さ (dp)
     }
 }

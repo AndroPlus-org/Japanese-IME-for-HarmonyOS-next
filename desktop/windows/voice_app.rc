@@ -19,11 +19,11 @@ BEGIN
         BLOCK "041104b0"
         BEGIN
             VALUE "CompanyName", "shuntilettuce"
-            VALUE "FileDescription", "SPlus IME の音声入力(β)"
+            VALUE "FileDescription", "shunti IME の音声入力(β)"
             VALUE "FileVersion", "0.7.9"
             VALUE "InternalName", "shunti_voice"
             VALUE "LegalCopyright", "MIT License"
-            VALUE "ProductName", "SPlus IME"
+            VALUE "ProductName", "shunti IME"
             VALUE "ProductVersion", "0.7.9"
         END
     END

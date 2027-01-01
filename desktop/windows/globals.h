@@ -32,7 +32,7 @@ inline const GUID GUID_AttrFocused = {0xd3f48b6a, 0x560d, 0x4acb, {0x91, 0xce, 0
 inline const GUID GUID_AttrCorrected = {0x04ce839d, 0xfb9e, 0x477a, {0xab, 0xb9, 0xce, 0xc4, 0x95, 0x7a, 0xa2, 0xdd}};
 
 constexpr LANGID LANG_JA = MAKELANGID(LANG_JAPANESE, SUBLANG_JAPANESE_JAPAN);
-constexpr wchar_t DISPLAY_NAME[] = L"SPlus IME";
+constexpr wchar_t DISPLAY_NAME[] = L"shunti IME";
 
 extern HINSTANCE g_inst;
 void dll_add_ref();

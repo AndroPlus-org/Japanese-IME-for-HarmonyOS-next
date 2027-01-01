@@ -665,7 +665,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         render()
     }
 
-    /** 履歴の見本 (小さい絵)。画像・動画だけ */
+    /** 履歴の見本 (小さい絵)。画像・動画だけ。一覧からは裏のスレッドで呼ばれる */
     override fun clipThumb(c: ClipStore.Clip): android.graphics.Bitmap? {
         if (c.kind == 0) return null
         thumbs.get(c.id)?.let { return it }
@@ -683,19 +683,19 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
 
     override fun toggleClipPin(c: ClipStore.Clip) {
         clipStore.togglePin(c.id)
-        menu?.invalidate()
+        menu?.refresh()
     }
 
     override fun removeClip(c: ClipStore.Clip) {
         clipStore.remove(c.id)
         if (freshClip?.id == c.id) freshClip = null
-        menu?.invalidate()
+        menu?.refresh()
     }
 
     override fun clearClips() {
         clipStore.clear(all = false)
         if (freshClip?.pinned != true) freshClip = null
-        menu?.invalidate()
+        menu?.refresh()
     }
 
     /**
@@ -1103,6 +1103,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             v?.visibility = if (v === shownV) View.VISIBLE else if (v === flick) View.INVISIBLE else View.GONE
             if (v === shownV) v?.invalidate()
         }
+        if (shownV === menu) menu?.refresh()   // 開いている間にコピーしたものも一覧に出す
 
         // 自動入力の候補は、何も打っていないときだけ出す (打ち始めたら変換の候補)
         val filling = fill?.any == true && input.inputState == InputHandler.InputState.IDLE && !input.pendingEditActive && !voiceShowing
