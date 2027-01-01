@@ -19,6 +19,10 @@ Copy-Item (Join-Path $dist 'kkc_meanings.tsv') $stage
 Copy-Item (Join-Path $dist 'english_words.tsv') $stage
 # 同じ読みの語を選び直す表
 Copy-Item (Join-Path $dist 'kkc_context.bin') $stage
+# 大きな AI のプロセスと、その計算の部品 (llama.cpp の DLL)
+Copy-Item (Join-Path $dist 'shunti_llm.exe') $stage
+Copy-Item (Join-Path $dist 'llm') $stage -Recurse
+foreach ($f in 'llama.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll', 'ggml-cpu-x64.dll', 'LICENSE') { if (-not (Test-Path (Join-Path $stage "llm\$f"))) { throw "llm\$f がありません (tools\fetch_llama.ps1 を先に)" } }
 # キー配列の表 (install.ps1 が layout_*.bnz・.txt を全部写す)
 Get-ChildItem -LiteralPath $dist -Filter 'layout_*' -File | Where-Object { $_.Extension -in '.bnz', '.txt', '.tsv' } | Copy-Item -Destination $stage
 $zip = Join-Path $Out "$name.zip"

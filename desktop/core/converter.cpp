@@ -492,6 +492,7 @@ bool Converter::convert_once(const u16& ctx, const u16& kana, int max, Conversio
             u16 j;
             for (auto& w : paths[0].second) j += w.surface;
             if (j == top) {
+                if (pick_on_) repick(ctx, kana, out, paths);
                 std::vector<int> cuts;
                 int r = 0;
                 for (auto& ph : group_phrases(out.words)) cuts.push_back(r += int(ph.reading.size()));
@@ -500,6 +501,42 @@ bool Converter::convert_once(const u16& ctx, const u16& kana, int max, Conversio
         }
     }
     return true;
+}
+
+static u16 path_text(const std::vector<TreeWord>& ws) {
+    u16 s;
+    for (auto& w : ws) s += w.surface;
+    return s;
+}
+
+// 聞くのは 1 位と、候補の次に来るもののうちコストの差が小さいもの 1 つだけ (3 つ聞いても正解率はほとんど変わらず、時間は 1.4 倍)。
+// 決め方: コストの差より、対数確率の差 × 1000 の方が大きければ入れ替える (公開の問題集の 1498 問の半分ずつで重みを決め、残りで確かめた)
+void Converter::repick(const u16& ctx, const u16& kana, Conversion& out, std::vector<std::pair<double, std::vector<TreeWord>>>& paths) {
+    constexpr double NEAR = 4000, PER_NAT = 1000;
+    constexpr size_t LOOK = 6, SHORT = 4;
+    if (!picker_ || (ctx.empty() && kana.size() <= SHORT)) return;   // 手がかりの無い短い語は、今までの順番の方が確か
+    size_t at = 0, path = 0;
+    for (size_t i = 1; i < out.cands.size() && i < LOOK && !at; i++)
+        for (size_t p = 1; p < paths.size(); p++)
+            if (path_text(paths[p].second) == out.cands[i]) {
+                if (paths[p].first - paths[0].first <= NEAR) { at = i; path = p; }
+                break;
+            }
+    if (!at) return;
+    const u16 top = out.cands[0], alt = out.cands[at];
+    float diff = 0;
+    if (!picker_->ask(ctx, top, alt, pick_until_, diff)) { pick_missed_ = true; return; }
+    const double gap = paths[path].first - paths[0].first;
+    if (double(diff) * PER_NAT <= gap) return;
+    std::vector<Word> ws = path_pos(kana, alt);
+    if (ws.empty()) return;   // 語に分けられない (打ち間違いを直した道など) ときは、文節を作れないのでそのまま
+    for (Word& w : ws) w.pass = !w.reading.empty() && w.reading == w.surface && !is_reading_char(w.reading[0]);
+    out.cands.erase(out.cands.begin() + long(at));
+    out.cands.insert(out.cands.begin(), alt);
+    out.words = std::move(ws);
+    std::rotate(out.paths.begin(), out.paths.begin() + long(path), out.paths.begin() + long(path) + 1);
+    std::rotate(paths.begin(), paths.begin() + long(path), paths.begin() + long(path) + 1);
+    paths[0].first = paths[1].first + gap - double(diff) * PER_NAT;   // 候補の木の強さも、選び直した後の差で
 }
 
 // 経路のコストの差を確率に直す温度 (コストは辞書のコストと同じ単位。1000 ほどの差で約 e 倍)

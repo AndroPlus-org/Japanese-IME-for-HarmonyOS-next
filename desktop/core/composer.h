@@ -238,7 +238,7 @@ public:
     void finish();
     // 入力中のものを捨てる
     void cancel();
-    bool live_waiting() const { return live_pending_; }   // 手が止まるのを待っている変換がある
+    bool live_waiting() const { return live_pending_ || pick_polls_ > 0; }   // 手が止まるのを待っている変換 (か、大きな AI の答え) がある
     bool flush_live();                                    // 待っていた変換を行う。行ったら true
 
 private:
@@ -299,6 +299,12 @@ private:
     void replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span = nullptr) const;
     u16 split_word_end(Romaji& rom, const u16& keys, char16_t next) const;   // blogwo・linuxno を blog|wo・linux|no と分ける
     u16 live_key_now() const;
+    // 大きな AI の選び直し (picker.h)。打っている間の変換は計算を頼むだけにし、答えが出た頃に flush_live でもう一度変換して見せる
+    bool flush_pick();
+    void redo_live(int wait_ms);
+    u16 pick_key_;         // 答えを待っている変換 (live_key_ と同じ形。空なら無し)
+    int pick_polls_ = 0;   // あと何回見に行くか
+    int pick_wait_ = 0;    // update_live の変換で答えを待つ時間 (ms)
     bool delete_last_char();   // 読みの最後の 1 字を消してキーの並びもその字の分縮める (Backspace)
     bool undo_last_key();   // 最後に打ったキーを抜いてローマ字を打ち直す (Backspace)   // 打ったキーを Romaji に通し直した読みと字ごとのキーの数   // 打ったキーの中に英字の語 (大文字の混ざる辞書の語・ユーザーの語) の綴りがあるか
     void follow_after(size_t i);   // 選び直した文節の後ろを、新しい左の文脈で変換し直す
