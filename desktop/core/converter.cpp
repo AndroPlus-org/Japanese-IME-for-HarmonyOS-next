@@ -701,6 +701,10 @@ std::vector<u16> Converter::readings_of(const u16& text) const {
     return out;
 }
 
+bool Converter::same_reading(const u16& prefix, const u16& a, const u16& b) const {
+    return e_ && !prefix.empty() && kkc_same_reading(e_, p16(prefix), int(prefix.size()), p16(a), int(a.size()), p16(b), int(b.size()));
+}
+
 bool Converter::has_word(const u16& reading, const u16& surface) const {
     return e_ && !reading.empty() && !surface.empty() && kkc_has_word(e_, p16(reading), int(reading.size()), p16(surface), int(surface.size()));
 }
@@ -941,5 +945,7 @@ std::vector<Phrase> group_phrases(const std::vector<Word>& words) {
     }
     return out;
 }
+
+bool inflects(const Word& w) { return w.rid >= 0 && w.rid < POS_CLASS_COUNT && (POS_GROUPS[w.rid] == 'V' || POS_GROUPS[w.rid] == 'A'); }
 
 }  // namespace shunti

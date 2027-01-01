@@ -3944,8 +3944,10 @@ std::vector<ustr> date_candidates(const ustr& r) {
         {U"みょうごにち", 2}, {U"しあさって", 3}, {U"やのあさって", 3}, {U"きのう", -1}, {U"さくじつ", -1}, {U"おととい", -2},
         {U"おとつい", -2}, {U"いっさくじつ", -2}, {U"さきおととい", -3}};
     static const std::pair<const char32_t*, int> YEARS[] = {
-        {U"ことし", 0}, {U"ほんねん", 0}, {U"こんねん", 0}, {U"らいねん", 1}, {U"みょうねん", 1}, {U"きょねん", -1}, {U"さくねん", -1}};
-    static const std::pair<const char32_t*, int> MONTHS[] = {{U"こんげつ", 0}, {U"らいげつ", 1}, {U"せんげつ", -1}};
+        {U"ことし", 0}, {U"ほんねん", 0}, {U"こんねん", 0}, {U"らいねん", 1}, {U"みょうねん", 1}, {U"きょねん", -1}, {U"さくねん", -1},
+        {U"さらいねん", 2}, {U"おととし", -2}, {U"いっさくねん", -2}};
+    static const std::pair<const char32_t*, int> MONTHS[] = {{U"こんげつ", 0}, {U"らいげつ", 1}, {U"せんげつ", -1},
+        {U"さらいげつ", 2}, {U"せんせんげつ", -2}};
     static const char32_t* WD = U"日月火水木金土";
     std::vector<ustr> out;
     time_t now = std::time(nullptr);
@@ -4009,8 +4011,8 @@ std::vector<ustr> date_candidates(const ustr& r) {
         if (r != d.first) continue;
         const std::tm t = local(now);
         int y = t.tm_year + 1900, m = t.tm_mon + 1 + d.second;
-        if (m == 0) { m = 12; y--; }
-        if (m == 13) { m = 1; y++; }
+        if (m < 1) { m += 12; y--; }
+        if (m > 12) { m -= 12; y++; }
         out.push_back(num(m) + U"月");
         out.push_back(num(y) + U"年" + num(m) + U"月");
         return out;
@@ -5975,6 +5977,27 @@ static std::vector<std::u16string_view> spoken_forms(const Lex& L, int np, uint3
     }
     if (!spoken) out.clear();
     return out;
+}
+
+// prefix で始まる読みの中に、表記 a と b の両方を書ける読みがあるか (予測の書き方違いを見分ける。フォークだけの機能)
+KKC_API int kkc_same_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* a, int na, const uint16_t* b, int nb) {
+    if (!e || np <= 0 || na <= 0 || nb <= 0) return 0;
+    const Lex& L = e->lex;
+    uint16_t rbuf[Lex::MAXR];
+    const int lo = L.lower_bound(prefix, np);
+    for (int i = lo, scanned = 0; i < L.nread && scanned < 50000; i++, scanned++) {
+        int rn;
+        const uint16_t* r = (L.ver == 1 || i == lo) ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
+        if (rn < np || memcmp(r, prefix, size_t(np) * 2)) break;
+        bool ha = false, hb = false;
+        for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++) {
+            const Ent en = L.ent(j);
+            ha = ha || (int(en.slen) == na && !memcmp(L.s_blob + en.soff, a, size_t(na) * 2));
+            hb = hb || (int(en.slen) == nb && !memcmp(L.s_blob + en.soff, b, size_t(nb) * 2));
+        }
+        if (ha && hb) return 1;
+    }
+    return 0;
 }
 
 static int complete_words(kkc_engine* e, int left, bool titles_last, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,

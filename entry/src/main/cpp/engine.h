@@ -165,6 +165,8 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
 enum { KKC_TITLE_COST = 100000 };
 KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
                               int maxout, uint16_t* out, int cap, int32_t* costs);
+// prefix で始まる読みの中に、表記 a と b の両方を書ける読みがあれば 1 (書き方違いの見分け)
+KKC_API int kkc_same_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* a, int na, const uint16_t* b, int nb);
 
 // ユーザーごとに育つ小さいモデル。本体は固めたまま、確定した文から少しずつ動く (約 1 万個の数)。
 // オンにすると変換のスコアに上乗せが入る (初めは 0 = 本体そのまま)。版 7 のモデルはユーザーベクトルも、それより前の版は MLP だけ

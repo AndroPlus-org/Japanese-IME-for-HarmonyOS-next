@@ -131,6 +131,7 @@ public:
     std::vector<u16> words_of(const u16& reading, int max) const;
     u16 latin_word(const u16& key) const;
     std::vector<u16> readings_of(const u16& text) const;   // 表記の読みの候補を辞書から推し量る (再変換)。先頭がいちばん安い道。読めない漢字があれば空
+    bool same_reading(const u16& prefix, const u16& a, const u16& b) const;   // prefix で始まる同じ読みで、a とも b とも書けるか
     bool has_word(const u16& reading, const u16& surface) const;   // 読み・表記の語が辞書にあるか   // 綴り (小文字) の辞書の英字の語の表記 (無ければ空)
     // 予測: 読みが prefix で始まる辞書の語
     std::vector<u16> complete(const u16& prefix, int max, int max_extra = 6);
@@ -198,5 +199,7 @@ bool is_slur(const u16& s);
 
 // 1 位の候補の語を文節にまとめる (付属語は前の語に、接頭の後ろの語はその接頭に、続く英数字はひとまとまりに)
 std::vector<Phrase> group_phrases(const std::vector<Word>& words);
+// 後ろに補助動詞・助動詞が付く語 (動詞・形容詞の活用の途中の形) か
+bool inflects(const Word& w);
 
 }  // namespace shunti
