@@ -6,6 +6,12 @@ object KeySymbols {
     private const val SYMBOLS = "%\\|=[]<>{}@#¥_&-+()/*\"':;!?"
     private const val WIDE = "()!?"   // かなではフリックのキーボードと同じく全角
 
+    /** かなの句読点のキー (QWERTY の「。」・フリックの「、」) の長押し */
+    const val DOT = "・"
+
+    /** 小さく書くと見えにくい「・」は、ほかの記号より大きく書く */
+    fun textScale(s: String) = if (s == DOT) 1.8f else 1f
+
     /** 設定: キーの長押しで記号を打つ */
     var Settings.keySymbols: Boolean
         get() = prefs.getBoolean("keySymbols", true)
@@ -13,6 +19,7 @@ object KeySymbols {
 
     /** キーの動作 ("char:q" など) に付いた記号。無ければ null */
     fun of(action: String, kana: Boolean): String? {
+        if (action == "punct:。") return DOT
         if (action == "punct:.") return "/"   // 英字の形には、/ の付く ー のキーが無い
         if (!action.startsWith("char:") || action.length != 6) return null
         val c = SYMBOLS.getOrNull(KEYS.indexOf(action[5])) ?: return null
