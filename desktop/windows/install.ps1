@@ -34,6 +34,8 @@ if ($IsArm64) {
 $Optional += 'kkc_context.bin'
 # スタートメニューの「shunti IME の設定」(全員分)
 $Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
+# 名前を変える前のショートカット (名前はフォーク元の shunti IME と同じ)。残すと 2 つ並ぶので消す
+$OldShortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
 # 候補の意味の表。無ければ意味を出さないだけで動く
 $Optional += 'kkc_meanings.tsv'
 # 英語の予測の語の一覧。無ければ予測しないだけで動く
@@ -123,6 +125,7 @@ function Invoke-AdminPart {
     if ($Uninstall) {
         Unregister-All
         Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $OldShortcut -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $UninstallKey -Force -ErrorAction SilentlyContinue
         Get-Process -Name 'shunti_settings', 'shunti_hand', 'shunti_clip', 'shunti_voice', 'shunti_host' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
         Stop-Llm
@@ -202,6 +205,7 @@ function Invoke-AdminPart {
         Set-ItemProperty -LiteralPath $UninstallKey -Name NoModify -Value 1 -Type DWord
         Set-ItemProperty -LiteralPath $UninstallKey -Name NoRepair -Value 1 -Type DWord
     } catch {}
+    Remove-Item -LiteralPath $OldShortcut -Force -ErrorAction SilentlyContinue
     try {
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
         $lnk.TargetPath = Join-Path $Dest 'shunti_settings.exe'

@@ -22,6 +22,8 @@ import os
 import re
 import sys
 
+from rebrand import rebrand
+
 UPSTREAM_REPO = 'shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 WIN = 'desktop/windows/'
 GRADLE = 'android/app/build.gradle.kts'
@@ -227,7 +229,7 @@ def main():
         # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
         # 古い版が一番上に見えた。windows-v<今の版>-android-v… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、版の数字だけを読む)
         'tag': f'windows-v{version}' + ('' if changed or not android_changed else f'-android-v{android_version}'),
-        'title': f'Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
+        'title': f'SPlus IME: Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
         'apk_tag': apk[1] if apk else '', 'apk_name': apk[2] if apk and not android_changed else '',
     }
@@ -236,6 +238,7 @@ def main():
         edit(GRADLE, [(r'(?<=val forkBuild = )\d+', str(android_number))])
     if changed:
         edit_windows(edit, a.repo, base, number, version)
+        rebrand(a.work)
     if not changed and not android_changed:
         return
 
@@ -273,7 +276,8 @@ def main():
     if apk:
         lines += [row('Android', apk[2], android_changed, 'スマホで開いて入れる (Android 8.0 以降、64 ビット)')]
     lines += ['', '## このフォークだけの機能', '',
-              f'[上流]({up}) の {base} ([`{sha[:7]}`]({up}/commit/{sha})) に、次の機能を足した非公式のバージョンです。', '', *feature_table(own), '']
+              f'SPlus IME は、フォーク元の [shunti IME]({up}) の {base} ([`{sha[:7]}`]({up}/commit/{sha})) に、次の機能を足した非公式のソフトです。', '',
+              '[開発を応援する](https://github.com/sponsors/AndroPlus-org) ・ [androplus.jp](https://androplus.jp)', '', *feature_table(own), '']
     described = []
     for side, fs in own.items():
         described += [f'### {side} 版だけの機能', '', *([f'- {line(n, t)}' for _, n, t in fs] or ['- なし']), '']
@@ -281,6 +285,7 @@ def main():
     if plan['included']:
         lines += folded(f'上流へ提案中の変更 ({len(plan["included"])} 件)', [f'- [{p["title"]}]({p["url"]})' for p in plan['included']])
     how = ['### Windows', '', '- 設定画面の更新の確認は、このフォークの新しいバージョンを探します。',
+           '- フォーク元の Windows 版と一緒には入れられません。入れると置き換わり、設定・辞書・学習は引き継がれます。',
            '- 一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。']
     if apk:
         how += ['', '### Android', '', '- 入れた後に、アプリの「使い始める」の手順でキーボードを有効にします。', '- 前のバージョンからは、そのまま上書きで入れられます。',
