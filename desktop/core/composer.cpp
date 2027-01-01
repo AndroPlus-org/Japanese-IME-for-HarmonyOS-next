@@ -1194,6 +1194,18 @@ bool Composer::press_convert(const KeyEvent& ev) {
     }
 }
 
+// 半角と全角の両方がある記号だけの 1〜2 字なら "半角" か "全角" (見た目が似ていて選び分けにくい)。スマホ版 WidthMark.kt と同じ決まり
+static u16 width_note(const u16& x) {
+    if (x.empty() || x.size() > 2) return u16();
+    auto alnum = [](char16_t c) { return is_digit(c) || is_upper(c) || is_lower(c); };
+    bool half = true, full = true;
+    for (char16_t c : x) {
+        half = half && ((c > 0x20 && c < 0x7F && !alnum(c)) || u16(u"｡｢｣､･").find(c) != u16::npos);
+        full = full && ((c >= 0xFF01 && c <= 0xFF5E && !alnum(char16_t(c - 0xFEE0))) || u16(u"。「」、・￥").find(c) != u16::npos);
+    }
+    return half ? u"半角" : full ? u"全角" : u"";
+}
+
 u16 Composer::sugg_note(const u16& x) const {
     if (state_ == State::Input && contains(n_cands_, x)) return u16();   // 打ちかけの n を「ん」と読めば、そのままの変換
     if (contains(live_quasi_, x)) return u"組み立て中";
@@ -1201,6 +1213,7 @@ u16 Composer::sugg_note(const u16& x) const {
     for (auto& pn : proof_notes_) if (pn.first == x) return pn.second;   // 校正: 理由 (二重敬語・慣用句・重言 …)
     if ((!typo_top_.empty() && x == typo_top_) || contains(sugg_typo_, x)) return u"もしかして";
     if (contains(date_cands_, x)) return u"日付";
+    if (const u16 w = width_note(x); !w.empty()) return w;
     if (!contains(sugg_set_, x)) return u16();
     int k = 0;
     bool found = false;

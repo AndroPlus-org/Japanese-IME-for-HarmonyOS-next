@@ -3586,6 +3586,19 @@ int main(int argc, char** argv) {
         int pairs = count_in(c.view().cands, {u"（）", u"「」", u"『』", u"【】", u"〘〙", u"〚〛", u"｟｠", u"«»", u"“”", u"〝〟"});
         if (pairs != 10) { printf("FAIL kakko: %d / 10 pairs in cands\n", pairs); failures++; }
         else printf("ok   kakko: all pairs in cands\n");
+        {   // 見た目の似た組に、半角か全角かを添える (片方しか無い 『』 には添えない)
+            const View& kv = c.view();
+            auto note = [&](const char16_t* w) {
+                const size_t at = size_t(std::find(kv.cands.begin(), kv.cands.end(), u16(w)) - kv.cands.begin());
+                return at < kv.cand_notes.size() ? kv.cand_notes[at] : u16(u"?");
+            };
+            expect("kakko width full", note(u"（）"), u"全角");
+            expect("kakko width half", note(u"()"), u"半角");
+            expect("kakko width full kagi", note(u"「」"), u"全角");
+            expect("kakko width half kagi", note(u"｢｣"), u"半角");
+            const u16 only = note(u"『』");
+            if (only == u"半角" || only == u"全角") { printf("FAIL kakko width none\n"); failures++; }
+        }
         keys(c, "{esc}{esc}");
     }
 
