@@ -20,7 +20,7 @@ import sys
 
 UPSTREAM = 'https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 # Windows 版の中身が変わったかどうかを見る場所 (ここが前と同じなら出し直さない)
-PATHS = ['desktop', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'tools/ai_assets.json', 'tools/fetch_ai_assets.py']
+PATHS = ['.github/scripts/rebrand.py', 'desktop', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'tools/ai_assets.json', 'tools/fetch_ai_assets.py']
 IGNORE = ('desktop/linux/', 'desktop/tests/', 'desktop/tools/')
 # Android 版の中身が変わったかどうかを見る場所
 ANDROID_PATHS = ['android', 'entry/src/main/cpp', 'entry/src/main/resources/rawfile', 'desktop/core', 'desktop/windows/voice_heard_core.h',

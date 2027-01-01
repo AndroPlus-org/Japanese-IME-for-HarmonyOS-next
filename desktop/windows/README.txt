@@ -100,4 +100,14 @@ Windows 10 / 11 (64 ビット版)。ARM のパソコンのアプリの一部で�
 
 
 ライセンスは LICENSE.txt を見てください。
-不具合や要望は、配ってくれた人か https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/issues へ。
+不具合や要望は https://androplus.jp/contact/ へ。
+
+
+■ フォーク元とリンク
+
+フォーク元の shunti IME (作者: shuntilettuce) に機能を足した、AndroPlus の非公式のソフトです。
+変換のエンジンと AI のモデルは、フォーク元のものです。
+・このソフトの配布とソースコード: https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next
+・開発の応援: https://github.com/sponsors/AndroPlus-org
+・AndroPlus のサイト: https://androplus.jp
+・フォーク元: https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next

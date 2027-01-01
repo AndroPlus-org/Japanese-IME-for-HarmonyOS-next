@@ -455,9 +455,8 @@ class MainActivity : Activity() {
 
         into(Part.SUPPORT)
         section("応援する")
-        col.addView(text("shunti IME は無料です。気に入ったら、開発の応援をしてもらえるとうれしいです。", 14f, secondary = true))
-        col.addView(button("Buy Me a Coffee") { open("https://buymeacoffee.com/shunti") })
-        col.addView(button("GitHub Sponsors") { open("https://github.com/sponsors/shuntilettuce") })
+        col.addView(text("SPlus IME は無料です。気に入ったら、開発の応援をしてもらえるとうれしいです。", 14f, secondary = true))
+        col.addView(button("GitHub Sponsors") { open("https://github.com/sponsors/AndroPlus-org") })
 
         into(Part.ABOUT)
         val ver = packageManager.getPackageInfo(packageName, 0).versionName
@@ -467,7 +466,11 @@ class MainActivity : Activity() {
         col.addView(button("GitHub Release") { open("https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases") })
         col.addView(button("ライセンス") { showDoc("ライセンス", "licenses.txt") })
         col.addView(button("プライバシーポリシー") { showDoc("プライバシーポリシー", "privacy.txt") })
-        col.addView(button("ソースコード (GitHub)") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
+        col.addView(button("ソースコード (GitHub)") { open("https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next") })
+        col.addView(button("androplus.jp") { open("https://androplus.jp") })
+        section("フォーク元")
+        col.addView(text("フォーク元の shunti IME (作者: shuntilettuce) に機能を足した、AndroPlus の非公式のアプリです。変換のエンジンと AI のモデルは、フォーク元のものです。", 14f, secondary = true))
+        col.addView(button("フォーク元の GitHub") { open("https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next") })
     }
 
     private fun open(url: String) {
@@ -706,8 +709,8 @@ class MainActivity : Activity() {
         val enabled = imm.enabledInputMethodList.any { it.packageName == packageName }
         val cur = android.provider.Settings.Secure.getString(contentResolver, android.provider.Settings.Secure.DEFAULT_INPUT_METHOD) ?: ""
         val selected = cur.startsWith("$packageName/")
-        step1.text = if (enabled) "✓ 1. キーボードの一覧で shunti IME を有効にした" else "1. キーボードの一覧で shunti IME を有効にする"
-        step2.text = if (selected) "✓ 2. shunti IME に切り替えた" else "2. shunti IME に切り替える"
+        step1.text = if (enabled) "✓ 1. キーボードの一覧で SPlus IME を有効にした" else "1. キーボードの一覧で SPlus IME を有効にする"
+        step2.text = if (selected) "✓ 2. SPlus IME に切り替えた" else "2. SPlus IME に切り替える"
     }
 
     private fun showDoc(title: String, asset: String) {

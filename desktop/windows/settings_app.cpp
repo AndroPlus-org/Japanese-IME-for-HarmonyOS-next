@@ -741,6 +741,7 @@ void keep_private() {
 }
 
 #include "near_settings.h"
+#include "fork_links.h"
 
 void save() {
     if (g_loading) return;
@@ -3889,6 +3890,7 @@ void build_about() {
     button(T(127), ID_LICENSE, PX + 138, 110);
     button(L"GitHub", ID_GITHUB, PX + 256, 100);
     page_y() += 34;
+    fork_links_build();
 }
 
 void build() {
@@ -4239,6 +4241,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_LLM) open_llm();
             else if (id == ID_OFTEN && code == BN_CLICKED) save();
             else if (id >= ID_NEAR && id <= ID_NEARSET) near_command(id, code);
+            else if (id >= ID_SPONSOR && id <= ID_ORIGIN) fork_link_open(id);
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {
                 wchar_t exe[MAX_PATH];
@@ -4246,7 +4249,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 std::wstring lic = (fs::path(exe).parent_path() / L"LICENSE.txt").wstring();
                 ShellExecuteW(h, L"open", L"notepad.exe", lic.c_str(), nullptr, SW_SHOWNORMAL);
             } else if (id == ID_GITHUB) {
-                ShellExecuteW(h, L"open", L"https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next", nullptr, nullptr, SW_SHOWNORMAL);
+                ShellExecuteW(h, L"open", L"https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next", nullptr, nullptr, SW_SHOWNORMAL);
             }
             return 0;
         }

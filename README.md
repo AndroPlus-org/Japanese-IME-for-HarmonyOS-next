@@ -1,3 +1,15 @@
+# SPlus IME
+
+[shunti IME](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next)（作者: [shuntilettuce](https://github.com/shuntilettuce)）に機能を足した、Windows・Android 向けの非公式のフォークです。変換のエンジンと AI のモデルは、フォーク元のものです。
+
+- **入手**: [Windows 版・Android 版](https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases)（足した機能の一覧も、ここにあります）
+- **開発の応援**: [GitHub Sponsors](https://github.com/sponsors/AndroPlus-org)
+- **サイト・連絡先**: [androplus.jp](https://androplus.jp) ・ [お問い合わせ](https://androplus.jp/contact/)
+
+ここから下は、フォーク元の shunti IME の説明です。入手先と開発支援のリンクも、フォーク元のものです。
+
+---
+
 # shunti IME — 脱zenz オリジナルAIの日本語入力
 
 Windows・Linux・Android・HarmonyOS で動くローカルAIによる日本語IMEです。
