@@ -3926,6 +3926,7 @@ int main(int argc, char** argv) {
     }
 
 #include "english_cases.inc"
+#include "near_cases.inc"
 
     // ---- #75: 英数キーで入力中に英字をそのまま混ぜ、もう一度でかなに戻す
     {

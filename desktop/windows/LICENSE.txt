@@ -14,6 +14,9 @@ MIT。FineWeb-2 (HuggingFaceFW/fineweb-2、jpn_Jpan) の文から数えたもの
 ■ 英語の予測の語の一覧 (english_words.tsv)
 MIT。FineWeb-2 (上と同じもの、ODC-By 1.0) の日本語の行に出てくる英単語を、出てくるサイトの多い順に並べたものです。
 
+■ 近くの駅・市区町村の表 (near_places.tsv)
+Wikidata の駅と市区町村の名前・読み・位置から作りました。CC0 1.0 (自由に使えます) https://creativecommons.org/publicdomain/zero/1.0/
+
 ■ 大きな AI で選び直す機能の部品 (llm フォルダ)
 llama.cpp / ggml: MIT License。Copyright (c) 2023-2026 The ggml authors (全文は llm\LICENSE)
 LLVM OpenMP (libomp.dll): Apache License 2.0 with LLVM Exceptions (全文は llm\LICENSE-LLVM-OpenMP)

@@ -960,7 +960,7 @@ class InputHandler(
         else -> ""
     }
 
-    /** 連絡先の名前・メールアドレスを入れる (フォークだけの機能)。学習にも文の流れにも残さない */
+    /** 連絡先の名前・メールアドレス、近くの駅・市区町村を入れる (フォークだけの機能)。学習にも文の流れにも残さない */
     private fun insertContact(text: String) {
         val (_, tail) = splitAtConversionEnd(composingText)
         val keep = privateField
@@ -979,7 +979,7 @@ class InputHandler(
         dismissPendingInferred()
         if (livePending) return   // 待っている間の提案は今の読みと合わない (PC 版と同じ)
         val sg = suggestions.getOrNull(index) ?: return
-        if (sg.first == ContactBook.KIND) { insertContact(sg.second); return }
+        if (sg.first == ContactBook.KIND || sg.first == NearPlaces.KIND) { insertContact(sg.second); return }
         if (!privateField) settings.recordSuggestUse(sg.second)
         // 気分の絵文字・顔文字 (6) は絵文字だけが来る: いま見えている 1 位の後ろに足す
         val text = if (sg.first == 6) (candidates.firstOrNull() ?: "") + sg.second else sg.second
@@ -2162,12 +2162,14 @@ class InputHandler(
             cands.removeAt(kanaAt)
             cands.add(4, target)
         }
+        val near = if (passwordField) emptyList() else NearPlaces.pick(target, cands)   // 近くの駅・市区町村 (フォークだけの機能)
         candidates = Suppressed.filter(target, cands)   // 削除した候補を外す (HarmonyOS 版と同じ)
         quasiCandidates = quasi
         val flags = UnknownWordLearner.inferredFlags(target, candidates)
         val inferred = ArrayList<String>()
         for (i in candidates.indices) if (flags[i]) inferred.add(candidates[i])
         inferredCandidates = inferred
+        if (near.isNotEmpty()) suggestions = suggestions.filter { s -> near.none { it.second == s.second } } + near
         if (!passwordField) suggestions = ContactBook.withContacts(target, candidates, typedLetters(), suggestions)   // 連絡先 (フォークだけの機能)
         orderSuggestions(target, candidates)
         if (inputState != InputState.SELECTING) selectedCandidateIndex = 0

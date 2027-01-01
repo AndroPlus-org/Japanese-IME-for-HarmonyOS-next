@@ -125,6 +125,7 @@ class MainActivity : Activity() {
         updateSteps()
         refreshSuppressed()   // キーボードで消した候補を読み直す
         pages.refresh()       // キーボードの ⚙ で変えた設定
+        showNear()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -184,6 +185,7 @@ class MainActivity : Activity() {
         }
         col.addView(contactSwitch, lp(top = 8))
         col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。メールアドレスは、先頭の英字を 2 文字打っても出ます。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
+        addNearPlaces(col)
         into(Part.TYPING)
         col.addView(switch("⌫ のスライドで消す範囲を選ぶ", settings.slideDelete) { settings.slideDelete = it }, lp(top = 8))
         col.addView(text("オンにすると、⌫ を左へスライドしたときに消す範囲が伸び、右へ戻すと減ります。指を離すと消えます。押し続けたときも、範囲が伸びていきます。変換の途中は、入力中の文字だけを選べます。", 12f, secondary = true))
@@ -717,9 +719,44 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- 部品
     private var contactSwitch: android.widget.CompoundButton? = null
 
-    /** 連絡先を読む許可をもらえなかったら、設定もオフに戻す */
+    private var nearSwitch: android.widget.CompoundButton? = null
+    private var nearStatus: TextView? = null
+    private val nearWorker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor() }
+
+    /** 近くの駅・市区町村を候補に出す設定 (フォークだけの機能) */
+    private fun addNearPlaces(col: ViewGroup) {
+        nearSwitch = switch("近くの駅・市区町村を出す", settings.nearPlaces) { on ->
+            settings.nearPlaces = on
+            if (on && !NearPlaces.allowed(this)) requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), REQ_NEAR)
+            else showNear()
+        }
+        col.addView(nearSwitch, lp(top = 8))
+        col.addView(text("横浜にいるときに「よこは」と打つと、横浜駅や横浜市を出すように、今いる所に近い駅と市区町村を候補に出します。端末のおおまかな位置を、キーボードを使っている間に 15 分おきに調べます。位置は保存せず、外へ送りません。", 12f, secondary = true))
+        nearStatus = text("", 12f, secondary = true).also { col.addView(it) }
+    }
+
+    /** いる場所を調べ直して、今の様子を出す */
+    private fun showNear() {
+        NearPlaces.changed = { nearStatus?.text = NearPlaces.status(this, settings.nearPlaces) }
+        NearPlaces.sync(this, settings.nearPlaces, nearWorker)
+        NearPlaces.changed?.invoke()
+    }
+
+    override fun onPause() {
+        NearPlaces.changed = null
+        super.onPause()
+    }
+
+    /** 連絡先を読む許可・位置を調べる許可をもらえなかったら、設定もオフに戻す */
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == REQ_NEAR) {
+            if (!NearPlaces.allowed(this)) {
+                nearSwitch?.isChecked = false
+                android.widget.Toast.makeText(this, "位置を調べる許可がないため、オフにしました。端末の設定の「アプリ」から許可できます", android.widget.Toast.LENGTH_LONG).show()
+            }
+            showNear()
+        }
         if (code != REQ_CONTACTS || ContactBook.allowed(this)) return
         contactSwitch?.isChecked = false
         android.widget.Toast.makeText(this, "連絡先を読む許可がないため、オフにしました。端末の設定の「アプリ」から許可できます", android.widget.Toast.LENGTH_LONG).show()
@@ -918,6 +955,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQ_MIC = 41
         private const val REQ_CONTACTS = 47   // フォークだけの機能 (ContactBook)
+        private const val REQ_NEAR = 48       // フォークだけの機能 (NearPlaces)
         private const val REQ_DICT_IMPORT = 42
         private const val REQ_DICT_EXPORT = 43
     }
