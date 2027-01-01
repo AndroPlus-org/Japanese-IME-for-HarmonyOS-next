@@ -6,6 +6,9 @@ package com.shunti.japaneseime
  */
 object ListMark {
     const val MARK = "・"
+    const val LOOK = 1000     // 行の頭を探す長さ
+    const val TRIES = 5       // 改行が入ったかを見る回数と、その間隔
+    const val WAIT_MS = 50L
 
     /** 設定: 「・」の行を改行で続ける */
     var Settings.listMark: Boolean

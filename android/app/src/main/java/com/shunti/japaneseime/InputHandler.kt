@@ -871,7 +871,7 @@ class InputHandler(
                 endUnknownWordRun()
                 predictions = emptyList()
                 host.render()
-                if (listLine.isNotEmpty()) continueList(listLine, LIST_TRIES)   // 「・」の行の続き (フォークだけの機能)
+                if (listLine.isNotEmpty()) continueList(listLine, ListMark.TRIES)   // 「・」の行の続き (フォークだけの機能)
             }
         }
     }
@@ -1147,6 +1147,114 @@ class InputHandler(
         flushRomaji()
         if (composingText.isNotEmpty()) keepTyped(composingText) { insertText(composingText) }
         resetComposition()
+    }
+
+    // ---------------------------------------------------------------- 英単語・数字・箇条書き (フォークだけの機能)
+    private val spellConv by lazy { JapaneseConverter(tables.ROMAJI_TABLE) }   // つづりがかなに読めるかを見る
+
+    /** カーソルの左が英数字か (Good の後の空白は半角に) */
+    private fun afterEnglish(): Boolean = with(EnglishWords) { settings.englishSpace } &&
+        host.ic?.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { EnglishWords.latin(it) || it in '0'..'9' } == true
+
+    /** 空白キーで、変換せずに確定する英単語。違えば空 */
+    private fun englishWord(): String {
+        if (inputState != InputState.COMPOSING || inputMode == InputMode.ALPHANUMERIC || !keysValid || rawKeys.isEmpty() || isRangeShrunk()) return ""
+        if (!with(EnglishWords) { settings.englishSpace }) return ""
+        return EnglishWords.toCommit(rawKeys.toString(), composingText, if (showsLive()) liveText() else null, spellConv)
+    }
+
+    private fun commitEnglishWord(): Boolean {
+        val word = englishWord()
+        if (word.isEmpty()) return false
+        alphaRun = false
+        flushRomaji()
+        commitChosen(word)
+        insertText(" ")
+        predictions = emptyList()   // 空白の後には助詞 (は・の) を出さない
+        host.render()
+        return true
+    }
+
+    /** 打っている英単語の続き (Git → GitHub) と、打ち終わった英単語を候補に足して、足した語を返す (選んでも、かなの読みでは覚えない) */
+    private fun addEnglish(cands: MutableList<String>): List<String> {
+        if (!with(EnglishWords) { settings.englishPredict } || inputMode == InputMode.ALPHANUMERIC || !keysValid || isRangeShrunk() || cands.isEmpty()) return emptyList()
+        val added = ArrayList<String>()
+        val afterWord = ctx.length > 1 && ctx.endsWith(" ") && EnglishWords.latin(ctx[ctx.length - 2])
+        for (a in EnglishWords.suggest(rawKeys.toString(), cands[0], afterWord, spellConv)) {
+            var at = minOf(a.at, cands.size)
+            for (w in a.words) {
+                val now = cands.indexOf(w)
+                if (now in 0 until at) continue
+                if (now >= 0) cands.removeAt(now)
+                if (at == 0) typoTop = ""
+                cands.add(at++, w)
+                added.add(w)
+            }
+        }
+        return added
+    }
+
+    private val numbers = NumberStrip()
+
+    /** 数字を入れた後: 3 桁カンマ・万・漢数字と、郵便番号の住所を帯に出す */
+    private fun numbersAfter(text: String) {
+        if (numbers.shows(predictions)) { predictions = emptyList(); host.render() }   // 1234 の後に . など: 前の数字の候補は片付ける
+        numbers.clear()
+        if (text.length != 1 || text[0] !in '0'..'9' || numericField || passwordField) return
+        val n = NumberStrip.tail(host.ic?.getTextBeforeCursor(NumberStrip.LOOK, 0)?.toString() ?: return)
+        val zip = NumberStrip.zip(n)
+        showNumbers(n, NumberStrip.forms(n, emptyList()))
+        if (zip.isNotEmpty()) host.ai?.address(zip) { a ->   // 住所は辞書から (裏で引く)。その間に何か打っていたら出さない
+            if (inputState == InputState.IDLE && a.isNotEmpty() && NumberStrip.tail(host.ic?.getTextBeforeCursor(NumberStrip.LOOK, 0)?.toString() ?: "") == n)
+                showNumbers(n, NumberStrip.forms(n, a))
+        }
+    }
+
+    private fun showNumbers(n: String, forms: List<String>) {
+        if (forms.isEmpty()) return
+        predictions = numbers.show(n, forms)
+        host.render()
+    }
+
+    /** 帯の 12,345 や住所を押した: 打った数字と入れ替える */
+    private fun replaceNumber(index: Int) {
+        val form = predictions.getOrNull(index) ?: return
+        val old = numbers.old
+        val ic = host.ic
+        if (ic == null || ic.getTextBeforeCursor(old.length, 0)?.toString() != old) {   // カーソルを動かした後など: ほかの字を消さない
+            numbers.clear()
+            predictions = emptyList()
+            host.render()
+            return
+        }
+        val at = cursor()
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(old.length, 0)
+        at?.let { pushHostOp(false, old, it - old.length) }
+        SentenceFlow.backspace(old.length)
+        predictions = emptyList()
+        insertText(form, raw = true)
+        ic.endBatchEdit()
+        host.render()
+    }
+
+    /** カーソルのある行が「・」で始まっていれば、行の頭からカーソルまで */
+    private fun listLine(): String {
+        if (!with(ListMark) { settings.listMark } || passwordField) return ""
+        val left = host.ic?.getTextBeforeCursor(ListMark.LOOK, 0)?.toString() ?: return ""
+        return ListMark.line(left, left.length < ListMark.LOOK)
+    }
+
+    /** 改行が入ったのを見てから「・」を続ける。改行を送信に使うアプリでは、改行が入らないので何もしない */
+    private fun continueList(line: String, tries: Int) {
+        val ic = host.ic ?: return
+        if (inputState != InputState.IDLE) return
+        val erase = ListMark.after(line, ic.getTextBeforeCursor(line.length + 3, 0)?.toString() ?: return)
+        when {
+            erase == null -> if (tries > 0) host.postDelayed(ListMark.WAIT_MS) { continueList(line, tries - 1) }
+            erase == 0 -> insertText(ListMark.MARK, raw = true)
+            else -> ic.deleteSurroundingText(erase, 0)
+        }
     }
 
     // ---------------------------------------------------------------- グライド入力 (HarmonyOS 版 KeyboardController と同じ。2026-12-08)
@@ -2385,118 +2493,7 @@ class InputHandler(
         SentenceFlow.save()
     }
 
-    // ---------------------------------------------------------------- 英単語・数字・箇条書き (フォークだけの機能)
-    private val spellConv by lazy { JapaneseConverter(tables.ROMAJI_TABLE) }   // つづりがかなに読めるかを見る
-
-    /** カーソルの左が英数字か (Good の後の空白は半角に) */
-    private fun afterEnglish(): Boolean = with(EnglishWords) { settings.englishSpace } &&
-        host.ic?.getTextBeforeCursor(1, 0)?.lastOrNull()?.let { EnglishWords.latin(it) || it in '0'..'9' } == true
-
-    /** 空白キーで、変換せずに確定する英単語。違えば空 */
-    private fun englishWord(): String {
-        if (inputState != InputState.COMPOSING || inputMode == InputMode.ALPHANUMERIC || !keysValid || rawKeys.isEmpty() || isRangeShrunk()) return ""
-        if (!with(EnglishWords) { settings.englishSpace }) return ""
-        return EnglishWords.toCommit(rawKeys.toString(), composingText, if (showsLive()) liveText() else null, spellConv)
-    }
-
-    private fun commitEnglishWord(): Boolean {
-        val word = englishWord()
-        if (word.isEmpty()) return false
-        alphaRun = false
-        flushRomaji()
-        commitChosen(word)
-        insertText(" ")
-        predictions = emptyList()   // 空白の後には助詞 (は・の) を出さない
-        host.render()
-        return true
-    }
-
-    /** 打っている英単語の続き (Git → GitHub) と、打ち終わった英単語を候補に足して、足した語を返す (選んでも、かなの読みでは覚えない) */
-    private fun addEnglish(cands: MutableList<String>): List<String> {
-        if (!with(EnglishWords) { settings.englishPredict } || inputMode == InputMode.ALPHANUMERIC || !keysValid || isRangeShrunk() || cands.isEmpty()) return emptyList()
-        val added = ArrayList<String>()
-        val afterWord = ctx.length > 1 && ctx.endsWith(" ") && EnglishWords.latin(ctx[ctx.length - 2])
-        for (a in EnglishWords.suggest(rawKeys.toString(), cands[0], afterWord, spellConv)) {
-            var at = minOf(a.at, cands.size)
-            for (w in a.words) {
-                val now = cands.indexOf(w)
-                if (now in 0 until at) continue
-                if (now >= 0) cands.removeAt(now)
-                if (at == 0) typoTop = ""
-                cands.add(at++, w)
-                added.add(w)
-            }
-        }
-        return added
-    }
-
-    private val numbers = NumberStrip()
-
-    /** 数字を入れた後: 3 桁カンマ・万・漢数字と、郵便番号の住所を帯に出す */
-    private fun numbersAfter(text: String) {
-        if (numbers.shows(predictions)) { predictions = emptyList(); host.render() }   // 1234 の後に . など: 前の数字の候補は片付ける
-        numbers.clear()
-        if (text.length != 1 || text[0] !in '0'..'9' || numericField || passwordField) return
-        val n = NumberStrip.tail(host.ic?.getTextBeforeCursor(NumberStrip.LOOK, 0)?.toString() ?: return)
-        val zip = NumberStrip.zip(n)
-        showNumbers(n, NumberStrip.forms(n, emptyList()))
-        if (zip.isNotEmpty()) host.ai?.address(zip) { a ->   // 住所は辞書から (裏で引く)。その間に何か打っていたら出さない
-            if (inputState == InputState.IDLE && a.isNotEmpty() && NumberStrip.tail(host.ic?.getTextBeforeCursor(NumberStrip.LOOK, 0)?.toString() ?: "") == n)
-                showNumbers(n, NumberStrip.forms(n, a))
-        }
-    }
-
-    private fun showNumbers(n: String, forms: List<String>) {
-        if (forms.isEmpty()) return
-        predictions = numbers.show(n, forms)
-        host.render()
-    }
-
-    /** 帯の 12,345 や住所を押した: 打った数字と入れ替える */
-    private fun replaceNumber(index: Int) {
-        val form = predictions.getOrNull(index) ?: return
-        val old = numbers.old
-        val ic = host.ic
-        if (ic == null || ic.getTextBeforeCursor(old.length, 0)?.toString() != old) {   // カーソルを動かした後など: ほかの字を消さない
-            numbers.clear()
-            predictions = emptyList()
-            host.render()
-            return
-        }
-        val at = cursor()
-        ic.beginBatchEdit()
-        ic.deleteSurroundingText(old.length, 0)
-        at?.let { pushHostOp(false, old, it - old.length) }
-        SentenceFlow.backspace(old.length)
-        predictions = emptyList()
-        insertText(form, raw = true)
-        ic.endBatchEdit()
-        host.render()
-    }
-
-    /** カーソルのある行が「・」で始まっていれば、行の頭からカーソルまで */
-    private fun listLine(): String {
-        if (!with(ListMark) { settings.listMark } || passwordField) return ""
-        val left = host.ic?.getTextBeforeCursor(LIST_LOOK, 0)?.toString() ?: return ""
-        return ListMark.line(left, left.length < LIST_LOOK)
-    }
-
-    /** 改行が入ったのを見てから「・」を続ける。改行を送信に使うアプリでは、改行が入らないので何もしない */
-    private fun continueList(line: String, tries: Int) {
-        val ic = host.ic ?: return
-        if (inputState != InputState.IDLE) return
-        val erase = ListMark.after(line, ic.getTextBeforeCursor(line.length + 3, 0)?.toString() ?: return)
-        when {
-            erase == null -> if (tries > 0) host.postDelayed(LIST_WAIT_MS) { continueList(line, tries - 1) }
-            erase == 0 -> insertText(ListMark.MARK, raw = true)
-            else -> ic.deleteSurroundingText(erase, 0)
-        }
-    }
-
     companion object {
-        private const val LIST_LOOK = 1000        // 「・」の行の頭を探す長さ
-        private const val LIST_TRIES = 5          // 改行が入ったかを見る回数と間隔
-        private const val LIST_WAIT_MS = 50L
         private const val PENDING_INFER_MS = 10_000L
         private const val UNDO_MERGE_MS = 1500L
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)
