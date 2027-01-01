@@ -38,6 +38,8 @@ $Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\sh
 $Optional += 'kkc_meanings.tsv'
 # 英語の予測の語の一覧。無ければ予測しないだけで動く
 $Optional += 'english_words.tsv'
+# 大きな AI のプロセス (フォークだけの機能、x64 だけ)。計算の部品は llm フォルダにある。無ければ設定でオンにできないだけで動く
+if ($Is64 -and -not $IsArm64) { $Optional += 'shunti_llm.exe' }
 # 入力の方法の印 (言語 0411 = 日本語、テキストサービスの CLSID、プロファイルの GUID)
 $UninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\shunti IME'   # 設定の「インストールされているアプリ」から外せるように
 $Log = Join-Path $env:TEMP 'shunti-ime-install.log'   # 管理者の側で失敗した理由 (こちらの窓に出す)
@@ -97,12 +99,36 @@ function Unregister-All {
     }
 }
 
+# 大きな AI のプロセスは、常駐 (shunti_host) が終われば自分で終わる。念のため止めてから、ファイルが空くのを待つ
+function Stop-Llm {
+    Get-Process -Name 'shunti_llm' -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue; [void]$_.WaitForExit(5000) }
+}
+
+# llm フォルダを、中身ごと入れ替える
+function Copy-Llm([string]$from) {
+    $to = Join-Path $Dest 'llm'
+    if (-not ($Is64 -and -not $IsArm64) -or -not (Test-Path -LiteralPath $from)) { return }
+    Stop-Llm
+    New-Item -ItemType Directory -Force -Path $to | Out-Null
+    Get-ChildItem -LiteralPath $to -File | ForEach-Object { Remove-OrRetire $_.FullName }
+    Get-ChildItem -LiteralPath $from -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $to -Force
+        Unblock-File -LiteralPath (Join-Path $to $_.Name) -ErrorAction SilentlyContinue
+    }
+}
+
 function Invoke-AdminPart {
     if ($Uninstall) {
         Unregister-All
         Remove-Item -LiteralPath $Shortcut -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $UninstallKey -Force -ErrorAction SilentlyContinue
         Get-Process -Name 'shunti_settings', 'shunti_hand', 'shunti_clip', 'shunti_voice', 'shunti_host' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Stop-Llm
+        $llm = Join-Path $Dest 'llm'
+        if (Test-Path -LiteralPath $llm) {
+            Get-ChildItem -LiteralPath $llm -File | ForEach-Object { Remove-OrRetire $_.FullName }
+            try { Remove-Item -LiteralPath $llm -Force -ErrorAction SilentlyContinue } catch {}
+        }
         if (Test-Path -LiteralPath $Dest) {
             Get-ChildItem -LiteralPath $Dest -File | ForEach-Object { Remove-OrRetire $_.FullName }
             try { Remove-Item -LiteralPath $Dest -Force -ErrorAction SilentlyContinue } catch {}
@@ -143,6 +169,7 @@ function Invoke-AdminPart {
             Rename-Item -LiteralPath "$to.new" -NewName $name -Force
             Unblock-File -LiteralPath $to -ErrorAction SilentlyContinue
         }
+        Copy-Llm (Join-Path $src 'llm')
         # 前の版の音声入力の部品 (0.8.4 で使わなくなった。音素の辞書は初回に作る)。配布物に無ければ消す
         foreach ($f in @('voice_trie.bin', 'voice_e1.bin', 'voice_e2ph.bin', 'voice_lex_ph.bin', 'voice_xs2l.bin')) {
             $to = Join-Path $Dest $f

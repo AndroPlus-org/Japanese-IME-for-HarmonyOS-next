@@ -161,6 +161,7 @@ struct Settings {
     bool voice_enabled = false;      // 音声入力を使う (12/28 既定はオフ。オフならショートカットも長押しの見張りも止める。Ctrl 長押しがゲームのダッシュとぶつかった)
     bool voice_auto_commit = true;   // 音声入力終了の自動検知: 話した後 1 秒ほど黙ると録音を止めて変換する (12/09。12/26 既定をオンに)
     bool polish = false;             // 推敲: 右 Ctrl の長押しで、入力欄の文を Claude API で直して置き換える (通信する機能なので既定はオフ)
+    bool llm = false;                // 変換の 1 位と 2 位を、大きな AI (shunti_llm.exe、パソコンの GPU か CPU) で選び直す。モデルを受け取ってから使う
     std::string polish_model = "claude-opus-5-6";   // 推敲に使うモデル (core/polish.h の models)
     std::string polish_instruction;  // 推敲で足す指示 (「敬語にする」など。空でもよい)。API キーはここに入れない (polish_api.h)
     std::string voice_hold_mode = "hold";   // 声の入力の長押し: hold = 押している間だけ録音、toggle = 長押しで始め、もう一度押すか無音で止める

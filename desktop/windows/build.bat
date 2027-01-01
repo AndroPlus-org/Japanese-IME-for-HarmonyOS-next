@@ -62,7 +62,18 @@ rem 候補の意味の表 (作り方は tools\make_meanings.py)
 xcopy /D /Y /Q "%ROOT%\desktop\data\kkc_meanings.tsv" "%DIST%\" >nul
 rem 英語の予測の語の一覧 (作り方は tools\english_words)
 xcopy /D /Y /Q "%ROOT%\desktop\data\english_words.tsv" "%DIST%\" >nul
+call :llm || exit /b 1
 echo built: %DIST%
+exit /b 0
+
+:llm
+rem 大きな AI のプロセス (フォークだけの機能、x64 だけ)。計算の部品 (llama.cpp の DLL) は tools\fetch_llama.ps1 が models\llama に置く
+setlocal
+call "%VCVARS%\vcvars64.bat" >nul || exit /b 1
+set OBJ=%HERE%..\build\obj_settings%SUFFIX%
+cl /nologo /O2 /fp:fast /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS ^
+  /I"%ROOT%\desktop\third_party\llama" /Fo"%OBJ%\\" "%HERE%llm_app.cpp" /Fe"%DIST%\shunti_llm.exe" /link /SUBSYSTEM:CONSOLE /guard:cf || exit /b 1
+if exist "%ROOT%\models\llama" xcopy /D /Y /Q /I "%ROOT%\models\llama\*.*" "%DIST%\llm\" >nul
 exit /b 0
 
 :own
@@ -131,7 +142,7 @@ cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICOD
 rem resident conversion process (shunti_host.exe, 12/06): holds the engine, learning and the composers; the DLL talks to it over a named pipe
 rem (uses the x64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
-  "%HERE%host_app.cpp" "%X64%\globals.obj" "%X64%\input_log.obj" "%X64%\composer_api.obj" "%X64%\text.obj" "%X64%\romaji.obj" "%X64%\store.obj" "%X64%\settings.obj" ^
+  "%HERE%host_app.cpp" "%HERE%llm_client.cpp" "%X64%\globals.obj" "%X64%\input_log.obj" "%X64%\composer_api.obj" "%X64%\text.obj" "%X64%\romaji.obj" "%X64%\store.obj" "%X64%\settings.obj" ^
   "%X64%\converter.obj" "%X64%\style.obj" "%X64%\composer.obj" "%X64%\unknown_words.obj" "%X64%\flow.obj" "%X64%\layout.obj" "%X64%\layout_import.obj" "%X64%\typo_alts.obj" "%X64%\datetime.obj" "%X64%\rephrase.obj" "%X64%\meanings.obj" ^
   "%X64%\engine.obj" "%X64%\glide.obj" "%X64%\glide_nn.obj" "%X64%\engine_avx2.obj" /Fe"%DIST%\shunti_host.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1
@@ -166,7 +177,7 @@ if not exist "%OBJ%" mkdir "%OBJ%"
 set A64=%HERE%..\build\obj_arm64%SUFFIX%
 rem resident conversion process (shunti_host.exe, 12/06): arm64 version (uses the arm64 objects of the DLL)
 cl /nologo /O2 /MT /EHsc /std:c++17 /utf-8 /W3 /GS /guard:cf /DNOMINMAX /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS %DEFS% /I"%ROOT%\entry\src\main\cpp" /Fo"%OBJ%\\" ^
-  "%HERE%host_app.cpp" "%A64%\globals.obj" "%A64%\input_log.obj" "%A64%\composer_api.obj" "%A64%\text.obj" "%A64%\romaji.obj" "%A64%\store.obj" "%A64%\settings.obj" ^
+  "%HERE%host_app.cpp" "%HERE%llm_client.cpp" "%A64%\globals.obj" "%A64%\input_log.obj" "%A64%\composer_api.obj" "%A64%\text.obj" "%A64%\romaji.obj" "%A64%\store.obj" "%A64%\settings.obj" ^
   "%A64%\converter.obj" "%A64%\style.obj" "%A64%\composer.obj" "%A64%\unknown_words.obj" "%A64%\flow.obj" "%A64%\layout.obj" "%A64%\layout_import.obj" "%A64%\typo_alts.obj" "%A64%\datetime.obj" "%A64%\rephrase.obj" "%A64%\meanings.obj" ^
   "%A64%\engine.obj" "%A64%\glide.obj" "%A64%\glide_nn.obj" /Fe"%DIST%\shunti_host_arm64.exe" ^
   /link /SUBSYSTEM:WINDOWS /guard:cf ole32.lib shell32.lib advapi32.lib user32.lib || exit /b 1

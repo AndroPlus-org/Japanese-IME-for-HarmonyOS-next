@@ -20,6 +20,7 @@
 #include "globals.h"
 #include "host_proto.h"
 #include "input_log.h"
+#include "llm_client.h"
 #include "polish_api.h"
 #include "polish_client.h"
 #include "shortcut_key.h"
@@ -42,6 +43,7 @@ void refresh_engine() {
     if (c.settings.refresh() || !applied) {
         applied = true;
         c.apply(c.settings.get());
+        c.conv.set_picker(llm_client::configure(c.settings.get().llm));   // 大きな AI での選び直し (フォークだけの機能)
         Composer::PAGE = c.settings.get().page_size;
     }
 }

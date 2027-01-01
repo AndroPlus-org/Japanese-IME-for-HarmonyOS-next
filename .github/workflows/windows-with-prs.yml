@@ -189,6 +189,9 @@ jobs:
             if (-not $vs) { throw 'Visual Studio 2022 が無い' }
             New-Item -ItemType Junction -Path $want -Target $vs -Force | Out-Null
           }
+      - name: 大きな AI の計算の部品 (llama.cpp の公式の DLL。版と SHA-256 を固定) を取る
+        shell: pwsh
+        run: if (Test-Path tools\fetch_llama.ps1) { .\tools\fetch_llama.ps1 }
       - name: ビルド
         shell: cmd
         run: call desktop\windows\build.bat

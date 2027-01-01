@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "picker.h"
 #include "store.h"
 #include "text.h"
 
@@ -81,6 +82,24 @@ public:
     bool has_right_ctx() const;
     // 提案を候補に混ぜず Conversion::sugg に分けて出すか (設定「提案を分けて表示する」)
     void set_suggest(bool on);
+    // 1 位と 2 位の選び直し (picker.h)。p = nullptr でオフ。PickScope を作っている間の convert だけが選び直す
+    void set_picker(Picker* p) { picker_ = p; }
+    Picker* picker() const { return picker_; }
+    bool pick_missed() const { return pick_missed_; }   // 最後の PickScope の間に、答えが間に合わなかったものがあった
+    struct PickScope {
+        // wait_ms = 答えを待つ時間 (0 なら、計算を頼むだけで待たない)
+        PickScope(Converter* c, int wait_ms) : c_(c) {
+            if (!c_) return;
+            c_->pick_on_ = c_->picker_ != nullptr;
+            c_->pick_missed_ = false;
+            c_->pick_until_ = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+        }
+        ~PickScope() { if (c_) c_->pick_on_ = false; }
+        PickScope(const PickScope&) = delete;
+        PickScope& operator=(const PickScope&) = delete;
+    private:
+        Converter* c_;
+    };
     // ローマ字の打ち間違いの直し (既定オン)。bias = 打ち間違いの辺の点数から引く値 (0 = 学習どおり、大きいほど控えめ。typo_bias_of)
     void set_typo(bool on, float bias = 0.f);
     bool typo() const { return typo_; }
@@ -139,6 +158,11 @@ private:
     void ai_stop_bulk();
     // 返り値 false = 読みが長すぎる
     bool convert_once(const u16& ctx, const u16& kana, int max, Conversion& out);
+    // 大きな AI に聞いて、2 番目の方が自然なら 1 位と入れ替える。paths = 上位の経路 (コスト, 語)
+    void repick(const u16& ctx, const u16& kana, Conversion& out, std::vector<std::pair<double, std::vector<TreeWord>>>& paths);
+    Picker* picker_ = nullptr;
+    bool pick_on_ = false, pick_missed_ = false;
+    std::chrono::steady_clock::time_point pick_until_{};
 
     kkc_engine* e_ = nullptr;
     std::vector<UserDict::Form> user_;   // 最後に入れたユーザー辞書の語 (モデルを替えて開き直したときに入れ直す)

@@ -14,6 +14,11 @@ MIT。FineWeb-2 (HuggingFaceFW/fineweb-2、jpn_Jpan) の文から数えたもの
 ■ 英語の予測の語の一覧 (english_words.tsv)
 MIT。FineWeb-2 (上と同じもの、ODC-By 1.0) の日本語の行に出てくる英単語を、出てくるサイトの多い順に並べたものです。
 
+■ 大きな AI で選び直す機能の部品 (llm フォルダ)
+llama.cpp / ggml: MIT License。Copyright (c) 2023-2026 The ggml authors (全文は llm\LICENSE)
+LLVM OpenMP (libomp.dll): Apache License 2.0 with LLVM Exceptions (全文は llm\LICENSE-LLVM-OpenMP)
+AI のモデル (TinySwallow-1.5B、Sakana AI・Swallow Team、Apache License 2.0) は入っていません。設定で「受け取る」を押したときに Hugging Face から受け取ります。
+
 ■ shuntorge (AI 変換の辞書)
 Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.bin) 全体は CC BY-SA 4.0 です。
 独自の部分は MIT。以下を含みます。
