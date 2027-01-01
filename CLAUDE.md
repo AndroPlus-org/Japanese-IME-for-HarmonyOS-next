@@ -30,3 +30,15 @@
 - 上流に出した PR が見送られたら、その変更を既定のブランチに入れる。自動の公開は、上流に開いている PR から取り込むので、閉じた PR の変更は、入れないと次の版から消える
 - 画面の文言の番号 (`desktop/windows/strings.json`) は 9001 から後ろを使う
 - 上流の長い行に書き足さず、なるべく別の行に分ける (上流の更新とのコンフリクトを減らすため)
+
+## Windows 版を Windows サンドボックスで確かめるとき
+
+- 起動したら必ず、サンドボックスの中のスマート アプリ コントロールを初めにオフにする。オンのままだと、署名の無い `shunti_*.exe` や DLL が止められる。次を管理者の PowerShell で実行し、数秒待つ
+
+  ```powershell
+  Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy VerifiedAndReputablePolicyState 0
+  '' | CiTool.exe -r
+  ```
+
+- オフにするのはサンドボックスの中だけ。パソコン本体の設定は変えない (閉じれば、サンドボックスごと消える)
+- 設定の画面は、初めて開くと AI 学習の確認が出る。閉じるまで、ほかの部品は出ない
