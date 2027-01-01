@@ -20,6 +20,9 @@ Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.b
 ・SCOWL (Spell Checker Oriented Word Lists、Copyright 2000-2026 Kevin Atkinson。英単語の一覧 (よく使う語、大きさ 35)。MIT に近い許諾: 著作権表示とこの許諾の表示を残せば自由に使える)
 ・The CEFR-J Wordlist Version 1.5 (投野由紀夫・東京外国語大学 投野研究室。英単語の選定に使用。読みは独自)
 
+■ 近くの駅・市区町村の表 (near_places.tsv)
+Wikidata の駅と市区町村の名前・読み・位置から作りました。CC0 1.0 (自由に使えます) https://creativecommons.org/publicdomain/zero/1.0/
+
 ■ キー配置・記号・絵文字・顔文字の表
 HarmonyOS 版 shunti IME と同じもの (MIT)。
 
