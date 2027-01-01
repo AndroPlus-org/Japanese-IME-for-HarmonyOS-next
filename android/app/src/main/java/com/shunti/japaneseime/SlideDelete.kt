@@ -322,8 +322,14 @@ class SlideRange(private val perChar: Float) {
         return true
     }
 
-    private companion object {
-        const val STAY = 0.6f
+    companion object {
+        private const val STAY = 0.6f
+
+        /**
+         * カーソルの前の字 before のうち、選べる範囲。ウェブページの欄では今の行 (段落) の中だけにする。WordPress のブロックエディタは
+         * 本文全体が 1 つの欄で、選択がほかのブロックまで届くとブロックの選択に切り替わり、カーソルが消えて打てなくなる
+         */
+        fun reach(before: String, web: Boolean): String = if (web) before.substringAfterLast('\n') else before
     }
 }
 
