@@ -129,7 +129,7 @@ object DateTimePredictor {
     }
 
     /** 数の読み 1 語 (算用数字 or かな)。読めないか、年月日には大きすぎれば -1 */
-    private fun parseNumber(seg: String): Int {
+    internal fun parseNumber(seg: String): Int {
         val v = when {
             seg.isEmpty() -> -1L
             seg.all { it in '0'..'9' || it in '０'..'９' } ->
@@ -141,7 +141,7 @@ object DateTimePredictor {
     }
 
     /** 曜日の読み (にちようび…どようび / にちよう…どよう) -> 0=日..6=土。当たらなければ -1 */
-    private fun weekdayOf(s: String): Int = DOW_READINGS.indexOfFirst { s == it + "ようび" || s == it + "よう" }
+    internal fun weekdayOf(s: String): Int = DOW_READINGS.indexOfFirst { s == it + "ようび" || s == it + "よう" }
 
     /** month は 1 始まり。月・日のはみ出しは前後の月へ繰り越す */
     private fun date(year: Int, month: Int, day: Int): Calendar =
@@ -152,7 +152,7 @@ object DateTimePredictor {
     private fun Calendar.day() = get(Calendar.DAY_OF_MONTH)
     private fun Calendar.weekday() = get(Calendar.DAY_OF_WEEK) - 1
 
-    private fun dateForms(d: Calendar): List<String> {
+    internal fun dateForms(d: Calendar): List<String> {
         val y = d.year()
         val m = d.month()
         val day = d.day()
@@ -170,7 +170,7 @@ object DateTimePredictor {
     }
 
     /** <数>がつ<数>にち の日付に曜日をつけた形 */
-    private fun dateDowForms(year: Int, month: Int, day: Int): List<String> {
+    internal fun dateDowForms(year: Int, month: Int, day: Int): List<String> {
         val dow = DOW[date(year, month, day).weekday()]
         return listOf("${month}月${day}日($dow)", "${month}月${day}日(${dow}曜日)", "$month/$day($dow)", "${year}年${month}月${day}日($dow)")
     }
@@ -184,7 +184,7 @@ object DateTimePredictor {
         return listOf("$h:$mm2", "${h}時${mm}分", "$ampm${h12}時${mm}分", "${d.month()}月${d.day()}日 $h:$mm2")
     }
 
-    private fun weekRangeForms(monday: Calendar): List<String> {
+    internal fun weekRangeForms(monday: Calendar): List<String> {
         val sunday = date(monday.year(), monday.month(), monday.day() + 6)
         return listOf(
             "${monday.month()}月${monday.day()}日〜${sunday.month()}月${sunday.day()}日",
@@ -192,7 +192,7 @@ object DateTimePredictor {
         )
     }
 
-    private class MonthDay(val year: Int?, val month: Int, val day: Int)
+    internal class MonthDay(val year: Int?, val month: Int, val day: Int)
 
     /** 和暦の年の読み (れいわ8・へいせいがん) -> 西暦。元号で始まらなければ null、数が読めなければ -1 */
     private fun eraToYear(s: String): Int? {
@@ -202,7 +202,7 @@ object DateTimePredictor {
     }
 
     /** <数>がつ<数>にち [<数>ねん 付きも] */
-    private fun parseMonthDay(reading: String): MonthDay? {
+    internal fun parseMonthDay(reading: String): MonthDay? {
         val g = reading.indexOf("がつ")
         if (g < 0) return null
         val before = reading.substring(0, g)
@@ -221,6 +221,9 @@ object DateTimePredictor {
         return MonthDay(year, month, day)
     }
 
+    /** 西暦と和暦。年の半ばで引く: 元号が変わる年でもどちらか決まる */
+    internal fun yearForms(year: Int): List<String> = listOfNotNull("${year}年", wareki(year, 6, 15))
+
     /** reading の日付・時刻の候補 (now の時点で)。日付・時刻の読みでなければ空 */
     fun predict(reading: String, now: Calendar): List<String> {
         // 数字 8 桁の日付。ありえない日付は出さない
@@ -237,7 +240,7 @@ object DateTimePredictor {
         val day = now.day()
         DAY_OFFSETS[reading]?.let { return dateForms(date(y, m, day + it)) }
         YEAR_OFFSETS[reading]?.let { off ->
-            return listOfNotNull("${y + off}年", wareki(y + off, 6, 15))   // 年の半ば: 元号が変わる年でもどちらか決まる
+            return yearForms(y + off)
         }
         if (reading in TIME_READINGS) return timeForms(now)
         val today = now.weekday()

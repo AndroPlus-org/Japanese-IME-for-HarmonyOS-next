@@ -71,11 +71,11 @@ object BunsetsuExtras {
 
     fun isDateOrNumber(head: String, tail: String, text: String, now: Calendar): Boolean {
         if (tail.isEmpty()) {
-            return text in DateTimePredictor.predict(head, now) || text in NumberFormatter.predict(head)
+            return text in ForkDates.predict(head, now) || text in NumberFormatter.predict(head)
         }
         if (!text.endsWith(tail)) return false
         val base = text.dropLast(tail.length)
-        return base in DateTimePredictor.predict(head, now) || base in NumberFormatter.predict(head)
+        return base in ForkDates.predict(head, now) || base in NumberFormatter.predict(head)
     }
 
     fun isSuggestionKindNonLearning(kind: Int, s: String, aiTop: String, seg: String): Boolean =

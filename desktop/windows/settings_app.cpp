@@ -49,13 +49,14 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.5";
+constexpr wchar_t VERSION[] = L"1.0.4.6";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
     ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICEON, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
 };
 enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184, ID_LIVESHORT = 186 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
+enum { ID_OFTEN = 189 };   // 何度も確定した文
 
 enum { ID_NEAR = 170, ID_NEARFROM, ID_NEARASK, ID_NEARSTAT, ID_NEARSET };   // 近くの駅・市区町村の候補
 enum { ID_NAV = 190, ID_TRY, ID_TRYLABEL };   // 左の一覧と、下の試し打ち
@@ -760,6 +761,7 @@ void save() {
     g_s.english_predict = checked(ID_ENGLISH);
     g_s.doubtful_first = checked(ID_DOUBT);
     g_s.proof_ranuki = checked(ID_RANUKI);
+    g_s.often_sentences = checked(ID_OFTEN);
     near_read();
     g_s.space_literal = checked(ID_SPACELIT);
     g_s.latin_auto = checked(ID_LATIN);
@@ -3492,6 +3494,7 @@ void build_fork_items() {
     toggle(T(9071), ID_MEANING);
     toggle(T(9072), ID_ENGLISH);
     toggle(T(9074), ID_RANUKI);
+    toggle(T(9150), ID_OFTEN);
     near_build();
     g_wnd = top;
 }
@@ -3944,6 +3947,7 @@ void show_settings() {
     check(ID_ENGLISH, g_s.english_predict);
     check(ID_DOUBT, g_s.doubtful_first);
     check(ID_RANUKI, g_s.proof_ranuki);
+    check(ID_OFTEN, g_s.often_sentences);
     near_show();
     check(ID_SPACELIT, g_s.space_literal);
     check(ID_LATIN, g_s.latin_auto);
@@ -4235,6 +4239,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_LOG_CUT) cut_recent_log();
             else if (id == ID_POLISH) open_polish();
             else if (id == ID_LLM) open_llm();
+            else if (id == ID_OFTEN && code == BN_CLICKED) save();
             else if (id >= ID_NEAR && id <= ID_NEARSET) near_command(id, code);
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {

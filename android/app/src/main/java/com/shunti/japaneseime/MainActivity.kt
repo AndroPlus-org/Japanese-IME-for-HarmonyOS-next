@@ -232,6 +232,8 @@ class MainActivity : Activity() {
         col.addView(text("変換が遅いと感じる端末では軽量にしてください。次にキーボードを開いたときから変わります。", 12f, secondary = true))
         col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
         col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
+        col.addView(switch("何度も打つ文を頭の読みから出す", settings.oftenSentences) { settings.oftenSentences = it }, lp(top = 8))
+        col.addView(text("3 回以上確定した文を、読みの初めの 3 字以上を打ったときに候補に出します。オンの間に打った文だけを、この端末の中に覚えます。パスワードの欄などでは覚えません。", 12f, secondary = true))
 
         into(Part.HAPTIC)
         section("振動")

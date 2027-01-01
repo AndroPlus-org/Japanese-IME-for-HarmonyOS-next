@@ -133,7 +133,7 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val start = heldSwaps(touch)
         val (r, fx) = runCatching {
             worker.submit(java.util.concurrent.Callable {
-                val r = engine.convertWithSegments(ctx2, tail, CANDIDATES, true, null, keys)
+                val r = withTypoWords(tail, engine.convertWithSegments(ctx2, tail, CANDIDATES, true, null, keys))
                 r to touch?.let { fixTouch(ctx2, it, r, start, it.tests(start)) }
             }).get(3, java.util.concurrent.TimeUnit.SECONDS)
         }.getOrNull() ?: return
@@ -466,6 +466,48 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
 
     fun complete(prefix: String, max: Int) = engine.complete(prefix, max)
 
+    // ---- 予測の語 (フォークだけの機能。ForkWords) ----
+    /** 決まり文句 (読み, 表記)。打ち間違いを直した形の続きに使う */
+    var phrases: List<Pair<String, String>> = emptyList()
+
+    /** 同じ語の書き方違いか。prefix = その語の読みの頭 */
+    fun sameWord(prefix: String, a: String, b: String): Boolean =
+        ForkWords.same(a, b, { x, y -> engine.sameReading(prefix, x, y) }, { r, s -> engine.hasWord(r, s) })
+
+    /** 読みの続く語を、書き方違いを除いて max 個まで */
+    fun completeWords(prefix: String, next: String, max: Int): List<String> =
+        ForkWords.distinct(engine.completeNext(prefix, next, max * 2), max) { a, b -> sameWord(prefix, a, b) }
+
+    /** 打ち間違いを直した形が途中の語なら、その続きを「もしかして」(種類 1) に足す。worker で呼ぶ */
+    private fun withTypoWords(kana: String, r: Engine.Result): Engine.Result {
+        val top = r.sugg.firstOrNull { it.first == 8 }?.second
+        val fixed = top ?: r.sugg.firstOrNull { it.first == 1 }?.second ?: return r
+        if (kana.length < 4 || engine.completeNext(kana, "", 1).isNotEmpty()) return r   // 打ったままの読みで続く語がある
+        var head = ""
+        var first = kana.take(1)   // 直した語の読みの、打った最初の字
+        if (top != null && top == r.cands.firstOrNull() && r.phraseEnds.size > 1 && r.lens.sum() == top.length) {   // 文の途中: 最後の文節だけ
+            val from = r.phraseEnds[r.phraseEnds.size - 2]
+            if (r.typoSpans.isEmpty() || r.typoSpans.last() <= from) return r   // 直した所は前の文節
+            first = kana.substring(from).take(1)
+            head = top.take(r.ends.indices.filter { r.ends[it] <= from }.sumOf { r.lens[it] })
+        }
+        val more = ForkWords.typoCompletions(fixed, head, { engine.wordReading(first, it) }, { engine.completeNext(it, "", 6) }, phrases, ::sameWord)
+            .filter { x -> x !in r.cands && r.sugg.none { it.second == x } }
+        if (more.isEmpty()) return r
+        return Engine.Result(r.cands, r.ends, r.lens, r.sugg + more.map { 1 to it }, r.paths, r.phraseEnds, r.lids, r.cost, r.typoSpans)
+    }
+
+    /**
+     * 打ち間違いを直した文節 (読み seg、表記 surf) の候補の、1 位の後ろに置くもの: 打ったままの形と、直した読みのほかの候補。
+     * エンジンは worker で呼んで待つ
+     */
+    fun aroundFix(context: String, seg: String, surf: String): List<String> = runCatching {
+        worker.submit(java.util.concurrent.Callable {
+            val r = engine.readingOf(surf)
+            (listOf(engine.convertAsTyped(context, seg)) + (if (r.isEmpty()) emptyList() else engine.convert(context, r, 6))).distinct() - surf
+        }).get(3, java.util.concurrent.TimeUnit.SECONDS)
+    }.getOrElse { emptyList() }
+
     fun canProduce(reading: String, surface: String): Boolean =
         reading.isNotEmpty() && surface.isNotEmpty() && convertNow("", reading, 30).cands.contains(surface)
 
@@ -555,7 +597,7 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val start = heldSwaps(touch)
         worker.execute {
             val t = DoubleArray(5)
-            val r = runCatching { engine.convertWithSegments(ctx, kana, CANDIDATES, true, t, keys) }
+            val r = runCatching { withTypoWords(kana, engine.convertWithSegments(ctx, kana, CANDIDATES, true, t, keys)) }
                 .getOrElse { Engine.Result(emptyList(), IntArray(0), IntArray(0)) }
             // 前の読みで選んだ直しは、いっしょに変換してすぐ出す (打つたびに元の変換が一瞬見えないように)
             val held = if (touch != null && start.isNotEmpty()) fixTouch(ctx, touch, r, start, emptyList()) else null

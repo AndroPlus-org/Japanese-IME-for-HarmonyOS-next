@@ -25,7 +25,7 @@ class UserDict private constructor(private val file: File) {
 
     /** 網に入れる形: 読み・表記と、品詞を写す代表語の同じ形 */
     /** lid >= 0: 学習した語。辞書のその品詞の仲間の項目としてだけ置く (PC 版 UserDict::Form の lid。2026-11-09) */
-    class Form(val reading: String, val surface: String, val tmplReading: String, val tmplSurface: String, val lid: Int = -1)
+    class Form(val reading: String, val surface: String, val tmplReading: String, val tmplSurface: String, val lid: Int = -1, val bonus: Int = -1)   // bonus = 代表語より下げるコスト (-1 は setUserWords の既定)
 
     private val entries = ArrayList<Entry>()
 

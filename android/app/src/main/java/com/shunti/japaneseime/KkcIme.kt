@@ -150,6 +150,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 e?.setSuggest(settings.separateSuggest)
                 e?.allowSlurs = settings.allowSlurs
                 ai = if (e != null) AiConverter(e, worker, main).also { a -> a.keysFor = { k -> input.keysFor(k) }; a.touchFor = { k -> input.touchFor(k) }; a.learnedTop = { r, l, lid -> learning.top(r, l, lid) } } else null
+                ai?.phrases = tables.PREDICTIVE_PHRASES.map { it.reading to it.text }
                 // 品詞の記録の無い (前の版の) 学習の表記は、読みと表記だけで網をたどって品詞を決める (PC 版と同じ。2026-11-09)
                 learning.lidResolver = ai?.let { a -> { r: String, s: String -> a.resolveLid(r, s) } }
                 ai?.setAiLearn(aiLearnPath())
@@ -521,6 +522,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (settings.glideEnabled) ai?.glidePrepare(0)
         Suppressed.load(this)   // 設定の画面で戻した候補を読み直す
         SentenceFlow.keepClauses = settings.nextPhrases
+        SentenceFlow.keepSentences = settings.oftenSentences
         UnknownWordLearner.learn = settings.learnUnknownWords
         UnknownWordLearner.infer = settings.inferReadings
         if (settings.learnUnknownWords) UnknownWordLearner.registerLearnedWords()
@@ -552,7 +554,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         if (v == userSynced && learning.version == learnSynced) return
         userSynced = v
         learnSynced = learning.version
-        val forms = dict.engineForms() + learning.strongForms()
+        val forms = dict.engineForms() + learning.strongForms() + ForkWords.latinForms(dict.list()) { JapaneseConverter(tables.ROMAJI_TABLE) }
         // 学習のたびに版は変わるが、網に入れる語はたいてい同じ。同じなら入れ直さない (変換の控えも捨てずに済む)
         val key = forms.joinToString("\u0001") { "${it.reading}\u0002${it.surface}\u0002${it.tmplReading}\u0002${it.tmplSurface}\u0002${it.lid}" }
         if (key == sentForms) return

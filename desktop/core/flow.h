@@ -26,6 +26,10 @@ public:
     // 提案を選んだ回数 (よく選ぶ提案を前に。スマホ版の提案の学習と同じ。同じ表に u"S" + 表記 で入れる)
     int suggest_use(const u16& t) const;
     void record_suggest(const u16& t);
+    // 何度も確定した文 (フォークだけの機能。設定でオンのときだけ呼ぶ)。同じ表に u"O" + 読み で入れる。2000 文まで
+    void note_sentence(const u16& reading, const u16& text);
+    // 読みが prefix で始まり、3 回以上確定した文のうち、いちばん多いもの (無ければ空)。next = 続きのかな (空なら絞らない)
+    u16 sentence_for(const u16& prefix, const std::vector<u16>& next) const;
 
 private:
     void refresh();   // ほかのプロセス・設定の画面がファイルを変えていたら読み直す
