@@ -201,6 +201,7 @@ void Core::apply(const Settings& s) {
     Composer::doubtful_first = s.doubtful_first;
     Composer::proof_ranuki = s.proof_ranuki;
     Composer::often_sentences = s.often_sentences;
+    Composer::english_space = s.english_space;
     conv.set_typo(s.typo_fix, typo_bias_of(s.typo_level));
     // AI学習 (変わらなければ何もしない)。ストア形式のアプリの中では書かない
     conv.set_ai_learn(s.ai_learn && !in_package() ? user_dir() / L"ai_learn.bin" : std::filesystem::path());

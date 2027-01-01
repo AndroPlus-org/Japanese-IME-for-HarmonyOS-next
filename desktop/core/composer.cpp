@@ -502,6 +502,7 @@ bool Composer::press(const KeyEvent& ev) {
             } else if (ev.key == Key::Space) {   // 何も打っていないときの空白: 全角 (Shift で半角)
                 bool full = ev.shift != options.space_fullwidth;
                 if (options.space_literal && !history_.empty()) full = history_.back() >= 0x80;   // 前の字に合わせる
+                else if (full && !ev.shift && after_latin()) full = false;   // 英単語の後は半角 (フォークだけの機能)
                 commit_text(full ? u"　" : u" ");
                 if (full) unknown_end_run();
                 handled = true;
@@ -552,6 +553,7 @@ void Composer::start_input() {
     live_pending_ = false;
     prev_segs_.clear();
     composing_watermark_.clear();
+    word_gap_ = after_word_ = false;
 }
 
 // 句読点の設定に合わせた . と , の字
@@ -764,6 +766,7 @@ bool Composer::press_input(const KeyEvent& ev) {
                 break;
         }
     }
+    space_conv_ = ev.key == Key::Space;
     switch (ev.key) {
         case Key::Char:
             type_char(ev.ch, ev.raw);
@@ -1086,6 +1089,7 @@ bool Composer::press_convert(const KeyEvent& ev) {
             start_input();
             ctx_ = tail(carry, options.ctx_max);
             line_head_ = false;
+            note_word_gap(carry, ev.ch);   // 英単語の間の空白 (フォークだけの機能)
             type_char(ev.ch, ev.raw);
             return true;
         }
@@ -3061,6 +3065,15 @@ void Composer::convert_all() {
         whole_.erase(std::remove(whole_.begin(), whole_.end(), raw_), whole_.end());
         whole_.insert(whole_.begin(), raw_);
     }
+    if (u16 joined; segs_.empty() && typed_english(false)) {   // 打ったとおりの英単語 (update) を、かなの混ざった形 (うp立て) に切らない
+        for (auto& s : rest) joined += s.surface;
+        if (half_kana(joined)) {
+            rest.assign(1, Seg{kana_, raw_});
+            tree_.clear();
+            whole_.erase(std::remove(whole_.begin(), whole_.end(), raw_), whole_.end());
+            whole_.insert(whole_.begin(), raw_);
+        }
+    }
     if (segs_.empty() && rest.size() > 1 && !calc_cands_.empty() && contains(whole_, calc_cands_[0])) {   // 式は 1 つの文節で (答えを選べるように)
         u16 joined;
         for (auto& s : rest) joined += s.surface;
@@ -3719,6 +3732,8 @@ static u16 settle_spaces(u16 s) {
 }
 
 void Composer::commit_text(const u16& t0) {
+    if (word_gap_ && !t0.empty() && (is_upper(t0[0]) || is_lower(t0[0]))) put_word_gap();
+    word_gap_ = false;
     const u16 t = options.space_literal ? settle_spaces(t0) : t0;
     if (!t0.empty()) unknown_note_commit();
     commit_ += t;
