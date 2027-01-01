@@ -1812,7 +1812,12 @@ class InputHandler(
             retype = null
             SentenceFlow.backspace(sel.length)
             val at = cursor()
-            ic.commitText("", 1)
+            // ウェブページの欄では ⌫ キーを送る。commitText("") だと、段落を丸ごと選んだとき、WordPress (7.2 から) のブロックエディタで
+            // 字が消えずに、カーソルが前の段落へ飛んだ
+            if (fieldKind == EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_VARIATION_WEB_EDIT_TEXT) {
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+            } else ic.commitText("", 1)
             at?.let { pushHostOp(false, sel.toString(), it) }
             return
         }
