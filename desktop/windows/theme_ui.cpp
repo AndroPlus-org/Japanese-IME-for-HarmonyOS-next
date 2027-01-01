@@ -458,7 +458,7 @@ void paint_mode_tip_text(HDC dc, const RECT& rc, bool open, const ThemeStyle& st
 
 void paint_theme_preview(HDC dc, const RECT& rc, const ThemeSet& set, bool dark, int dpi) {
     {
-        HBRUSH back = CreateSolidBrush(RGB(0xE9, 0xEA, 0xEC));
+        HBRUSH back = CreateSolidBrush(dark ? RGB(0x14, 0x14, 0x15) : RGB(0xE9, 0xEA, 0xEC));
         FillRect(dc, &rc, back);
         DeleteObject(back);
     }
