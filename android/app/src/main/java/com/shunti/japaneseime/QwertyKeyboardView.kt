@@ -165,8 +165,30 @@ class QwertyKeyboardView(
     var symbols = false
     private fun symbolOf(k: Key?) = if (symbols && k != null) KeySymbols.of(k.action, kana) else null
 
+    private var popup: SymbolPopup? = null
+
+    /** 長押しした: 記号をキーの上に浮かべる。入れるのは指を離したとき */
+    private fun showSymbol(s: String) {
+        resetGlide()   // この後に指をずらしても、なぞりにしない
+        val r = laidOut.firstOrNull { it.first == pressed && it.second.contains(pressX, pressY) }?.second ?: return
+        popup = SymbolPopup(s, r.left, r.top, r.right, r.bottom, dp)
+        invalidate()
+    }
+
+    private fun drawPopup(canvas: Canvas) {
+        val p = popup ?: return
+        val (l, t, r, b) = p.place(width.toFloat())
+        rect.set(l, t, r, b)
+        keyPaint.color = theme.getValue("accent")
+        keyPaint.setShadowLayer(4 * dp, 0f, 1 * dp, theme.getValue("shadowColor"))
+        canvas.drawRoundRect(rect, 10 * dp, 10 * dp, keyPaint)
+        keyPaint.clearShadowLayer()
+        text.color = theme.getValue("onAccent")
+        text.textSize = rect.height() * 0.5f
+        canvas.drawText(p.symbol, rect.centerX(), rect.centerY() - (text.descent() + text.ascent()) / 2, text)
+    }
+
     private fun typeSymbol(s: String) {
-        resetGlide()   // 記号を打った後に指をずらしても、なぞりにしない
         press(Key(s, (if (s in "！？") "punct:" else "digit:") + s))
         invalidate()
     }
@@ -266,6 +288,7 @@ class QwertyKeyboardView(
         }
         laidOut = out
         drawGlide(canvas)
+        drawPopup(canvas)
     }
 
     private fun keyAt(x: Float, y: Float) = laidOut.firstOrNull { it.second.contains(x, y) }?.first
@@ -293,6 +316,8 @@ class QwertyKeyboardView(
                 }
                 haptic()
                 longFired = false
+                pressX = e.getX(i)
+                pressY = e.getY(i)
                 when (pressed?.action) {
                     "del" -> startRepeat { h.handleBackspace() }
                     "left" -> startRepeat(1) { h.handleCursorLeft() }
@@ -306,6 +331,16 @@ class QwertyKeyboardView(
             MotionEvent.ACTION_MOVE -> {
                 // 押したまま隣のキーへずらしたら、離した所のキーにする (打ち間違いを直せる)
                 val i = e.findPointerIndex(activeId)
+                if (i >= 0) { pressX = e.getX(i); pressY = e.getY(i) }
+                if (popup != null || symbolDropped) {   // 記号を浮かべている: キーの外へずらしたらやめる
+                    if (popup?.keeps(pressX, pressY, width.toFloat()) == false) {
+                        popup = null
+                        symbolDropped = true   // 離しても、離した所のキーを打たない
+                        pressed = null
+                        invalidate()
+                    }
+                    return true
+                }
                 if (gTrack && i >= 0) {
                     // 途中の点 (履歴) も拾う (速くなぞると 1 回の MOVE に何点も入る)
                     for (hh in 0 until e.historySize) { gPts.add(e.getHistoricalX(i, hh)); gPts.add(e.getHistoricalY(i, hh)) }
@@ -346,6 +381,8 @@ class QwertyKeyboardView(
             }
             MotionEvent.ACTION_CANCEL -> {
                 resetGlide()
+                popup = null
+                symbolDropped = false
                 stopRepeat()
                 cancelLong()
                 pressed = null
@@ -360,7 +397,10 @@ class QwertyKeyboardView(
     private fun release() {
         stopRepeat()
         cancelLong()
-        if (!longFired) pressed?.let { press(it) }
+        val s = popup?.symbol
+        popup = null
+        symbolDropped = false
+        if (s != null) typeSymbol(s) else if (!longFired) pressed?.let { press(it) }
         pressed = null
         activeId = -1
     }
@@ -394,6 +434,10 @@ class QwertyKeyboardView(
         }
     }
 
+    private var pressX = 0f   // 押している指の位置
+    private var pressY = 0f
+    private var symbolDropped = false   // 浮かべた記号を、指をずらしてやめた
+
     private var longFired = false
     private var longPress: Runnable? = null
 
@@ -401,7 +445,7 @@ class QwertyKeyboardView(
         val r = Runnable {
             longFired = true
             haptic()
-            if (action.startsWith(SYM)) typeSymbol(action.substring(SYM.length)) else special(action)
+            if (action.startsWith(SYM)) showSymbol(action.substring(SYM.length)) else special(action)
         }
         longPress = r
         timers.postDelayed(r, KeyboardView.LONG_MS)
