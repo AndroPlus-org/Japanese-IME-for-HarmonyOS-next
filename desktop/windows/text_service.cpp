@@ -703,6 +703,7 @@ void TextService::apply_settings() {
         composer_->options.infer_readings = s.infer_readings;
         composer_->options.learn_unknown_words = s.learn_unknown_words;
         composer_->options.live_wait = s.live_wait;
+        composer_->options.live_short = s.live_short;
         composer_->options.cand_tree = s.cand_tree;
         composer_->options.rephrase = s.rephrase;
         composer_->options.proofread = s.proofread;

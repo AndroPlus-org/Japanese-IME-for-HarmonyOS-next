@@ -706,7 +706,7 @@ void Composer::commit_shown() {
     unknown_end_run();
     log({"raw", kana_, kana_, ctx_});
     confirm_frozen();
-    confirm_learned(kana_, kana_, conv_ctx());
+    if (!stays_kana(kana_)) confirm_learned(kana_, kana_, conv_ctx());   // 短いのでかなで出していただけ: 覚えると、次に空白を押してもかなが 1 位になる
     commit_text(frozen_surface() + kana_);   // 固定した所は変換した形のまま
     to_idle();
 }
@@ -720,7 +720,7 @@ void Composer::commit_at_punct() {
     if (u16(u"、。，．！？!?").find(kana_.back()) == u16::npos) return;
     if (kana_.size() >= 2 && is_num(kana_[kana_.size() - 2]) && u16(u"、。，．").find(kana_.back()) != u16::npos) return;   // 3.5 の途中かもしれない
     if (options.live_display || options.space_literal) update_live();
-    if (!live_shown()) {
+    if (!live_shown() && !stays_kana(kana_)) {
         convert_all();
         if (state_ == State::Convert) { commit_all(); return; }
     }
@@ -3952,7 +3952,7 @@ void Composer::finish() {
         } else {
             unknown_end_run();
             confirm_frozen();
-            confirm_learned(kana_, kana_, conv_ctx());
+            if (!stays_kana(kana_)) confirm_learned(kana_, kana_, conv_ctx());
             commit_text(frozen_surface() + kana_);
         }
         to_idle();
@@ -3974,13 +3974,23 @@ void Composer::cancel() {
 
 // ライブ変換で変換した文を見せられるか: 設定がオンで、カーソルが読みの末尾にあり、今の読みの変換が出ている
 // (読みの途中にカーソルを動かして直しているときは、かなで見せる)
+// 短い言葉はかなのまま (設定): 句読点は字数に入れない (「はい。」は 2 字)。固定した前の方があるときは、長い文の続きなので変換する
+bool Composer::stays_kana(const u16& reading) const {
+    if (options.live_short <= 0 || !options.live_display || options.space_literal || !frozen_.empty()) return false;
+    size_t n = reading.size();
+    while (n > 0 && u16(u"、。，．！？!?").find(reading[n - 1]) != u16::npos) n--;
+    return n <= size_t(options.live_short);
+}
+
 bool Composer::live_shown() const {
+    if (stays_kana(kana_)) return false;
     return (options.live_display || options.space_literal) && state_ == State::Input && !kana_.empty() && caret_ == kana_.size() &&
            !alpha_run_ && !live_top_.empty() && live_key_ == live_key_now();
 }
 
 // 変換を待っている間: 前に変換した所はそのまま見せ、後ろに打った字だけを足す (全部かなに戻すとかえってチラつく)
 bool Composer::live_stale() const {
+    if (stays_kana(kana_) || stays_kana(live_read_)) return false;   // かなで見せていた続きは、変換するまでかなのまま
     return live_pending_ && options.live_display && state_ == State::Input && caret_ == kana_.size() && !alpha_run_ &&
            !live_top_.empty() && !live_read_.empty() && kana_.compare(0, live_read_.size(), live_read_) == 0;
 }
