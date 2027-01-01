@@ -1,0 +1,48 @@
+# 近くの駅・市区町村の候補に使う表 (desktop/data/near_places.tsv) を、毎月 25 日に Wikidata から作り直す。
+#
+# - 変わった所があれば、既定のブランチに入れる。リリースは windows-with-prs.yml が次の回 (6 時間以内) に、試験をしてから出す
+# - Wikidata は誰でも書き換えられるので、最近 7 日のうちに書き換えられた所は、次の月まで待つ。
+#   足りない行や増えた行が多すぎるときは、表を変えずに失敗で終わる (決まりは tools/near_places/build.py の update)
+# - 毎月 25 日にしたのは、3 月中ごろのダイヤ改正と、月の初めに多い市区町村の合併を、その月のうちに入れるため
+name: Update near places
+on:
+  schedule:
+    - cron: '47 20 24 * *'   # 日本時間の 25 日 5:47
+  workflow_dispatch:
+  # PR では作れるかどうかだけを見る (ブランチには入れない)
+  pull_request:
+    paths: ['.github/workflows/near-places.yml', 'tools/near_places/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: near-places-${{ github.ref }}
+
+jobs:
+  update:
+    if: github.repository == 'AndroPlus-org/Japanese-IME-for-HarmonyOS-next'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # 新しい表を既定のブランチに入れる
+    env:
+      TABLE: desktop/data/near_places.tsv
+    steps:
+      - uses: actions/checkout@v4
+      - name: 表を作り直す
+        run: |
+          python3 -I tools/near_places/build.py "$RUNNER_TEMP/work" "$TABLE" > "$RUNNER_TEMP/new.tsv" 2> "$RUNNER_TEMP/log.txt" ||
+            { cat "$RUNNER_TEMP/log.txt"; echo '::error::表を作り直せなかった (今の表のまま)'; exit 1; }
+          cat "$RUNNER_TEMP/log.txt"
+          cp "$RUNNER_TEMP/new.tsv" "$TABLE"
+          { echo '```'; cat "$RUNNER_TEMP/log.txt"; git diff --stat; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 既定のブランチに入れる
+        if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
+        run: |
+          git diff --quiet -- "$TABLE" && { echo '変わった所は無い'; exit 0; }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -q -m "近くの駅・市区町村の表を更新する ($(head -1 "$RUNNER_TEMP/log.txt"))" -- "$TABLE"
+          git pull -q --rebase
+          git push -q
