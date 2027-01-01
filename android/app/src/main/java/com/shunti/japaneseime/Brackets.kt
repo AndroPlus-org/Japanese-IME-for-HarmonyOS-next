@@ -42,6 +42,7 @@ object Brackets {
             .filter { it.second in rank || others++ < SUGGEST_MAX }
     }
     private const val SUGGEST_MAX = 12
+    const val AFTER = 4   // かっこ の候補で、括弧の組の前に並べる語の数
 
     /**
      * 記号 1 字: 全角・半角の両方と仲間の記号 (打った字が先頭)。MS-IME と同じく・で ／ /、￥ で ＼ \ (ブログの報告 2026-11-02。

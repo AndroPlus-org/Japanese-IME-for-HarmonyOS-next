@@ -1942,7 +1942,7 @@ class InputHandler(
         suggestions = front + extra
         suggestionExtraFrom = front.size
         // かっこ では、読みの続く当て字 (かっ子・勝っこ) の後ろまで下げると見えなくなるので、括弧・格好 のすぐ後ろに
-        suggestionExtraAfter = if (Brackets.variants(reading).isEmpty()) last + 1 else minOf(last + 1, BRACKETS_AFTER)
+        suggestionExtraAfter = if (Brackets.variants(reading).isEmpty()) last + 1 else minOf(last + 1, Brackets.AFTER)
     }
 
     /**
@@ -1997,7 +1997,6 @@ class InputHandler(
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)
         private const val PASTE_WAIT_MS = 1500L   // アプリに頼んだ貼り付けの字が入るのを待つ長さ
         private const val FIELD_CHECK_MS = 150L   // 未確定の範囲が消えた通知を信じるまでの時間
-        private const val BRACKETS_AFTER = 4      // かっこ の候補で、括弧の組を出す前に並べる語の数
         private const val RESTART_RETRY_MS = 80L  // 入力のやり直しの後、欄を読み直すまでの時間
         private const val LEARNING_SAVE_MS = 500L // 確定から学習をファイルに書くまでの時間 (HarmonyOS 版と同じ)
         private const val RETYPE_MS = 10_000L     // 確定してから打ち直しとみなす時間 (PC 版と同じ)
