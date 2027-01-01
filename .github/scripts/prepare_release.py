@@ -4,7 +4,8 @@
   python3 prepare_release.py --work <取り込んだソース> --plan plan.json --releases releases.json --repo owner/name --notes notes.md
 
 own-features.txt (このスクリプトの 1 つ上のフォルダ) に、上流へは出さずこのフォークの版にだけ入れている機能を 1 行に 1 つ書く。
-Android 版の分は own-features-android.txt に書く。
+Android 版の分は own-features-android.txt に書く。行の形は「[分野] 名前: 説明」。分野は CATEGORIES から選ぶ (無い行は「その他」に入る)。
+説明文は、変わったこと・ダウンロード・機能の名前の表だけを初めから見せ、長い説明は折りたたむ。
 Windows 版と Android 版は 1 つの Release に並べる。中身が前と同じ側は作らずに、前の Release のファイルを引き継ぐ。
 Android 版の版は「上流の版.連番」(例 1.4.1.6)。--android が無い (署名の鍵を登録していない) ときは、APK はいつも引き継ぐ。
 releases.json はこのフォークの Release の一覧 (GitHub API の形)。版は「上流の版.連番」(例 1.0.1.2) にする。
@@ -24,6 +25,7 @@ import sys
 UPSTREAM_REPO = 'shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 WIN = 'desktop/windows/'
 GRADLE = 'android/app/build.gradle.kts'
+CATEGORIES = ['変換', '予測と候補', '間違いの直し', 'キー操作', '画面と設定', '連携']   # 機能の表に並べる順
 APK_SHA = '@@APK_SHA256@@'   # 署名した後でないと分からないので、Release を出すときに入れる
 
 
@@ -43,11 +45,78 @@ def newest_apk(releases):
 
 
 def features(name):
+    """機能の一覧: (分野, 名前, 説明) を、書いてある順に"""
     path = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', name)
     if not os.path.exists(path):
         return []
     with open(path, encoding='utf-8') as f:
-        return [l.strip() for l in f if l.strip()]
+        found = [re.fullmatch(r'(?:\[([^\]]+)\] *)?(.+?)(?:: (.+))?', l.strip()) for l in f if l.strip()]
+    return [(m[1] or 'その他', m[2], m[3] or '') for m in found]
+
+
+def line(name, text):
+    return f'**{name}**: {text}' if text else f'**{name}**'
+
+
+def brief(text):
+    """説明の 1 文目だけ。終わりのかっこ書きも除く"""
+    depth, start = 0, len(text)
+    for i, c in enumerate(text):
+        if c == '(':
+            depth += 1
+            start = i if depth == 1 else start
+        elif c == ')':
+            depth -= 1
+        elif c == '。' and depth == 0:
+            text = text[:i]
+            break
+    return text[:start].rstrip() if text.endswith(')') and start < len(text) else text
+
+
+def old_features(body):
+    """前の Release の説明から、機能の名前と説明を読む: {'Windows': {名前: 説明}, 'Android': {…}} (名前を太字にする前の形も読める)"""
+    found, now = {'Windows': {}, 'Android': {}}, None
+    for l in body.splitlines():
+        if l.startswith('#'):
+            m = re.match(r'#+ (Windows|Android) 版.*だけの機能', l)
+            now = m and found[m[1]]
+        elif now is not None and l.startswith('- '):
+            name, _, text = l[2:].replace('**', '').partition(': ')
+            now[name] = text
+    return found
+
+
+def feature_table(own):
+    """分野ごとに、機能の名前だけを並べた表"""
+    cats = [c for fs in own.values() for c, _, _ in fs]
+    order = [c for c in CATEGORIES if c in cats] + sorted(set(cats) - set(CATEGORIES))
+    def cell(fs, c):
+        return '<br>'.join(n.replace('|', '\\|') for k, n, _ in fs if k == c) or '-'
+    return ['| | ' + ' | '.join(own) + ' |', '|---' * (len(own) + 1) + '|',
+            *['| ' + ' | '.join([f'**{c}**', *[cell(fs, c) for fs in own.values()]]) + ' |' for c in order]]
+
+
+def news(own, included, sha, base, old):
+    """前の Release から変わったこと。1 つ目は全体の分、2 つ目は機能の分 (対象の版, 種類, 名前, 説明)"""
+    whole = [] if f'`{sha[:7]}`' in old else [f'上流の {base} (`{sha[:7]}`) まで取り込み']
+    whole += [f'上流へ提案中の変更を追加: {p["title"]}' for p in included if p['url'] + ')' not in old]
+    before, found = old_features(old), []
+    for side, fs in own.items():
+        for _, name, text in fs:
+            if before[side].get(name) == text:
+                continue
+            kind = '変更' if name in before[side] else '追加'
+            text = brief(text) if kind == '追加' else text   # 変更は、変わった所が 2 文目やかっこ書きのこともあるので全文
+            same = next((f for f in found if f[1:] == [kind, name, text]), None)
+            if same:
+                same[0] += '・' + side   # Windows 版と Android 版で同じ文なら 1 行にまとめる
+            else:
+                found.append([side, kind, name, text])
+    return whole, sorted(found, key=lambda f: f[1] != '追加')
+
+
+def folded(title, lines):
+    return ['<details>', f'<summary>{title}</summary>', '', *lines, '', '</details>', '']
 
 
 def edit_windows(edit, repo, base, number, version):
@@ -158,27 +227,53 @@ def main():
 
     up = f'https://github.com/{UPSTREAM_REPO}'
     sha = plan['upstream_sha']
-    own = features('own-features.txt')
-    plain = [t.replace('--', '-').replace('>', '') for t in own + [p['title'] for p in plan['included']]]
+    own = {'Windows': features('own-features.txt')}
+    if apk:
+        own['Android'] = features('own-features-android.txt')
+    last = max((r for r in releases if '<!-- build-key: ' in (r.get('body') or '') and not r.get('draft')),
+               key=lambda r: r.get('published_at') or '', default=None)
+    whole, changes = news(own, plan['included'], sha, base, last['body']) if last else ([], [])
+
+    # アプリの更新の画面に出る分 (Windows 版だけが読む)。新しいものから先に、8 行まで
+    fresh = [(kind, name) for side, kind, name, _ in changes if 'Windows' in side]
+    plain = [f'{kind}: {name}: {text}' for side, kind, name, text in changes if 'Windows' in side]
+    plain += [f'{name}: {text}' for _, name, text in own['Windows'] if name not in [n for _, n in fresh]]
+    plain = [t.replace('--', '-').replace('>', '') for t in plain + [p['title'] for p in plan['included']]]
     shown = [f'上流の {base} ({sha[:7]}) まで取り込み'] + plain
-    if len(shown) > 8:   # アプリの更新の画面に出るのは 8 行まで
+    if len(shown) > 8:
         shown = shown[:7] + [f'ほか {len(shown) - 7} 件']
-    lines = [f'<!-- 更新の確認', *[f'- {s}' for s in shown], '-->',
-             f'[上流]({up}) の最新のソース ({base}、[`{sha[:7]}`]({up}/commit/{sha})) に、このリポジトリだけの機能と、上流へ提案中の変更を取り込んだ非公式の {"Windows 版と Android 版" if apk else "Windows 版"}です。',
-             '', '## Windows 版だけの機能' if apk else '## この版だけの機能', '', *([f'- {t}' for t in own] or ['- なし']), '', '## 上流へ提案中の変更', '']
-    lines += [f'- [{p["title"]}]({p["url"]})' for p in plan['included']] or ['- なし']
+
+    def link(name):
+        return f'[{name}](https://github.com/{a.repo}/releases/download/{out["tag"]}/{name})'
+
+    def row(side, name, new, how):
+        return f'| **{side}** | {link(name)} | {"新しい版" if new else "前の版と同じ"} | {how} |'
+
+    lines = ['<!-- 更新の確認', *[f'- {s}' for s in shown], '-->']
+    if last:
+        lines += ['## 前の版から変わったこと', '', *[f'- {kind} ({side}) {line(name, text)}' for side, kind, name, text in changes],
+                  *[f'- {t}' for t in whole],
+                  *([] if whole or changes else ['- 細かい直しだけです (機能の追加はありません)']), '']
+    lines += ['## ダウンロード', '', '| | ファイル | 中身 | 入れ方 |', '|---|---|---|---|',
+              row('Windows', f'shunti-IME-windows-{version}.zip', changed, '展開して `install.bat` を実行')]
     if apk:
-        i = lines.index('## 上流へ提案中の変更')
-        lines[i:i] = [f'## Android 版 ({apk[0]}) だけの機能', '', *[f'- {t}' for t in features('own-features-android.txt')], '']
-    lines += ['', '## 入れ方' + (' (Windows)' if apk else ''), '',
-              f'`shunti-IME-windows-{version}.zip` を展開して `install.bat` を実行します。設定画面の更新の確認は、この非公式版の新しい版を探します。',
-              '', '一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。', '']
+        lines += [row('Android', apk[2], android_changed, 'スマホで開いて入れる (Android 8.0 以降、64 ビット)')]
+    lines += ['', '## この版だけの機能', '',
+              f'[上流]({up}) の {base} ([`{sha[:7]}`]({up}/commit/{sha})) に、次の機能を足した非公式の版です。', '', *feature_table(own), '']
+    described = []
+    for side, fs in own.items():
+        described += [f'### {side} 版だけの機能', '', *([f'- {line(n, t)}' for _, n, t in fs] or ['- なし']), '']
+    lines += folded('それぞれの機能の説明', described[:-1])
+    if plan['included']:
+        lines += folded(f'上流へ提案中の変更 ({len(plan["included"])} 件)', [f'- [{p["title"]}]({p["url"]})' for p in plan['included']])
+    how = ['### Windows', '', '- 設定画面の更新の確認は、この非公式版の新しい版を探します。',
+           '- 一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。']
     if apk:
-        again = ' (1.4.1.5 までの版からは、署名の鍵が変わったので、一度消してから入れ直してください。ユーザー辞書は、先に書き出すか同期しておくと戻せます)' if ver(apk[0]) > [1, 4, 1, 5] else ''
-        lines += ['## 入れ方 (Android)', '',
-                  f'`{apk[2]}` をスマホで開いて入れ、アプリの「使い始める」の手順でキーボードを有効にします。前の版からは、そのまま上書きで入れられます{again}。Android 8.0 以降の、64 ビット (arm64) の端末で使えます。', '',
-                  '上流の Android 版とは別のアプリとして入ります。上流版の設定・辞書・学習は引き継がれません。インターネットの権限は持っていません。', '',
-                  *([f'SHA-256: `{apk[3]}`', ''] if apk[3] else [])]
+        how += ['', '### Android', '', '- 入れた後に、アプリの「使い始める」の手順でキーボードを有効にします。', '- 前の版からは、そのまま上書きで入れられます。',
+                *(['- 1.4.1.5 までの版からは、署名の鍵が変わったので、一度消してから入れ直してください。ユーザー辞書は、先に書き出すか同期しておくと戻せます。'] if ver(apk[0]) > [1, 4, 1, 5] else []),
+                '- 上流の Android 版とは別のアプリとして入ります。上流版の設定・辞書・学習は引き継がれません。', '- インターネットの権限は持っていません。',
+                *([f'- APK の SHA-256: `{apk[3]}`'] if apk[3] else [])]
+    lines += folded('入れるときの注意', how)
     lines += [key, *([android_key] if android_key else []), '']
     with open(a.notes, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
