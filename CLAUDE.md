@@ -23,12 +23,12 @@
 
 ## フォークだけの機能
 
-- 既定のブランチに入れ、`.github/own-features.txt` (Android 版の分は `.github/own-features-android.txt`) に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
+- 既定のブランチに入れ、`.github/own-features.txt` (Linux 版の分は `.github/own-features-linux.txt`、Android 版の分は `.github/own-features-android.txt`) に 1 行足す。上流の最新と PR を合わせた版が自動で公開される (`.github/workflows/windows-with-prs.yml`)
   - 行の形は「[分野] 名前: 説明」。分野は、変換・予測と候補・間違いの直し・キー操作・画面と設定・連携 から選ぶ。リリース文では、名前だけが表に並び、説明は折りたたまれるので、名前は短く、それだけで分かるものにする
   - 前の版に無い名前は「追加」、説明が変わった名前は「変更」として、リリース文の先頭に自動で出る。機能が変わっていないのに、名前や説明を書き直さない
-- アプリの名前は「SPlus IME」。Windows 版の文言は、ソースでは「shunti IME」のままにしておき、公開するときに `.github/scripts/rebrand.py` が書き換える。フォーク元を指すときは「フォーク元の shunti IME」と書くと、書き換わらない。Android 版はソースに直接「SPlus IME」と書く
-  - 設定と学習の置き場所 (`%APPDATA%\shunti IME`)・レジストリの鍵・Android の applicationId・配布のファイル名 (`shunti-IME-windows-…zip` など) は変えない。変えると、使っている人の設定が引き継がれないか、更新できなくなる
-- Windows 版と Android 版は、1 つの Release にまとめて自動で公開される。中身が変わった側だけを作り、変わっていない側は前の Release から引き継ぐ。版の番号も自動で付くので、`forkBuild` は手で上げない
+- アプリの名前は「SPlus IME」。Windows 版と Linux 版の文言は、ソースでは「shunti IME」のままにしておき、公開するときに `.github/scripts/rebrand.py` が書き換える。フォーク元を指すときは「フォーク元の shunti IME」と書くと、書き換わらない。Android 版はソースに直接「SPlus IME」と書く
+  - 設定と学習の置き場所 (`%APPDATA%\shunti IME`)・レジストリの鍵・Linux の置き場所 (`~/.local/share/shunti-ime`) とパッケージの名前 (`fcitx5-shunti`)・Android の applicationId・配布のファイル名 (`shunti-IME-windows-…zip` など) は変えない。変えると、使っている人の設定が引き継がれないか、更新できなくなる
+- Windows 版・Linux 版・Android 版は、1 つの Release にまとめて自動で公開される。中身が変わった側だけを作り、変わっていない側は前の Release から引き継ぐ。版の番号も自動で付くので、`forkBuild` は手で上げない
 - Android 版の署名の鍵は GitHub の環境 `android-signing` の秘密にあり、署名だけの手順で使う。鍵を使う手順で、上流や PR のコードを動かさない
 - 近くの駅・市区町村の表 (`desktop/data/near_places.tsv`) は、毎月 25 日に自動で作り直す (`.github/workflows/near-places.yml`)。表を手で直さず、`tools/near_places/kana.tsv` に足す
 - 同じ変更を、上流への PR とフォークだけの機能の両方に入れない

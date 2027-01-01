@@ -4,17 +4,18 @@
   python3 prepare_release.py --work <取り込んだソース> --plan plan.json --releases releases.json --repo owner/name --notes notes.md
 
 own-features.txt (このスクリプトの 1 つ上のフォルダ) に、上流へは出さずこのフォークの版にだけ入れている機能を 1 行に 1 つ書く。
-Android 版の分は own-features-android.txt に書く。行の形は「[分野] 名前: 説明」。分野は CATEGORIES から選ぶ (無い行は「その他」に入る)。
+Linux 版の分は own-features-linux.txt、Android 版の分は own-features-android.txt に書く。行の形は「[分野] 名前: 説明」。分野は CATEGORIES から選ぶ (無い行は「その他」に入る)。
 説明文は、変わったこと・ダウンロード・機能の名前の表だけを初めから見せ、長い説明は折りたたむ。
-Windows 版と Android 版は 1 つの Release に並べる。中身が前と同じ側は作らずに、前の Release のファイルを引き継ぐ。
-Android 版の版は「上流の版.連番」(例 1.4.1.6)。--android が無い (署名の鍵を登録していない) ときは、APK はいつも引き継ぐ。
+Windows 版・Linux 版・Android 版は 1 つの Release に並べる。中身が前と同じ側は作らずに、前の Release のファイルを引き継ぐ。
+Linux 版と Android 版のバージョンも「上流のバージョン.連番」で、番号は別々に数える (例 Linux 1.0.4.1、Android 1.4.1.6)。--android が無い (署名の鍵を登録していない) ときは、APK はいつも引き継ぐ。
 releases.json はこのフォークの Release の一覧 (GitHub API の形)。版は「上流の版.連番」(例 1.0.1.2) にする。
 標準出力に、GitHub Actions の出力の形で書く:
   version・changed              Windows 版の版と、作り直すか
+  linux_version・linux_changed      Linux 版のバージョンと、作り直すか
   android_version・android_changed  Android 版の版と、作り直すか
-  tag・title                    Release のタグと題名 (Windows 版を作るときは windows-v…、Android 版だけのときは windows-v…-android-v…)
-  zip_tag・zip_name・apk_tag・apk_name  引き継ぐファイルのあるタグと名前 (作り直す側は空)
-どちらも変わっていなければ、ソースの書き換えはしない。
+  tag・title                    Release のタグと題名 (Windows 版を作るときは windows-v…、ほかだけのときは windows-v…-android-v…-linux-v…)
+  zip_tag・zip_name・deb_tag・deb_name・apk_tag・apk_name  引き継ぐファイルのあるタグと名前 (作り直す側は空)
+どれも変わっていなければ、ソースの書き換えはしない。
 """
 import argparse
 import json
@@ -27,6 +28,7 @@ from rebrand import rebrand
 UPSTREAM_REPO = 'shuntilettuce/Japanese-IME-for-HarmonyOS-next'
 WIN = 'desktop/windows/'
 GRADLE = 'android/app/build.gradle.kts'
+CMAKE = 'desktop/linux/CMakeLists.txt'
 CATEGORIES = ['変換', '予測と候補', '間違いの直し', 'キー操作', '画面と設定', '連携']   # 機能の表に並べる順
 APK_SHA = '@@APK_SHA256@@'   # 署名した後でないと分からないので、Release を出すときに入れる
 
@@ -35,15 +37,22 @@ def ver(s):
     return [int(v) for v in s.split('.')]
 
 
-def newest_apk(releases):
-    """いちばん新しい APK: (版, タグ, ファイル名, SHA-256, Release の説明)。無ければ None"""
+def newest_file(releases, pattern):
+    """いちばん新しい APK や .deb: (バージョン, タグ, ファイル名, SHA-256, Release の説明)。無ければ None"""
     found = []
     for r in releases:
         for f in r.get('assets') or []:
-            m = re.fullmatch(r'shunti-IME-android-(\d+(?:\.\d+)*)\.apk', f['name'])
+            m = re.fullmatch(pattern, f['name'])
             if m and not r.get('draft'):
                 found.append((m[1], r['tag_name'], f['name'], (f.get('digest') or '').removeprefix('sha256:'), r.get('body') or ''))
     return max(found, key=lambda x: ver(x[0]), default=None)
+
+
+def next_number(releases, before, base, floor=0):
+    """「base.番号」の次の番号。番号が前より小さいと、使っている人が更新できない。前の Release やファイルが消されていても戻らないように、
+    残っているファイル名・タグ・題名・説明に出てくる番号と floor のどれよりも大きくする。before は番号の前に来る文字 (正規表現)"""
+    seen_in = '\n'.join([t for r in releases for t in (r['tag_name'], r.get('name') or '', r.get('body') or '', *[f['name'] for f in r.get('assets') or []])])
+    return 1 + max([int(n) for n in re.findall(rf'(?:{before}){re.escape(base)}\.(\d+)', seen_in)] + [floor])
 
 
 def features(name):
@@ -76,11 +85,11 @@ def brief(text):
 
 
 def old_features(body):
-    """前の Release の説明から、機能の名前と説明を読む: {'Windows': {名前: 説明}, 'Android': {…}} (名前を太字にする前の形も読める)"""
-    found, now = {'Windows': {}, 'Android': {}}, None
+    """前の Release の説明から、機能の名前と説明を読む: {'Windows': {名前: 説明}, 'Linux': {…}, 'Android': {…}} (名前を太字にする前の形も読める)"""
+    found, now = {'Windows': {}, 'Linux': {}, 'Android': {}}, None
     for l in body.splitlines():
         if l.startswith('#'):
-            m = re.match(r'#+ (Windows|Android) 版.*だけの機能', l)
+            m = re.match(r'#+ (Windows|Linux|Android) 版.*だけの機能', l)
             now = m and found[m[1]]
         elif now is not None and l.startswith('- '):
             name, _, text = l[2:].replace('**', '').partition(': ')
@@ -118,6 +127,9 @@ def news(own, included, sha, base, old):
     whole += [f'上流へ提案中の変更を追加: {p["title"]}' for p in included if p['url'] + ')' not in old]
     before, found = old_features(old), []
     for side, fs in own.items():
+        if not before[side]:   # 前の Release に無かった側。機能を 1 つずつ「追加」と書くと、ほかの変更が埋もれる
+            whole.insert(0, f'{side} 版も、この Release で出すようにした (機能は下の表にあります)')
+            continue
         for _, name, text in fs:
             if before[side].get(name) == text:
                 continue
@@ -125,7 +137,7 @@ def news(own, included, sha, base, old):
             text = brief(text) if kind == '追加' else text   # 変更は、変わった所が 2 文目やかっこ書きのこともあるので全文
             same = next((f for f in found if f[1:] == [kind, name, text]), None)
             if same:
-                same[0] += '・' + side   # Windows 版と Android 版で同じ文なら 1 行にまとめる
+                same[0] += '・' + side   # Windows 版・Linux 版・Android 版で同じ文なら 1 行にまとめる
             else:
                 found.append([side, kind, name, text])
     return whole, sorted(found, key=lambda f: f[1] != '追加')
@@ -145,6 +157,13 @@ def edit_windows(edit, repo, base, number, version):
     # 更新の確認先をこのフォークに (上流のままだと、更新したときに PR の入っていない版に置き換わる)
     edit(WIN + 'update.cpp', [(rf'(?<=/repos/){re.escape(UPSTREAM_REPO)}(?=/releases)', repo)])
     edit('desktop/core/release_info.cpp', [(rf'(?<=github\.com/){re.escape(UPSTREAM_REPO)}(?=/releases/tag/)', repo)])
+
+
+def edit_linux(edit, repo, base, version):
+    """Linux 版のソースに、このフォークのバージョンを書き込み、説明書の入手先と連絡先をこのフォークに変える"""
+    edit(CMAKE, [(rf'(?<=fcitx5-shunti VERSION ){re.escape(base)}(?= )', version), (r'(?<=set\(CPACK_PACKAGE_CONTACT ")\w+(?="\))', repo.split('/')[0])])
+    edit('desktop/linux/README.md', [(rf'(?<=github\.com/){re.escape(UPSTREAM_REPO)}(?=/(?:releases|issues))', repo),
+                                     (r'(?<=fcitx5-shunti_)[\d.]+(?=_amd64\.deb)', version)])
 
 
 def main():
@@ -199,38 +218,48 @@ def main():
     number = 1 + max([int(t[2]) for _, t in mine if t[1] == base], default=0)
     version = f'{base}.{number}' if changed else newest[0]['tag_name'][len('windows-v'):]
 
+    # Linux 版
+    m = re.search(r'project\(fcitx5-shunti VERSION (\d+(?:\.\d+)*) ', open(os.path.join(a.work, CMAKE), encoding='utf-8').read())
+    if not m:
+        sys.exit('desktop/linux/CMakeLists.txt からバージョンを読めない')
+    linux_base = m[1]
+    deb = newest_file(releases, r'fcitx5-shunti_(\d+(?:\.\d+)*)_amd64\.deb')
+    linux_key = f'<!-- linux-key: {plan["linux_key"]} -->'
+    linux_changed = a.force or deb is None or linux_key not in deb[4]
+    if linux_changed:
+        v = f'{linux_base}.{next_number(releases, "fcitx5-shunti_|linux-v|Linux ", linux_base)}'
+        deb = (v, '', f'fcitx5-shunti_{v}_amd64.deb')
+
     # Android 版
     gradle = open(os.path.join(a.work, GRADLE), encoding='utf-8').read()
     m = re.search(r'versionName = "(\d+(?:\.\d+)*)"', gradle)
     if not m:
         sys.exit('build.gradle.kts から版を読めない')
-    old = newest_apk(releases)
-    old_key = re.search(r'<!-- android-key: \w+ -->', old[4]) if old else None
+    apk = newest_file(releases, r'shunti-IME-android-(\d+(?:\.\d+)*)\.apk')
+    old_key = re.search(r'<!-- android-key: \w+ -->', apk[4]) if apk else None
     android_key = f'<!-- android-key: {plan["android_key"]} -->'
     android_changed = a.android and (a.force or not old_key or old_key[0] != android_key)
     if android_changed:
-        # 番号が前より小さいと、使っている人が更新できない。前の Release や APK が消されていても戻らないように、
-        # 残っているファイル名・タグ・題名・説明に出てくる番号と、ソースの forkBuild のどれよりも大きくする
-        seen_in = '\n'.join([t for r in releases for t in (r['tag_name'], r.get('name') or '', r.get('body') or '', *[f['name'] for f in r.get('assets') or []])])
-        used = [int(n) for n in re.findall(rf'(?:shunti-IME-android-|android-v|Android |Android 版 \(){re.escape(m[1])}\.(\d+)', seen_in)]
         floor = re.search(r'val forkBuild = (\d+)', gradle)
         if not floor:
             sys.exit('build.gradle.kts から forkBuild を読めない')
-        android_number = 1 + max(used + [int(floor[1])])
-        android_version = f'{m[1]}.{android_number}'
-        apk = (android_version, '', f'shunti-IME-android-{android_version}.apk', APK_SHA)
+        android_number = next_number(releases, r'shunti-IME-android-|android-v|Android |Android 版 \(', m[1], int(floor[1]))
+        v = f'{m[1]}.{android_number}'
+        apk = (v, '', f'shunti-IME-android-{v}.apk', APK_SHA)
     else:
-        apk = old
         android_key = old_key[0] if old_key else ''
 
     out = {
         'version': version, 'changed': str(changed).lower(),
+        'linux_version': deb[0], 'linux_changed': str(linux_changed).lower(),
         'android_version': apk[0] if apk else '', 'android_changed': str(android_changed).lower(),
         # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
-        # 古い版が一番上に見えた。windows-v<今の版>-android-v… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、版の数字だけを読む)
-        'tag': f'windows-v{version}' + ('' if changed or not android_changed else f'-android-v{android_version}'),
-        'title': f'SPlus IME: Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
+        # 古いバージョンが一番上に見えた。windows-v<今のバージョン>-… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、バージョンの数字だけを読む)。
+        # Linux 版と Android 版は、どちらが変わったときも両方のバージョンを書く (片方だけだと、後から出した方が下に並ぶことがある)
+        'tag': f'windows-v{version}' + ('' if changed else (f'-android-v{apk[0]}' if apk else '') + f'-linux-v{deb[0]}'),
+        'title': f'SPlus IME: Windows {version}・Linux {deb[0]}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
+        'deb_tag': deb[1], 'deb_name': '' if linux_changed else deb[2],
         'apk_tag': apk[1] if apk else '', 'apk_name': apk[2] if apk and not android_changed else '',
     }
     print('\n'.join(f'{k}={v}' for k, v in out.items()))
@@ -238,13 +267,16 @@ def main():
         edit(GRADLE, [(r'(?<=val forkBuild = )\d+', str(android_number))])
     if changed:
         edit_windows(edit, a.repo, base, number, version)
+    if linux_changed:
+        edit_linux(edit, a.repo, linux_base, deb[0])
+    if changed or linux_changed:
         rebrand(a.work)
-    if not changed and not android_changed:
+    if not changed and not linux_changed and not android_changed:
         return
 
     up = f'https://github.com/{UPSTREAM_REPO}'
     sha = plan['upstream_sha']
-    own = {'Windows': features('own-features.txt')}
+    own = {'Windows': features('own-features.txt'), 'Linux': features('own-features-linux.txt')}
     if apk:
         own['Android'] = features('own-features-android.txt')
     last, just_before = compared(releases)
@@ -272,7 +304,8 @@ def main():
                   *[f'- {t}' for t in whole],
                   *([] if whole or changes else ['- 細かい直しだけです (機能の追加はありません)']), '']
     lines += ['## ダウンロード', '', '| | ファイル | 中身 | 入れ方 |', '|---|---|---|---|',
-              row('Windows', f'shunti-IME-windows-{version}.zip', changed, '展開して `install.bat` を実行')]
+              row('Windows', f'shunti-IME-windows-{version}.zip', changed, '展開して `install.bat` を実行'),
+              row('Linux', deb[2], linux_changed, f'`sudo apt install ./{deb[2]}` (Ubuntu 24.04 以降・Debian 13 以降、Intel・AMD の 64 ビット)')]
     if apk:
         lines += [row('Android', apk[2], android_changed, 'スマホで開いて入れる (Android 8.0 以降、64 ビット)')]
     lines += ['', '## このフォークだけの機能', '',
@@ -286,14 +319,17 @@ def main():
         lines += folded(f'上流へ提案中の変更 ({len(plan["included"])} 件)', [f'- [{p["title"]}]({p["url"]})' for p in plan['included']])
     how = ['### Windows', '', '- 設定画面の更新の確認は、このフォークの新しいバージョンを探します。',
            '- フォーク元の Windows 版と一緒には入れられません。入れると置き換わり、設定・辞書・学習は引き継がれます。',
-           '- 一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。']
+           '- 一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。',
+           '', '### Linux', '', '- 入力の仕組みの Fcitx5 で動きます。入れた後に、「Fcitx5 設定」で「SPlus IME」を入力メソッドに足します。',
+           '- フォーク元の Linux 版と一緒には入れられません。入れると置き換わり、設定・辞書・学習は引き継がれます。',
+           '- 更新は自動では知らせません。新しい .deb を同じコマンドで入れると、上書きで更新できます。入れた後に `fcitx5 -r` で読み直すか、ログインし直してください。']
     if apk:
         how += ['', '### Android', '', '- 入れた後に、アプリの「使い始める」の手順でキーボードを有効にします。', '- 前のバージョンからは、そのまま上書きで入れられます。',
                 *(['- 1.4.1.5 までのバージョンからは、署名の鍵が変わったので、一度消してから入れ直してください。ユーザー辞書は、先に書き出すか同期しておくと戻せます。'] if ver(apk[0]) > [1, 4, 1, 5] else []),
                 '- 上流の Android 版とは別のアプリとして入ります。そちらの設定・辞書・学習は引き継がれません。', '- インターネットの権限は持っていません。',
                 *([f'- APK の SHA-256: `{apk[3]}`'] if apk[3] else [])]
     lines += folded('入れるときの注意', how)
-    lines += [key, *([android_key] if android_key else []), '']
+    lines += [key, linux_key, *([android_key] if android_key else []), '']
     with open(a.notes, 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
 
