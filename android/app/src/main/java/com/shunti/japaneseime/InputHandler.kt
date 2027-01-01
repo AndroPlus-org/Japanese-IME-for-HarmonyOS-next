@@ -298,6 +298,7 @@ class InputHandler(
     /** 数字の入力欄 (電話番号・数値) か。数字はそのまま入れる (変換の候補を出さない) */
     private var numericField = false
     private var passwordField = false   // 伏せ字の欄。打った字のとおりに入れる (括弧を組にしない)
+    private var kanaField = false       // 読みの欄。ライブ変換をせず、かなのまま入れる
     private var privateField = false    // パスワードの欄と、アプリが学習しないよう指定した欄。打った文を端末に残さない
     private var fieldKind = 0           // 入力の種類 (class + variation)
     private var startedWith = StartMode.FIELD   // 今の欄を始めたときの「開いたときのモード」の設定
@@ -307,7 +308,8 @@ class InputHandler(
         val variation = (ei?.inputType ?: 0) and EditorInfo.TYPE_MASK_VARIATION
         passwordField = (cls == EditorInfo.TYPE_CLASS_TEXT && variation in StartMode.PASSWORDS) ||
             (cls == EditorInfo.TYPE_CLASS_NUMBER && variation == EditorInfo.TYPE_NUMBER_VARIATION_PASSWORD)
-        privateField = passwordField || ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        kanaField = ei?.privateImeOptions?.split(',')?.contains(KANA_FIELD) == true
+        privateField = passwordField || kanaField || ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         val sameKind = (cls or variation) == fieldKind
         fieldKind = cls or variation
         val sameStart = settings.startMode == startedWith   // 設定を変えたら、開いている試し打ちの欄にもすぐ効かせる
@@ -515,7 +517,7 @@ class InputHandler(
         endDeleteRange(false)
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()   // 選んでいる候補 (+ 範囲の外の残りのかな) が見えている
         if (inputState == InputState.COMPOSING) {
-            if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
+            if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
         }
     }
 
@@ -842,7 +844,7 @@ class InputHandler(
         flushLiveNow()
         when (inputState) {
             InputState.SELECTING, InputState.BUNSETSU -> commitTopCandidate()
-            InputState.COMPOSING -> if (liveTop() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
+            InputState.COMPOSING -> if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
             InputState.IDLE -> {
                 if (pendingEditActive) {
                     confirmPendingInferredEdit()
@@ -904,7 +906,7 @@ class InputHandler(
             return
         }
         if (composingText.isNotEmpty()) {
-            insertLearned(if (confirm && !privateField) learning.confirmKana(composingText, ctx) else null, composingText, composingText)
+            insertLearned(if (confirm && !privateField && !(settings.liveDisplay && staysKana())) learning.confirmKana(composingText, ctx) else null, composingText, composingText)
         }
         endUnknownWordRun()
         resetComposition()
@@ -1917,8 +1919,15 @@ class InputHandler(
     /** 入力中の文字列を入力欄に出す: 読み (変換範囲を縮めていればその部分に色) か、選んでいる候補 + 残りのかな */
     /** ライブ変換で見せる 1 位 (読み全体を変換した候補があるとき)。無ければ null (かなのまま見せる) */
     private fun liveTop(): String? =
-        if (settings.liveDisplay && inputState == InputState.COMPOSING && conversionEnd == 0 && composingText.isNotEmpty())
+        if (settings.liveDisplay && !kanaField && inputState == InputState.COMPOSING && conversionEnd == 0 && composingText.isNotEmpty())
             BunsetsuExtras.candidateToCommit(candidates, false, 0, livePhrase)?.takeIf { it.isNotEmpty() } else null
+
+    /** 短いのでかなのまま見せるか。変換を待っている間は、前に変換した読みが短ければ (かなで見せていた続き)、変換するまでかなのまま */
+    private fun staysKana() = LiveShort.keeps(composingText, settings.liveShort) || (livePending && LiveShort.keeps(liveRead, settings.liveShort))
+    private var liveRead = ""   // 最後に変換した読み
+
+    /** ライブ変換で見せる文。短い言葉をかなのままにするときは null */
+    private fun liveText(): String? = if (staysKana()) null else liveTop()
 
     private fun showComposing() {
         if (deleteRange?.text == typedShown()) return   // ⌫ のスライドの途中に届いた変換の結果: 終わってから出す
@@ -1943,7 +1952,7 @@ class InputHandler(
             ic.setComposingText(composingShown, 1)
             return
         }
-        val live = liveTop()
+        val live = liveText()
         val shown = (live ?: composingText) + romaji.pending()   // 打ちかけのローマ字も後ろに出す
         composingShown = shown
         if (live == null && isRangeShrunk()) {
@@ -2016,6 +2025,7 @@ class InputHandler(
 
     fun updateCandidates() {
         livePending = false
+        liveRead = composingText
         if (inputState == InputState.BUNSETSU) return   // 文節の候補は文節ごとに出す (裏の変換の結果が届いても上書きしない)
         if (composingText.isEmpty()) {
             if (composingWatermark.isNotEmpty()) {
@@ -2243,6 +2253,7 @@ class InputHandler(
     }
 
     companion object {
+        const val KANA_FIELD = "com.shunti.japaneseime.kana"   // 設定の画面の「読み」の欄に付ける印 (privateImeOptions)
         private const val PENDING_INFER_MS = 10_000L
         private const val UNDO_MERGE_MS = 1500L
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)

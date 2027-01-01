@@ -232,6 +232,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     if (const json::Value* x = v.get("typo_level"); x && x->type == json::Value::Number) s.typo_level = std::clamp(int(x->num), 0, 2);
     if (const json::Value* x = v.get("ctx_left"); x && x->type == json::Value::Number) s.ctx_left = std::clamp(int(x->num), 0, CTX_LIMIT);
     if (const json::Value* x = v.get("ctx_right"); x && x->type == json::Value::Number) s.ctx_right = std::clamp(int(x->num), 0, CTX_LIMIT);
+    if (const json::Value* x = v.get("live_short"); x && x->type == json::Value::Number) s.live_short = std::clamp(int(x->num), 0, 5);
     if (const json::Value* x = v.get("numpad"); x && x->type == json::Value::Number) s.numpad = std::clamp(int(x->num), 0, 3);
     if (const json::Value* x = v.get("page_size"); x && x->type == json::Value::Number) s.page_size = std::clamp(int(x->num), 5, 9);
     boolean("date_full_paren", s.date_full_paren);
@@ -328,6 +329,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"voice_enabled\": ") + b(s.voice_enabled) + ",\n";
     o += std::string("  \"voice_auto_commit\": ") + b(s.voice_auto_commit) + ",\n";
     o += std::string("  \"polish\": ") + b(s.polish) + ",\n";
+    o += "  \"live_short\": " + std::to_string(s.live_short) + ",\n";
     o += std::string("  \"llm\": ") + b(s.llm) + ",\n";
     o += "  \"polish_model\": " + json::quote(s.polish_model) + ",\n";
     o += "  \"polish_instruction\": " + json::quote(s.polish_instruction) + ",\n";

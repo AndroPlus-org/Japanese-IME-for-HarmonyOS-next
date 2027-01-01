@@ -165,6 +165,7 @@ bool handle(Session& s, const std::string& in, std::string& out) {
         s.units.resize(n);
         for (auto& u : s.units) u = r.bytes();
         if (r.b()) s.c->options = wire::get_options(r, s.proto);
+        s.c->options.live_short = core().settings.get().live_short;   // やりとりの形を変えないよう、常駐が自分の設定から入れる
         if (!r.ok()) return false;
         if (lname != s.layout_name) s.load_layout(lname);
         Composer& c = *s.c;

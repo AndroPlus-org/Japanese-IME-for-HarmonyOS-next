@@ -103,6 +103,7 @@ struct ComposerOptions {
     bool live = true;          // 打っている間も AI 変換して候補の窓に出す
     bool live_commit = true;   // 長い入力の前の方を固定する (保留: 入力欄には確定せず、変換した形で見せて文節で直せる)
     bool live_display = false; // ライブ変換: 入力中の文字を、空白を押す前から AI の 1 位で見せる (Enter でそのまま確定)
+    int live_short = 0;        // ライブ変換で、この字数までの読みはかなのまま見せる (0 = 短くても変換する。フォークだけの機能。常駐は自分の設定から入れる)
     bool live_wait = false;    // ライブ変換を打つ手が止まってから行う (チラつきを抑える。flush_live を呼ぶ側がタイマーを持つ)
     bool always_cands = true;  // 変換中は候補の窓をいつも出す
     bool cand_tree = false;     // 変換中は候補の窓の上に候補の木 (文節の強さ・つながり・迷う区切り) を出す
@@ -299,6 +300,7 @@ private:
     void replay_keys(const u16& keys, u16& sim, Romaji& rom, std::vector<int32_t>* span = nullptr) const;
     u16 split_word_end(Romaji& rom, const u16& keys, char16_t next) const;   // blogwo・linuxno を blog|wo・linux|no と分ける
     u16 live_key_now() const;
+    bool stays_kana(const u16& reading) const;   // 短いので、ライブ変換でもかなのまま見せる読みか (live_short)
     // 大きな AI の選び直し (picker.h)。打っている間の変換は計算を頼むだけにし、答えが出た頃に flush_live でもう一度変換して見せる
     bool flush_pick();
     void redo_live(int wait_ms);

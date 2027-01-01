@@ -38,6 +38,7 @@
 #include "polish_api.h"
 #include "shortcut_key.h"
 #include "strings.h"
+#include "kana_field.h"
 #include "theme_ui.h"
 #include "dict_sync_win.h"
 
@@ -47,13 +48,13 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.3";
+constexpr wchar_t VERSION[] = L"1.0.4.4";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
     ID_UPDATE, ID_RESET, ID_RECENT_SPAN, ID_RECENT_FORGET, ID_RECENT_SPAN_AI, ID_RECENT_FORGET_AI, ID_LEARN_LOG, ID_LEARN_CLEAR, ID_LICENSE, ID_GITHUB, ID_MODEL, ID_DICT, ID_CANDTREE, ID_SPACELIT, ID_LATIN, ID_CAPS, ID_TYPO, ID_PUNCTCOMMIT, ID_AILEARN, ID_CLIPHIST, ID_LOG_CUT, ID_DICTMGR, ID_REPHRASE, ID_PROOF, ID_SUPPRESSED, ID_VOICEAUTO, ID_VOICEON, ID_VOICELEARN, ID_VOICERESET, ID_VOICEHOLD, ID_MODETIP, ID_INFERREAD, ID_LEARNUNK, ID_CLIPRULES,
 };
-enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
+enum { ID_MEANING = 181, ID_ENGLISH = 182, ID_DOUBT = 183, ID_RANUKI = 184, ID_LIVESHORT = 186 };   // このフォークの版だけの項目 (上の一覧に足すと、上流の変更とコンフリクトしやすい)
 
 enum { ID_NAV = 190, ID_TRY, ID_TRYLABEL };   // 左の一覧と、下の試し打ち
 
@@ -745,6 +746,8 @@ void save() {
     g_s.digits_fullwidth = checked(ID_DIGITS);
     g_s.live = checked(ID_LIVE);
     g_s.live_display = selected(ID_LIVEDISPLAY) > 0;
+    g_s.live_short = std::clamp(selected(ID_LIVESHORT), 0, 5);
+    EnableWindow(GetDlgItem(g_page, ID_LIVESHORT), g_s.live_display);
     g_s.live_wait = selected(ID_LIVEDISPLAY) == 1;
     g_s.cand_tree = checked(ID_CANDTREE);
     g_s.rephrase = checked(ID_REPHRASE);
@@ -950,6 +953,7 @@ int run_register_word(const std::wstring& reading, const std::wstring& word) {
     HWND ew = make(L"EDIT", word.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 14, 306, 23, RW_WORD);
     make(L"STATIC", T(118), 0, 14, 49, 60, 20, 0);
     HWND er = make(L"EDIT", reading.c_str(), ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 46, 306, 23, RW_READING);
+    SetPropW(er, KANA_FIELD_PROP, HANDLE(1));
     make(L"STATIC", T(120), 0, 14, 81, 60, 20, 0);
     HWND pos = make(WC_COMBOBOXW, L"", CBS_DROPDOWNLIST | WS_TABSTOP | WS_VSCROLL, 80, 78, 306, 240, RW_POS);
     for (auto& p : pos_items()) SendMessageW(pos, CB_ADDSTRING, 0, LPARAM(p.label));
@@ -1377,7 +1381,7 @@ void open_dict_manager() {
     // 新規登録と編集 (仕切った欄。登録先のパックも選ぶ)
     make(L"BUTTON", T(276), BS_GROUPBOX, 222, 296, 568, 144, DM_FORM);
     make(L"STATIC", T(118), 0, 236, 321, 44, 20, 0);
-    make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 282, 318, 190, 23, DM_READING);
+    SetPropW(make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 282, 318, 190, 23, DM_READING), KANA_FIELD_PROP, HANDLE(1));
     make(L"STATIC", T(119), 0, 486, 321, 44, 20, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 532, 318, 244, 23, DM_WORD);
     make(L"STATIC", T(120), 0, 236, 352, 44, 20, 0);
@@ -2332,7 +2336,7 @@ void open_suppressed() {
     make(L"BUTTON", T(295), BS_PUSHBUTTON | WS_TABSTOP, 140, 308, 120, 25, SP_ALL);
     make(L"BUTTON", T(296), BS_GROUPBOX, 10, 344, 500, 116, 0);
     make(L"STATIC", T(118), 0, 24, 369, 44, 20, 0);
-    make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 70, 366, 170, 23, SP_READING);
+    SetPropW(make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 70, 366, 170, 23, SP_READING), KANA_FIELD_PROP, HANDLE(1));
     make(L"STATIC", T(119), 0, 254, 369, 44, 20, 0);
     make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 300, 366, 196, 23, SP_WORD);
     make(L"STATIC", T(299), 0, 24, 398, 380, 40, 0);
@@ -3694,6 +3698,7 @@ void build_convert() {
     choice(T(280), ID_DICT, {T(281), T(282)});   // 辞書 (2026-11-19。クリーン (PureXS2) のモデルはいつもクリーン辞書)
     section(T(112));
     choice(T(9105), ID_LIVEDISPLAY, {T(191), T(192), T(193)}, 120);
+    choice(T(9127), ID_LIVESHORT, {T(9128), T(9129), T(9130), T(9131), T(9132), T(9133)}, 200);   // フォークだけ
     toggle(T(113), ID_LIVECOMMIT);
     section(T(9092));
     toggle(T(165), ID_TYPO);
@@ -3924,6 +3929,8 @@ void show_settings() {
     check(ID_DIGITS, g_s.digits_fullwidth);
     check(ID_LIVE, g_s.live);
     select(ID_LIVEDISPLAY, !g_s.live_display ? 0 : g_s.live_wait ? 1 : 2);
+    select(ID_LIVESHORT, std::clamp(g_s.live_short, 0, 5));
+    EnableWindow(GetDlgItem(g_page, ID_LIVESHORT), g_s.live_display);
     check(ID_CANDTREE, g_s.cand_tree);
     check(ID_REPHRASE, g_s.rephrase);
     check(ID_PROOF, g_s.proofread);
@@ -4197,7 +4204,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             int id = LOWORD(w), code = HIWORD(w);
             if (id == ID_NAV) { if (code == LBN_SELCHANGE) show_page(int(SendDlgItemMessageW(h, ID_NAV, LB_GETCURSEL, 0, 0))); }
             else if (id >= ADV_SYM0 && adv_command(id, code)) {}
-            else if ((id == ID_PUNCT || id == ID_MODEL || id == ID_DICT || id == ID_LIVEDISPLAY || id == ID_VOICEHOLD) && code == CBN_SELCHANGE) { save(); if (id == ID_MODEL) show_settings(); }
+            else if ((id == ID_PUNCT || id == ID_MODEL || id == ID_DICT || id == ID_LIVEDISPLAY || id == ID_LIVESHORT || id == ID_VOICEHOLD) && code == CBN_SELCHANGE) { save(); if (id == ID_MODEL) show_settings(); }
             else if (id == IDCANCEL) DestroyWindow(h);   // Esc
             else if (((id >= ID_SPACE && id <= ID_LIVECOMMIT) || id == ID_CANDTREE || id == ID_SPACELIT || id == ID_LATIN || id == ID_CAPS || id == ID_TYPO || id == ID_PUNCTCOMMIT || id == ID_CLIPHIST || id == ID_VOICEAUTO || id == ID_VOICEON || id == ID_MODETIP || id == ID_INFERREAD || id == ID_LEARNUNK || id == ID_VOICELEARN || id == ID_REPHRASE || id == ID_PROOF) && code == BN_CLICKED) {
                 save();
