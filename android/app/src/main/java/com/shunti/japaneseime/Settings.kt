@@ -65,6 +65,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickHints", true)
         set(v) = p.edit().putBoolean("flickHints", v).apply()
 
+    /** 隣のキーの押し間違いを、押した位置と文から直す (QWERTY のローマ字。TouchFix) */
+    var touchFix: Boolean
+        get() = p.getBoolean("touchFix", true)
+        set(v) = p.edit().putBoolean("touchFix", v).apply()
+
     /** GODAN の左右を逆にする (機能キーを左に) */
     var godanMirror: Boolean
         get() = p.getBoolean("godanMirror", false)
@@ -163,6 +168,11 @@ class Settings(context: Context) {
     var numericPad: Boolean
         get() = p.getBoolean("numericPad", false)
         set(v) = p.edit().putBoolean("numericPad", v).apply()
+
+    /** キーボードを開いたときのモード: StartMode の FIELD (入力欄に合わせる)・KANA (日本語)・ALPHA (英字) */
+    var startMode: Int
+        get() = p.getInt("startMode", StartMode.FIELD)
+        set(v) = p.edit().putInt("startMode", v).apply()
 
     /** キーボードの幅 (100 = 画面いっぱい) と左右の位置 (0 = 左寄せ, 50 = 真ん中, 100 = 右寄せ) */
     var widthPercent: Int

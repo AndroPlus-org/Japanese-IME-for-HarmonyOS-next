@@ -15,6 +15,9 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     /** 読み -> 打ったキーの並び (InputHandler が QWERTY・GODAN で打った分を覚えている。無ければ null) */
     var keysFor: (String) -> Pair<String, IntArray>? = { null }
 
+    /** 読み -> 隣のキーに替えて試す材料 (TouchFix)。無ければ null */
+    var touchFor: (String) -> TouchFix.Job? = { null }
+
     /** (語の読み, 左の文, 文節の頭の語の品詞) -> 学習で置き換える表記 (Learning.top) */
     var learnedTop: (String, String, Int) -> String? = { _, _, _ -> null }
 
@@ -29,7 +32,7 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     // 設定「オート確定」(liveCommit) がオンなら、以前のように末尾 LIVE_KEEP 字より前の固まった所を固定し、呼ぶ側が入力欄に確定する。
     // (HarmonyOS 版 AiConverter.ets と同じ決まり)
     /** 長い入力で固定した前の方の 1 か所 (読みと、選び直せる候補。cands[0] が今の表記) */
-    private class FrozenChunk(val kana: String, var cands: List<String>)
+    private class FrozenChunk(val kana: String, var cands: List<String>, val fixed: String? = null)   // fixed = 押し間違いを直した読み
 
     var liveCommit = false
     private var chunks = ArrayList<FrozenChunk>()
@@ -62,9 +65,17 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val cached = cache[key(ctx2, tail)]
         val hit = cached?.let { withLearned(ctx2, tail, it) }
         if (hit != null && hit.cands.isNotEmpty()) {
-            val out = withFrozenAlternatives(hit.cands.map { fSurf + it }, hit.cands[0])
+            val fx = fixFor(ctx2, tail)
+            var out = withFrozenAlternatives(hit.cands.map { fSurf + it }, hit.cands[0])
+            if (fx != null) out = (listOf(fSurf + fx.second) + out).distinct()
             lastTarget = target
             lastCands = out
+            if (fx != null) {
+                // 押し間違いを直した文を 1 位に。打ち間違いの直しと同じ印 (種類 8) を付け、打ったとおりの 1 位は 2 位に残す
+                suggestions = listOf(8 to out[0]) + fx.first.result.sugg.filter { it.first != 8 && it.first != 1 }
+                    .map { it.first to (if (it.first == 9) it.second else fSurf + it.second) }.filter { it.first == 9 || it.second != out[0] }
+                return out
+            }
             // 1 位に上げた直し (種類 8) は 1 位と同じ表記なので外さない (候補の帯で “ ” で囲む印に使う。2026-10-14)
             suggestions = hit.sugg.map { it.first to (if (it.first == 9) it.second else fSurf + it.second) }.filter { it.first == 8 || it.first == 9 || it.second != out.firstOrNull() }
             maybeFreeze(tail, hit)
@@ -118,12 +129,58 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val k = key(ctx2, tail)
         if (cache.containsKey(k)) return
         val keys = keysFor(tail)
-        val r = runCatching {
-            worker.submit(java.util.concurrent.Callable { engine.convertWithSegments(ctx2, tail, CANDIDATES, true, null, keys) })
-                .get(3, java.util.concurrent.TimeUnit.SECONDS)
+        val touch = touchFor(tail)
+        val start = heldSwaps(touch)
+        val (r, fx) = runCatching {
+            worker.submit(java.util.concurrent.Callable {
+                val r = engine.convertWithSegments(ctx2, tail, CANDIDATES, true, null, keys)
+                r to touch?.let { fixTouch(ctx2, it, r, start, it.tests(start)) }
+            }).get(3, java.util.concurrent.TimeUnit.SECONDS)
         }.getOrNull() ?: return
         cache.clear()   // 今の読みの結果だけを持つ
         cache[k] = r
+        fix = fx
+        fixKey = k
+    }
+
+    // ---- 隣のキーの押し間違い (TouchFix) ----
+    private var fix: TouchFix.Found<Engine.Result>? = null   // fixKey の読みで、1 位にする直し
+    private var fixKey = ""
+
+    /** 前の読みで選んだ替え方のうち、今の入力でもそのまま使えるもの */
+    private fun heldSwaps(job: TouchFix.Job?): List<TouchFix.Alt> =
+        if (job == null) emptyList() else fix?.swaps.orEmpty().takeIf { s -> s.all { a -> job.alts.any { it === a } } } ?: emptyList()
+
+    /** worker で呼ぶ */
+    private fun fixTouch(ctx: String, job: TouchFix.Job, r: Engine.Result, start: List<TouchFix.Alt>, tests: List<TouchFix.Alt>,
+                         stop: () -> Boolean = { false }): TouchFix.Found<Engine.Result>? {
+        if (r.cands.isEmpty()) return null
+        return TouchFix.search(job, r.cost, start, tests) { kana ->
+            if (stop()) null
+            else runCatching { engine.convertWithSegments(ctx, kana, 1, true) }.getOrNull()?.takeIf { it.cands.isNotEmpty() }?.let { it to it.cost }
+        }
+    }
+
+    /** 今の読みの直しと、その 1 位 (学習した語に置き換えた後) */
+    private fun fixFor(ctx: String, tail: String): Pair<TouchFix.Found<Engine.Result>, String>? {
+        val f = fix?.takeIf { fixKey == key(ctx, tail) } ?: return null
+        return f to withLearned(ctx, f.reading, f.result).cands[0]
+    }
+
+    /** 候補 text が押し間違いを直した文なら、直した読みの全体。そうでなければ null */
+    fun fixedReading(target: String, text: String): String? {
+        if (!target.startsWith(fKana) || !text.startsWith(fSurf)) return null
+        val tail = target.substring(fKana.length)
+        val head = chunks.joinToString("") { it.fixed ?: it.kana }
+        val fx = if (tail.isEmpty()) null else fixFor((fCtx + fSurf).takeLast(40), tail)
+        val whole = head + (if (fx != null && fSurf + fx.second == text) fx.first.reading else tail)
+        return whole.takeIf { it != target }
+    }
+
+    /** 1 位が押し間違いを直した文なら、替えたキー */
+    fun fixedSwaps(target: String): List<TouchFix.Alt> {
+        if (fKana.isNotEmpty()) return emptyList()
+        return fixFor(fCtx.takeLast(40), target)?.first?.swaps.orEmpty()
     }
 
     /** オート確定のとき: 固定した読みと表記 (呼ぶ側がこれを入力欄に確定して、残りだけを入力中に残す) */
@@ -187,8 +244,8 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     }
 
     /** 読み kana・表記 surf の前の方を固定する */
-    private fun freezeChunk(kana: String, surf: String) {
-        val chunk = FrozenChunk(kana, listOf(surf))
+    private fun freezeChunk(kana: String, surf: String, fixed: String? = null) {
+        val chunk = FrozenChunk(kana, listOf(surf), fixed)
         val ctx = (fCtx + fSurf).takeLast(40)
         chunks.add(chunk)
         fKana += kana
@@ -213,7 +270,10 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val top = lastCands[0]
         if (!top.startsWith(fSurf) || top.length <= fSurf.length) return
         val kana = lastTarget.substring(fKana.length)
-        freezeChunk(kana, greetingFix(kana, top.substring(fSurf.length)))
+        // 直前に出していた 1 位が押し間違いを直した文なら、直した読みも覚えておく (学習に使う)
+        val ctx = (fCtx + fSurf).takeLast(40)
+        val fx = fix?.takeIf { fixKey.startsWith("$ctx|$kana|") && withLearned(ctx, it.reading, it.result).cands[0] == top.substring(fSurf.length) }
+        freezeChunk(kana, greetingFix(kana, top.substring(fSurf.length)), fx?.reading)
     }
 
     /**
@@ -270,8 +330,33 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     /** 語の置き換え: 読み・表記・語の左の文。start = 読みの全体 (changedWords の target) の中での語の始まり (品詞を引く) */
     class Word(val reading: String, val surface: String, val left: String, val start: Int = -1)
 
+    private var latinPicks: Map<String, Word> = emptyMap()   // latinInSentence で出した候補と、英字にした語
+
+    /** latinInSentence の語が、辞書に大文字の書き方のある語 (API・OpenAI) か */
+    var latinKnown = false
+        private set
+
+    /** 文の中のカタカナの語を、打った英字にした候補 (日本語イメ → 日本語IME・日本語ime)。無ければ空 */
+    fun latinInSentence(target: String, keysAt: (Int, Int) -> String): List<String> {
+        latinPicks = emptyMap()
+        latinKnown = false
+        if (!target.startsWith(fKana)) return emptyList()
+        val tail = target.substring(fKana.length)
+        val ctx2 = (fCtx + fSurf).takeLast(40)
+        val paths = cache[key(ctx2, tail)]?.let { withLearned(ctx2, tail, it) }?.paths ?: return emptyList()
+        val p = TypedLatin.inSentence(paths) { a, b -> keysAt(fKana.length + a, fKana.length + b) } ?: return emptyList()
+        val left = (ctx2 + p.before).takeLast(40)
+        val word = latinWord(p.keys.lowercase())
+        latinKnown = word.any { it in 'A'..'Z' }
+        latinPicks = TypedLatin.forms(p.keys, word).associate {
+            fSurf + p.before + it + p.after to Word(tail.substring(p.from, p.to), it, left, fKana.length + p.from)
+        }
+        return latinPicks.keys.toList()
+    }
+
     /** 1 位以外を選んだとき、1 位の経路と違う所を返す。分からなければ null (1 位を選んだ・経路に無い候補) */
     fun changedWords(target: String, chosen: String): List<Word>? {
+        latinPicks[chosen]?.let { return listOf(it) }
         if (!target.startsWith(fKana)) return null
         if (!chosen.startsWith(fSurf)) return frozenChange(chosen)
         val tail = target.substring(fKana.length)
@@ -384,6 +469,9 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     fun canProduce(reading: String, surface: String): Boolean =
         reading.isNotEmpty() && surface.isNotEmpty() && convertNow("", reading, 30).cands.contains(surface)
 
+    /** 綴り (小文字) の辞書の英字の語の書き方 (openai → OpenAI)。無ければ空 */
+    fun latinWord(key: String): String = engine.latinWord(key)
+
     fun hasWord(reading: String, surface: String): Boolean =
         reading.isNotEmpty() && surface.isNotEmpty() && engine.hasWord(reading, surface)
 
@@ -436,7 +524,7 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     // 打ち直すのは前の変換が違っていた時なので、同じ結果を速く出しても意味がない。ユーザー 2026-12-06)
     private val cache = HashMap<String, Engine.Result>()
     private var inflight = false
-    private var wantKey = ""
+    @Volatile private var wantKey = ""
     private var wantCtx = ""
     private var wantKana = ""
     private var wantCb: () -> Unit = {}
@@ -463,17 +551,40 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
         val kana = wantKana
         val cb = wantCb
         val keys = keysFor(kana)
+        val touch = touchFor(kana)
+        val start = heldSwaps(touch)
         worker.execute {
             val t = DoubleArray(5)
             val r = runCatching { engine.convertWithSegments(ctx, kana, CANDIDATES, true, t, keys) }
                 .getOrElse { Engine.Result(emptyList(), IntArray(0), IntArray(0)) }
+            // 前の読みで選んだ直しは、いっしょに変換してすぐ出す (打つたびに元の変換が一瞬見えないように)
+            val held = if (touch != null && start.isNotEmpty()) fixTouch(ctx, touch, r, start, emptyList()) else null
             main.post {
                 lastMs = t.sum()
                 cache.clear()   // 今の読みの結果だけを持つ
                 cache[key] = r
+                fix = held
+                fixKey = key
                 inflight = false
                 if (wantKey != key) run()      // 変換中に読みが変わった: 最新の読みを変換する
-                else cb()
+                else {
+                    cb()
+                    if (touch != null) lookForFix(key, ctx, touch, r, held?.swaps.orEmpty(), cb)
+                }
+            }
+        }
+    }
+
+    /** 変換を出した後で、隣のキーの読みを試す (数回の変換になるので、次の字を打ったらやめる) */
+    private fun lookForFix(key: String, ctx: String, job: TouchFix.Job, r: Engine.Result, start: List<TouchFix.Alt>, cb: () -> Unit) {
+        val tests = job.tests(start)
+        if (tests.isEmpty() || worker.isShutdown) return
+        worker.execute {
+            val f = fixTouch(ctx, job, r, start, tests) { wantKey != key }
+            main.post {
+                if (wantKey != key || fixKey != key || f == null || f.swaps == fix?.swaps) return@post
+                fix = f
+                cb()
             }
         }
     }
