@@ -308,6 +308,30 @@ extern "C" JNIEXPORT jboolean JNICALL Java_com_shunti_japaneseime_Engine_nativeH
     return ok ? JNI_TRUE : JNI_FALSE;
 }
 
+// 直前の変換のいちばん良い経路のコスト (nativeConvert と同じスレッドで、その直後に呼ぶ)
+extern "C" JNIEXPORT jdouble JNICALL Java_com_shunti_japaneseime_Engine_nativeLastCost(JNIEnv*, jclass, jlong p) {
+    auto* h = reinterpret_cast<Handle*>(p);
+    std::vector<double> cost(1);
+    std::vector<int32_t> cnt(1), pe(512), pl(512);
+    std::vector<uint16_t> tx(4096);
+    const int n = h ? kkc_last_paths(h->e, 1, cost.data(), cnt.data(), pe.data(), pl.data(), 512, tx.data(), 4096) : 0;
+    return n > 0 ? cost[0] : 0;
+}
+
+// 綴り (小文字) の辞書の英字の語の書き方。無ければ空
+extern "C" JNIEXPORT jstring JNICALL Java_com_shunti_japaneseime_Engine_nativeLatinWord(JNIEnv* env, jclass, jlong p, jstring key) {
+    auto* h = reinterpret_cast<Handle*>(p);
+    uint16_t out[64];
+    int n = 0;
+    if (h && h->e) {
+        const jsize nk = env->GetStringLength(key);
+        const jchar* k = env->GetStringChars(key, nullptr);
+        n = kkc_latin_word(h->e, reinterpret_cast<const uint16_t*>(k), int(nk), out, 64);
+        env->ReleaseStringChars(key, k);
+    }
+    return env->NewString(reinterpret_cast<const jchar*>(out), n > 0 ? n : 0);
+}
+
 // 予測 (kkc_complete): 読みが prefix で始まる、より長い辞書の語 (よく使う順)。辞書を読むだけなので、どのスレッドから呼んでもよい
 extern "C" JNIEXPORT jobjectArray JNICALL Java_com_shunti_japaneseime_Engine_nativeComplete(JNIEnv* env, jclass, jlong p, jstring prefix,
                                                                                           jint maxExtra, jint maxOut) {

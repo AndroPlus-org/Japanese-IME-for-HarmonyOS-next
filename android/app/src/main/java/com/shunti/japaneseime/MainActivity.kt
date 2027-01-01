@@ -153,9 +153,11 @@ class MainActivity : Activity() {
         col.addView(radios(listOf("フリック", "QWERTY (ローマ字)", "GODAN (ローマ字)"), kanaLayouts.indexOf(settings.kanaLayout).coerceAtLeast(0)) {
             settings.kanaLayout = kanaLayouts[it]
         })
+        col.addView(switch("隣のキーの押し間違いを直す", settings.touchFix) { settings.touchFix = it }, lp(top = 8))
+        col.addView(text("QWERTY でキーの境目の近くを押したとき、文に合う方のキーで変換します (してかた → してから)。押した位置は保存しません。", 12f, secondary = true))
         col.addView(switch("GODAN を左右反転", settings.godanMirror) { settings.godanMirror = it }, lp(top = 4))
         with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
-        col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))
+        col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。記号が浮かんだら指を離すと入り、ほかの所へずらすとやめます。", 12f, secondary = true))
         col.addView(text("英字の配列", 14f, secondary = true), lp(top = 8))
         col.addView(radios(listOf("QWERTY", "フリック"), if (settings.alphaLayout == "FLICK") 1 else 0) {
             settings.alphaLayout = if (it == 1) "FLICK" else "QWERTY"
@@ -213,6 +215,9 @@ class MainActivity : Activity() {
         into(Part.GLIDE)
         col.addView(switch("あA キーで数字パッドにも切り替える", settings.numericPad) { settings.numericPad = it }, lp(top = 8))
         col.addView(text("オンにすると、あA キーで 日本語 → 英字 → 数字 → 日本語 と回ります。", 12f, secondary = true))
+        col.addView(text("キーボードを開いたときのモード", 14f, secondary = true), lp(top = 12))
+        col.addView(radios(listOf("入力欄に合わせる", "日本語", "英字"), settings.startMode.coerceIn(0, 2)) { settings.startMode = it })
+        col.addView(text("「入力欄に合わせる」では、ブラウザのアドレス欄は英字で、ほかの文の欄は日本語で始まります。どれを選んでも、メールアドレスとパスワードの欄は英字で、電話番号や数値の欄は数字で始まります。", 12f, secondary = true))
 
 
         into(Part.MODEL)
