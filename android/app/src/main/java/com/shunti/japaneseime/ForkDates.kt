@@ -9,6 +9,8 @@ import kotlin.math.abs
  * 年の無い日付は、今日にいちばん近い年にする。PC 版 desktop/core/datetime.cpp と同じ決まり
  */
 object ForkDates {
+    const val SHAPE_KEY = "\u0001"   // 提案を選んだ回数の表で、日付の形を数える分の頭
+
     private val YEARS = mapOf("おととし" to -2, "いっさくねん" to -2)
     private val MONTHS = mapOf("さらいげつ" to 2, "せんせんげつ" to -2)
     private val WEEKS = mapOf("さらいしゅう" to 2, "せんせんしゅう" to -2)

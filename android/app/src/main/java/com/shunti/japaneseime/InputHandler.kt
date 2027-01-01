@@ -2253,10 +2253,10 @@ class InputHandler(
 
     /** よく選ぶ日付の形 (2 回以上) を、提案の並びで前に */
     private fun withDateShapes(use: Map<String, Int>, dates: List<String>): Map<String, Int> =
-        use + dates.associateWith { maxOf(use[it] ?: 0, (use[DATE_SHAPE + TypedForms.dateShape(it)] ?: 0).takeIf { n -> n >= 2 } ?: 0) }
+        use + dates.associateWith { maxOf(use[it] ?: 0, (use[ForkDates.SHAPE_KEY + TypedForms.dateShape(it)] ?: 0).takeIf { n -> n >= 2 } ?: 0) }
 
     private fun noteDateUse(reading: String, text: String) {
-        if (!privateField && text in ForkDates.predict(reading, Calendar.getInstance())) settings.recordSuggestUse(DATE_SHAPE + TypedForms.dateShape(text))
+        if (!privateField && text in ForkDates.predict(reading, Calendar.getInstance())) settings.recordSuggestUse(ForkDates.SHAPE_KEY + TypedForms.dateShape(text))
     }
 
     private fun orderSuggestions(reading: String, cands: List<String>) {
@@ -2334,7 +2334,6 @@ class InputHandler(
     }
 
     companion object {
-        private const val DATE_SHAPE = "\u0001"   // 提案を選んだ回数の表で、日付の形を数える分の頭
         private const val PENDING_INFER_MS = 10_000L
         private const val UNDO_MERGE_MS = 1500L
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)
