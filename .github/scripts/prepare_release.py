@@ -37,6 +37,16 @@ def ver(s):
     return [int(v) for v in s.split('.')]
 
 
+def tagged(version):
+    """タグに書く形。最後の番号を 3 桁にそろえる (1.0.4.12 → 1.0.4.012)
+
+    GitHub の一覧は、同じ日 (世界標準時) の Release をタグの文字の順に並べるので、そろえないと 1.0.4.10 が 1.0.4.9 より下に出る。
+    アプリの更新の確認は数として比べるので、0 が付いていても同じバージョンになる
+    """
+    head, _, n = version.rpartition('.')
+    return f'{head}.{int(n):03}'
+
+
 def newest_file(releases, pattern):
     """いちばん新しい APK や .deb: (バージョン, タグ, ファイル名, SHA-256, Release の説明)。無ければ None"""
     found = []
@@ -156,7 +166,9 @@ def edit_windows(edit, repo, base, number, version):
                         (rf'(?<="FileVersion", "){dotted}(?=")', version), (rf'(?<="ProductVersion", "){dotted}(?=")', version)])
     # 更新の確認先をこのフォークに (上流のままだと、更新したときに PR の入っていない版に置き換わる)
     edit(WIN + 'update.cpp', [(rf'(?<=/repos/){re.escape(UPSTREAM_REPO)}(?=/releases)', repo)])
-    edit('desktop/core/release_info.cpp', [(rf'(?<=github\.com/){re.escape(UPSTREAM_REPO)}(?=/releases/tag/)', repo)])
+    edit('desktop/core/release_info.cpp', [(rf'(?<=github\.com/){re.escape(UPSTREAM_REPO)}(?=/releases/tag/)', repo),
+                                           # 更新の画面に出すバージョンは、タグの 0 埋めや「-android-v…」を除いて数字だけにする
+                                           (r'(?<=best\.version = )ver(?=;)', '{}; for (int n : parts(ver)) best.version += (best.version.empty() ? "" : ".") + std::to_string(n)')])
 
 
 def edit_linux(edit, repo, base, version):
@@ -210,13 +222,13 @@ def main():
         sys.exit('settings_app.cpp から版を読めない')
     base = '.'.join(m.groups())
     key = f'<!-- build-key: {plan["content_key"]} -->'
-    # タグは windows-v1.0.1.2 の形。アプリの更新の確認がこの形のタグと添付の名前を探す
+    # タグは windows-v1.0.1.002 の形 (tagged を参照)。アプリの更新の確認がこの形のタグと添付の名前を探す
     mine = [(r, re.fullmatch(r'windows-v([\d.]+)\.(\d+)', r['tag_name'])) for r in releases]
     mine = [(r, t) for r, t in mine if t]
     newest = max(mine, key=lambda x: [int(v) for v in x[0]['tag_name'][len('windows-v'):].split('.')], default=None)
     changed = a.force or newest is None or key not in (newest[0].get('body') or '')
     number = 1 + max([int(t[2]) for _, t in mine if t[1] == base], default=0)
-    version = f'{base}.{number}' if changed else newest[0]['tag_name'][len('windows-v'):]
+    version = f'{base}.{number}' if changed else '.'.join(str(v) for v in ver(newest[0]['tag_name'][len('windows-v'):]))
 
     # Linux 版
     m = re.search(r'project\(fcitx5-shunti VERSION (\d+(?:\.\d+)*) ', open(os.path.join(a.work, CMAKE), encoding='utf-8').read())
@@ -256,7 +268,7 @@ def main():
         # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
         # 古いバージョンが一番上に見えた。windows-v<今のバージョン>-… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、バージョンの数字だけを読む)。
         # Linux 版と Android 版は、どちらが変わったときも両方のバージョンを書く (片方だけだと、後から出した方が下に並ぶことがある)
-        'tag': f'windows-v{version}' + ('' if changed else (f'-android-v{apk[0]}' if apk else '') + f'-linux-v{deb[0]}'),
+        'tag': f'windows-v{tagged(version)}' + ('' if changed else (f'-android-v{tagged(apk[0])}' if apk else '') + f'-linux-v{tagged(deb[0])}'),
         'title': f'SPlus IME: Windows {version}・Linux {deb[0]}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
         'deb_tag': deb[1], 'deb_name': '' if linux_changed else deb[2],
