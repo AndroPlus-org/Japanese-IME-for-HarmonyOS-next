@@ -153,6 +153,8 @@ class MainActivity : Activity() {
         col.addView(radios(listOf("フリック", "QWERTY (ローマ字)", "GODAN (ローマ字)"), kanaLayouts.indexOf(settings.kanaLayout).coerceAtLeast(0)) {
             settings.kanaLayout = kanaLayouts[it]
         })
+        col.addView(switch("隣のキーの押し間違いを直す", settings.touchFix) { settings.touchFix = it }, lp(top = 8))
+        col.addView(text("QWERTY でキーの境目の近くを押したとき、文に合う方のキーで変換します (してかた → してから)。押した位置は保存しません。", 12f, secondary = true))
         col.addView(switch("GODAN を左右反転", settings.godanMirror) { settings.godanMirror = it }, lp(top = 4))
         with(KeySymbols) { col.addView(switch("キーの長押しで記号を打つ", settings.keySymbols) { settings.keySymbols = it }, lp(top = 8)) }
         col.addView(text("QWERTY のキーの右上に小さく出ている記号を、長押しで打ちます。", 12f, secondary = true))

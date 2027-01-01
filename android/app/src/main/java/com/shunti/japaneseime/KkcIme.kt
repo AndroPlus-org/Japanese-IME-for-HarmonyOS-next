@@ -149,7 +149,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 engine = e
                 e?.setSuggest(settings.separateSuggest)
                 e?.allowSlurs = settings.allowSlurs
-                ai = if (e != null) AiConverter(e, worker, main).also { a -> a.keysFor = { k -> input.keysFor(k) }; a.learnedTop = { r, l, lid -> learning.top(r, l, lid) } } else null
+                ai = if (e != null) AiConverter(e, worker, main).also { a -> a.keysFor = { k -> input.keysFor(k) }; a.touchFor = { k -> input.touchFor(k) }; a.learnedTop = { r, l, lid -> learning.top(r, l, lid) } } else null
                 // 品詞の記録の無い (前の版の) 学習の表記は、読みと表記だけで網をたどって品詞を決める (PC 版と同じ。2026-11-09)
                 learning.lidResolver = ai?.let { a -> { r: String, s: String -> a.resolveLid(r, s) } }
                 ai?.setAiLearn(aiLearnPath())

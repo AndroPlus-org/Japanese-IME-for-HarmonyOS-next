@@ -65,6 +65,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("flickHints", true)
         set(v) = p.edit().putBoolean("flickHints", v).apply()
 
+    /** 隣のキーの押し間違いを、押した位置と文から直す (QWERTY のローマ字。TouchFix) */
+    var touchFix: Boolean
+        get() = p.getBoolean("touchFix", true)
+        set(v) = p.edit().putBoolean("touchFix", v).apply()
+
     /** GODAN の左右を逆にする (機能キーを左に) */
     var godanMirror: Boolean
         get() = p.getBoolean("godanMirror", false)
