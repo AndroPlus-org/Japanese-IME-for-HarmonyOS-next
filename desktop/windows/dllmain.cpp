@@ -3,9 +3,11 @@
 #include <msctf.h>
 #include <wrl/client.h>
 
+#include <mutex>
 #include <string>
 
 #include "globals.h"
+#include "stale_classes.h"
 #include "text_service.h"
 
 using Microsoft::WRL::ComPtr;
@@ -132,6 +134,8 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID riid, void** ppv) {
     if (!ppv) return E_INVALIDARG;
     *ppv = nullptr;
     if (!IsEqualCLSID(clsid, CLSID_TextService)) return CLASS_E_CLASSNOTAVAILABLE;
+    static std::once_flag once;   // 更新の前の DLL の窓のクラスが残っていると、窓を作ったときにアプリごと落ちる
+    std::call_once(once, [] { drop_stale_classes(g_inst); });
     return g_factory.QueryInterface(riid, ppv);
 }
 
