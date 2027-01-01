@@ -18,7 +18,7 @@
 namespace shunti::update {
 namespace {
 
-const wchar_t* REPO = L"/repos/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases?per_page=30";
+const wchar_t* REPO = L"/repos/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases?per_page=30";
 
 std::wstring widen(const std::string& s) {
     if (s.empty()) return {};
