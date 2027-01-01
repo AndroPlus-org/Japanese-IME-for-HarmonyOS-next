@@ -9,6 +9,7 @@
 #include "strings.h"
 #include "text_service.h"
 #include "tray_menu.h"
+#include "dark_mode.h"
 
 namespace shunti {
 namespace win {
@@ -148,7 +149,10 @@ STDMETHODIMP LangBarButton::OnClick(TfLBIClick click, POINT pt, const RECT*) {
     AppendMenuW(m, MF_STRING, 3, T(202));
     AppendMenuW(m, MF_STRING, 4, T(203));
     AppendMenuW(m, MF_STRING, 2, T(134));
-    const int cmd = track_tray_menu(m, pt, g_inst);
+    const int cmd = [&] {
+        const DarkMenu look(system_dark());   // タスクバーの明暗に合わせる
+        return track_tray_menu(m, pt, g_inst);
+    }();
     DestroyMenu(m);
     if (cmd == 1 && ts_) ts_->set_open(!ts_->is_open());
     if (cmd == 2) open_settings();

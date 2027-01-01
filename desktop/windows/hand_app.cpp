@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "strings.h"
+#include "dark_mode.h"
 
 using namespace shunti;
 namespace ink = winrt::Windows::UI::Input::Inking;
@@ -42,6 +43,16 @@ std::atomic<int> g_gen{0};               // 書き足すたびに増やす。古
 std::wstring g_error;                    // 認識できないとき (日本語の手書きが入っていない など) の案内
 
 int px(int v) { return MulDiv(v, int(g_dpi), 96); }
+
+// 窓の色。Windows のアプリの明暗に合わせる
+struct Colors { COLORREF bg, canvas, frame, guide, ink, hint, btn, btn_on, btn_line, text; };
+bool g_dark = false;
+Colors colors() {
+    if (g_dark) return {RGB(32, 32, 32), RGB(24, 24, 24), RGB(110, 110, 114), RGB(70, 70, 72), RGB(242, 242, 247), RGB(154, 154, 160), RGB(58, 58, 60), RGB(39, 64, 112), RGB(85, 85, 88), RGB(242, 242, 247)};
+    return {RGB(255, 255, 255), RGB(252, 252, 250), RGB(128, 128, 128), RGB(210, 210, 210), RGB(30, 30, 30), RGB(150, 150, 150), RGB(245, 245, 245), RGB(232, 240, 254), RGB(192, 192, 192), RGB(20, 20, 20)};
+}
+void fill(HDC dc, const RECT& r, COLORREF c) { HBRUSH b = CreateSolidBrush(c); FillRect(dc, &r, b); DeleteObject(b); }
+void frame(HDC dc, const RECT& r, COLORREF c) { HBRUSH b = CreateSolidBrush(c); FrameRect(dc, &r, b); DeleteObject(b); }
 
 // 窓の中の区画 (DPI に合わせて毎回計算する)
 struct Layout { RECT canvas, cands[N_CAND], clear, undo; };
@@ -145,13 +156,12 @@ void clear_all() {
 }
 
 void draw_button(HDC dc, const RECT& r, const wchar_t* text, HFONT f, bool on) {
-    HBRUSH b = CreateSolidBrush(on ? RGB(232, 240, 254) : RGB(245, 245, 245));
-    FillRect(dc, &r, b);
-    DeleteObject(b);
-    FrameRect(dc, &r, static_cast<HBRUSH>(GetStockObject(LTGRAY_BRUSH)));
+    const Colors c = colors();
+    fill(dc, r, on ? c.btn_on : c.btn);
+    frame(dc, r, c.btn_line);
     SelectObject(dc, f);
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, RGB(20, 20, 20));
+    SetTextColor(dc, c.text);
     RECT t = r;
     DrawTextW(dc, text, -1, &t, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
@@ -163,19 +173,19 @@ void paint(HDC dc0) {
     HDC dc = CreateCompatibleDC(dc0);
     HBITMAP bmp = CreateCompatibleBitmap(dc0, rc.right, rc.bottom);
     HGDIOBJ old = SelectObject(dc, bmp);
-    FillRect(dc, &rc, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+    const Colors c = colors();
+    fill(dc, rc, c.bg);
     const Layout l = layout();
     // 書く所: 薄い十字の補助線
-    HBRUSH bg = CreateSolidBrush(RGB(252, 252, 250));
-    FillRect(dc, &l.canvas, bg);
-    DeleteObject(bg);
-    FrameRect(dc, &l.canvas, static_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
-    HPEN guide = CreatePen(PS_DOT, 1, RGB(210, 210, 210));
+    fill(dc, l.canvas, c.canvas);
+    frame(dc, l.canvas, c.frame);
+    SetBkColor(dc, c.canvas);   // 点線のすき間
+    HPEN guide = CreatePen(PS_DOT, 1, c.guide);
     SelectObject(dc, guide);
     const int cx = (l.canvas.left + l.canvas.right) / 2, cy = (l.canvas.top + l.canvas.bottom) / 2;
     MoveToEx(dc, cx, l.canvas.top, nullptr); LineTo(dc, cx, l.canvas.bottom);
     MoveToEx(dc, l.canvas.left, cy, nullptr); LineTo(dc, l.canvas.right, cy);
-    HPEN pen = CreatePen(PS_SOLID, px(4), RGB(30, 30, 30));
+    HPEN pen = CreatePen(PS_SOLID, px(4), c.ink);
     SelectObject(dc, pen);
     for (const auto& s : g_strokes) {
         if (s.pts.empty()) continue;
@@ -189,7 +199,7 @@ void paint(HDC dc0) {
     if (g_strokes.empty()) {   // 何も書いていないときの案内
         SelectObject(dc, g_font);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(150, 150, 150));
+        SetTextColor(dc, c.hint);
         RECT t = l.canvas;
         DrawTextW(dc, g_error.empty() ? T(197) : g_error.c_str(), -1, &t, DT_CENTER | DT_VCENTER | DT_WORDBREAK | DT_NOPREFIX);
     }
@@ -286,6 +296,13 @@ LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
             return 0;
         }
         case WM_ERASEBKGND: return 1;
+        case WM_SETTINGCHANGE:   // 開いている間に明暗が変わった
+            if (lp && !lstrcmpiW(reinterpret_cast<LPCWSTR>(lp), L"ImmersiveColorSet")) {
+                g_dark = win::windows_apps_dark();
+                win::set_dark_caption(h, g_dark);
+                InvalidateRect(h, nullptr, FALSE);
+            }
+            return 0;
         case WM_PAINT: {
             PAINTSTRUCT ps;
             HDC dc = BeginPaint(h, &ps);
@@ -327,6 +344,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, wa.right - w - px(16), wa.bottom - hgt - px(16), w, hgt,
                             nullptr, nullptr, inst, nullptr);
     if (!g_wnd) return 1;
+    g_dark = win::windows_apps_dark();
+    win::set_dark_caption(g_wnd, g_dark);
     ShowWindow(g_wnd, SW_SHOWNOACTIVATE);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {

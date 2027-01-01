@@ -6,11 +6,13 @@
 
 #include "update.h"
 #include "strings.h"
+#include "dark_msgbox.h"
 
 using shunti::T;
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, LPWSTR, int) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    shunti::win::dark_message_boxes([] { shunti::win::BoxColors c; c.on = shunti::win::windows_apps_dark(); return c; });
     const wchar_t* title = T(141);
     shunti::update::Latest l = shunti::update::find_latest();
     if (l.version.empty()) {

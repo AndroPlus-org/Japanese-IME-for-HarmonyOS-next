@@ -2027,8 +2027,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
                                 nullptr, nullptr, inst, nullptr);
     if (!g_wnd) return 1;
     g_status = T(237);
-    dark_caption();
     g_dark = read_dark();
+    dark_caption();   // g_dark を決めてから (前は、初めて開いたときだけ明るいままだった)
         g_pal = load_palette();
     if (g_mini && !g_inline) { g_fancy = read_setting("cand_tree"); apply_style(); g_need_h = px(34); place_mini(); }
     if (!g_inline && !wcsstr(GetCommandLineW(), L"--preload")) ShowWindow(g_wnd, SW_SHOWNOACTIVATE);   // --preload: 見えないまま待つ
