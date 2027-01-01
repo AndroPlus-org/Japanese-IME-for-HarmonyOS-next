@@ -170,9 +170,6 @@ class MainActivity : Activity() {
             settings.liveDisplay = it > 0
             settings.liveWait = it == 1
         })
-        col.addView(text("ライブ変換で、短い言葉をかなのままにする", 14f, secondary = true), lp(top = 8))
-        col.addView(radios(LiveShort.LABELS, maxOf(0, LiveShort.VALUES.indexOf(settings.liveShort))) { settings.liveShort = LiveShort.VALUES[it] })
-        col.addView(text("短い言葉を変換しないで入れたいときに。「確定」でかなのまま入り、変換したいときは空白 (変換) を押します。続けて打って長くなれば、いつもどおり変換します。", 12f, secondary = true))
         into(Part.CANDS)   // ここから into(Part.COMPOSE) まで、フォークだけの設定 (into は上流に出した「設定をカテゴリに分ける」の関数)
         val smsStatus = text("", 12f, secondary = true)
         col.addView(switch("SMS の認証コードを入れる", settings.smsCode) { settings.smsCode = it; settings.showSmsStatus(smsStatus) }, lp(top = 8))
@@ -191,6 +188,9 @@ class MainActivity : Activity() {
         col.addView(text("オンにすると、⌫ を左へスライドしたときに消す範囲が伸び、右へ戻すと減ります。指を離すと消えます。押し続けたときも、範囲が伸びていきます。変換の途中は、入力中の文字だけを選べます。", 12f, secondary = true))
         into(Part.COMPOSE)
         col.addView(text("遅延は、打つ手が止まってから変換します。", 12f, secondary = true))
+        col.addView(text("短い言葉はかなのまま (ライブ変換のとき)", 14f, secondary = true), lp(top = 8))
+        col.addView(radios(LiveShort.LABELS, maxOf(0, LiveShort.VALUES.indexOf(settings.liveShort))) { settings.liveShort = LiveShort.VALUES[it] })
+        col.addView(text("選んだ字数までの言葉を、変換しないで見せます。「確定」でかなのまま入り、変換したいときは空白 (変換) を押します。続けて打って長くなれば、いつもどおり変換します。", 12f, secondary = true))
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             col.addView(switch("自動入力の候補を出す", settings.inlineFill) { settings.inlineFill = it }, lp(top = 8))
             col.addView(text("SMS の認証コードや、パスワード管理アプリの候補を帯に出します。端末の自動入力の設定で、使うサービスをオンにしておいてください。このアプリは SMS もパスワードも読みません (選ぶまで中身は分かりません)。", 12f, secondary = true))

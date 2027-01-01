@@ -116,7 +116,7 @@ class Settings(context: Context) {
 
     /** ライブ変換で、この字数までの読みはかなのまま見せる (0 = 短くても変換する。LiveShort) */
     var liveShort: Int
-        get() = p.getInt("liveShort", 0)
+        get() = p.getInt("liveShort", 0).coerceIn(0, LiveShort.VALUES.last())
         set(v) = p.edit().putInt("liveShort", v).apply()
 
     /** 何も打っていない時の句読点 (、。！？…) を、すぐ確定せず入力中の文字にする (issue #88。Gboard・ATOK と同じ。既定はオン) */
