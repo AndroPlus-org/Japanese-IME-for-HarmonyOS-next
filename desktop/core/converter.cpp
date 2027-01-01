@@ -701,6 +701,13 @@ std::vector<u16> Converter::readings_of(const u16& text) const {
     return out;
 }
 
+u16 Converter::word_reading(const u16& prefix, const u16& word) const {
+    if (!e_ || prefix.empty() || word.empty()) return {};
+    uint16_t buf[64];
+    const int n = kkc_word_reading(e_, p16(prefix), int(prefix.size()), p16(word), int(word.size()), buf, 64);
+    return u16(buf, buf + n);
+}
+
 bool Converter::same_reading(const u16& prefix, const u16& a, const u16& b) const {
     return e_ && !prefix.empty() && kkc_same_reading(e_, p16(prefix), int(prefix.size()), p16(a), int(a.size()), p16(b), int(b.size()));
 }

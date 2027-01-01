@@ -129,7 +129,7 @@ int main(int argc, char** argv) {
     yes("answer while typing", at(fork("100+200=").cands, u"300") < 3, join(c->view().cands));
     // 英字の読みで登録した語
     dict.add(u"mtg", u"打ち合わせ", "noun", "");
-    for (auto& x : {std::pair<const char*, const char16_t*>{"mtgwo_", u"打ち合わせを"}, {"mtgha_", u"打ち合わせは"}, {"asitanomtgha_", u"明日の打ち合わせは"}}) {
+    for (auto& x : {std::pair<const char*, const char16_t*>{"mtgwo_", u"打ち合わせを"}, {"mtgha_", u"打ち合わせは"}, {"mtgga_", u"打ち合わせが"}, {"asitanomtgha_", u"明日の打ち合わせは"}}) {
         fork(x.first);
         eq("registered latin reading in a sentence", c->view().text, x.second);
     }

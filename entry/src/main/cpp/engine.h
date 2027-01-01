@@ -165,6 +165,8 @@ KKC_API int kkc_complete(kkc_engine* e, const uint16_t* prefix, int np, int max_
 enum { KKC_TITLE_COST = 100000 };
 KKC_API int kkc_complete_next(kkc_engine* e, int left, const uint16_t* prefix, int np, const uint16_t* next, int nn, int max_extra,
                               int maxout, uint16_t* out, int cap, int32_t* costs);
+// 表記 text の 1 語の読みを、prefix で始まる読みの中から探す (いちばん安い語)。返り値 = 読みの長さ。無ければ 0
+KKC_API int kkc_word_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* text, int n, uint16_t* out, int cap);
 // prefix で始まる読みの中に、表記 a と b の両方を書ける読みがあれば 1 (書き方違いの見分け)
 KKC_API int kkc_same_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* a, int na, const uint16_t* b, int nb);
 

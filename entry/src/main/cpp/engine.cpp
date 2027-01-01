@@ -5979,6 +5979,29 @@ static std::vector<std::u16string_view> spoken_forms(const Lex& L, int np, uint3
     return out;
 }
 
+// 表記 text の 1 語の読みを、prefix で始まる読みの中から探す (kkc_reading_of は辞書全体を見るので、打つたびに呼ぶには遅い。フォークだけの機能)
+KKC_API int kkc_word_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* text, int n, uint16_t* out, int cap) {
+    if (!e || np <= 0 || n <= 0) return 0;
+    const Lex& L = e->lex;
+    uint16_t rbuf[Lex::MAXR];
+    int len = 0;
+    int32_t best = INT32_MAX;
+    const int lo = L.lower_bound(prefix, np);
+    for (int i = lo; i < L.nread; i++) {
+        int rn;
+        const uint16_t* r = (L.ver == 1 || i == lo) ? L.reading(i, rn, rbuf) : (rn = L.next_reading(i, rbuf), rbuf);
+        if (rn < np || memcmp(r, prefix, size_t(np) * 2)) break;
+        for (uint32_t j = L.e_first[i]; j < L.e_first[i + 1]; j++) {
+            const Ent en = L.ent(j);
+            if (int(en.slen) != n || en.cost >= best || rn > cap || memcmp(L.s_blob + en.soff, text, size_t(n) * 2)) continue;
+            best = en.cost;
+            len = rn;
+            memcpy(out, r, size_t(rn) * 2);
+        }
+    }
+    return len;
+}
+
 // prefix で始まる読みの中に、表記 a と b の両方を書ける読みがあるか (予測の書き方違いを見分ける。フォークだけの機能)
 KKC_API int kkc_same_reading(kkc_engine* e, const uint16_t* prefix, int np, const uint16_t* a, int na, const uint16_t* b, int nb) {
     if (!e || np <= 0 || na <= 0 || nb <= 0) return 0;

@@ -515,7 +515,7 @@ class InputHandler(
         endDeleteRange(false)
         if (inputState == InputState.SELECTING || inputState == InputState.BUNSETSU) commitTopCandidate()   // 選んでいる候補 (+ 範囲の外の残りのかな) が見えている
         if (inputState == InputState.COMPOSING) {
-            if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
+            if (showsLive()) commitTopCandidate() else commitRaw()   // Enter と同じく見えている変換で
         }
     }
 
@@ -842,7 +842,7 @@ class InputHandler(
         flushLiveNow()
         when (inputState) {
             InputState.SELECTING, InputState.BUNSETSU -> commitTopCandidate()
-            InputState.COMPOSING -> if (liveText() != null && romaji.pending().isEmpty()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
+            InputState.COMPOSING -> if (showsLive()) commitTopCandidate() else commitRaw(confirm = true)   // ライブ変換は見えている変換で確定
             InputState.IDLE -> {
                 if (pendingEditActive) {
                     confirmPendingInferredEdit()
@@ -981,6 +981,7 @@ class InputHandler(
         val sg = suggestions.getOrNull(index) ?: return
         if (sg.first == ContactBook.KIND) { insertContact(sg.second); return }
         if (!privateField) settings.recordSuggestUse(sg.second)
+        noteDateUse(conversionTarget(), sg.second)
         // 気分の絵文字・顔文字 (6) は絵文字だけが来る: いま見えている 1 位の後ろに足す
         val text = if (sg.first == 6) (candidates.firstOrNull() ?: "") + sg.second else sg.second
         val (_, tail) = splitAtConversionEnd(composingText)
@@ -1118,10 +1119,12 @@ class InputHandler(
         val (typed, tail) = splitAtConversionEnd(composingText)
         val reading = (if (tail.isEmpty()) host.ai?.fixedReading(typed, text) else null) ?: typed   // 押し間違いを直した文は、直した読みで覚える
         val nonLearning = privateField || isNonLearningCandidate(reading, text)
+        noteDateUse(reading, text)
+        if (!privateField && tail.isEmpty() && text !in completions) SentenceFlow.noteSentence(reading, text)
         val undo = if (nonLearning) null else learnCommit(reading, text)
         if (!nonLearning) observeUnknownWord(reading, text)
         insertLearned(undo, text, if (tail.isEmpty()) reading else null)
-        if (!privateField) host.ai?.aiLearn(ctx, reading, text)   // AI学習 (設定でオンのときだけ学ぶ)
+        if (!privateField && text !in completions) host.ai?.aiLearn(ctx, reading, text)   // AI学習 (設定でオンのときだけ学ぶ)。語の続きや打ったとおりの形は、読みと合わないので渡さない
         ctx += text
         if (tail.isNotEmpty()) {
             continueWithTail(tail)
@@ -1339,6 +1342,7 @@ class InputHandler(
     private val bSegs = ArrayList<String>()     // 文節ごとの読み
     private val bChosen = ArrayList<String>()   // 文節ごとの今の表記
     private val bTails = ArrayList<String>()    // 文節の末尾の付属語 (かなだけの語をまとめた分) の読み
+    private val bFixes = HashMap<String, String>()   // 打ち間違いを直した文節の読み -> 直した表記
     private val bNonLearning = ArrayList<HashSet<String>>()   // 文節ごとの、選んでも学習しない候補 (日付・数字・絵文字・提案)
     private var bCur = 0
 
@@ -1383,14 +1387,18 @@ class InputHandler(
      * 前の語につなげる (しゃしん|を|とっ|た -> 写真を|撮った)。区切りが取れなければ全体を 1 文節に
      */
     private fun splitBunsetsu(ai: AiConverter, reading: String) {
-        val r = ai.convertNow(ctx, reading, 1, keys = keysValid)
-        val top = r.cands.firstOrNull() ?: reading
+        val r = ai.convertNow(ctx, reading, if ("まる" in reading) 30 else 1, keys = keysValid)
+        val typed = candidates.firstOrNull()?.takeIf { it == TypedForms.address(if (keysValid) rawKeys.toString() else "", reading) }
+        val top = typed ?: r.cands.firstOrNull() ?: reading
+        bFixes.clear()
         bSegs.clear()
         bChosen.clear()
         bTails.clear()
         bNonLearning.clear()
         // 数字にする・打ち間違いを直すなどで 1 位が差し替わると、語の区切りが 1 位と合わない。切ると字が欠けるので 1 文節に
-        if (r.ends.isEmpty() || r.lens.sum() != top.length) {
+        // 丸数字 (まるにじゅういち → ㉑)・URL・式の答えも、分けると出せなくなるので 1 文節に (フォークだけの決まり)
+        if (r.ends.isEmpty() || r.lens.sum() != top.length || typed != null || TypedForms.calc(reading) != null ||
+            r.cands.any { it.length == 1 && isCircledNumber(it[0]) }) {
             bSegs.add(reading)
             bChosen.add(top)
             bTails.add("")
@@ -1427,6 +1435,20 @@ class InputHandler(
             bChosen[bChosen.size - 1] += rest
             bTails[bTails.size - 1] += rest
         }
+        if (ForkDates.merge(bSegs, bChosen, bTails)) {   // 12月|25日 は 1 つの日付に
+            bNonLearning.clear()
+            repeat(bSegs.size) { bNonLearning.add(HashSet()) }
+        }
+        // 打ち間違いを直した文節: 候補の 2 番目に打ったままの形を出す。打った読みと表記が合わないので学習しない
+        var from = 0
+        for (i in bSegs.indices) {
+            val to = from + bSegs[i].length
+            if ((0 until r.typoSpans.size / 2).any { r.typoSpans[2 * it] < to && r.typoSpans[2 * it + 1] > from }) {
+                bFixes[bSegs[i]] = bChosen[i]
+                bNonLearning[i].add(bChosen[i])
+            }
+            from = to
+        }
     }
 
     /** i 番目の文節の読みと、末尾の付属語の読み (かなだけの語をまとめた分)。分からなければ末尾は空 */
@@ -1462,15 +1484,18 @@ class InputHandler(
         // 数字の書き換えは 1 位のすぐ後ろに、日付・時刻はその後ろに 1 つおきに。頭の読みに付属語をつなげて出す (今日の -> 12月25日の)
         val now = Calendar.getInstance()
         val numbers = ArrayList(BunsetsuExtras.withSuffix(NumberFormatter.predict(head), tail))
-        val dates = ArrayList(BunsetsuExtras.withSuffix(DateTimePredictor.predict(head, now), tail))
+        val dates = ArrayList(BunsetsuExtras.withSuffix(ForkDates.predict(head, now), tail))
         if (tail.isNotEmpty()) {
             numbers.addAll(NumberFormatter.predict(seg))
-            dates.addAll(DateTimePredictor.predict(seg, now))
+            dates.addAll(ForkDates.predict(seg, now))
         }
         for (n in numbers) addAt(n)
         BunsetsuExtras.mixDates(out, dates, insAt + 1)
         nonLearning.addAll(numbers)
         nonLearning.addAll(dates)
+        TypedForms.calc(seg)?.let { a ->   // 式の答え
+            for (x in listOf(a.text, (r?.cands?.firstOrNull() ?: seg) + a.text)) { addAt(x); nonLearning.add(x) }
+        }
         // 括弧は全種類 (文全体と同じ読みで引く)
         val brackets = Brackets.variants(seg)
         if (brackets.firstOrNull() == seg) {
@@ -1534,6 +1559,12 @@ class InputHandler(
         // 準候補も末尾に
         val quasi = bunsetsuQuasi(i)
         for (q in quasi) if (q !in list) list.add(q)
+        bFixes[seg]?.let { fixed ->   // 打ち間違いを直した文節: 直した形、打ったままの形、直した読みのほかの候補の順
+            val near = listOf(fixed) + host.ai?.aroundFix(left, seg, fixed).orEmpty()
+            list.removeAll(near.toSet())
+            list.addAll(0, near)
+            nonLearning.addAll(near.filter { it != near.getOrNull(1) })
+        }
         // 半角カタカナはいちばん後ろに
         val fullKata = toKatakana(seg)
         val half = toHalfKatakana(fullKata)
@@ -1567,7 +1598,7 @@ class InputHandler(
         val now = Calendar.getInstance()
         if (BunsetsuExtras.isDateOrNumber(head, tail, text, now)) return true
         if (tail.isNotEmpty()) {
-            if (text in DateTimePredictor.predict(seg, now)) return true
+            if (text in ForkDates.predict(seg, now)) return true
             if (text in NumberFormatter.predict(seg)) return true
             if (tables.EMOJI_MAP[head]?.any { it + tail == text } == true) return true
             if (tables.KAOMOJI_MAP[head]?.any { it + tail == text } == true) return true
@@ -1648,6 +1679,8 @@ class InputHandler(
                 if (!nonLearning) UnknownWordLearner.observe(bSegs[i], chosen) { r, s -> isKnownConversion(r, s) }
             }
             host.saveUnknownWords()
+            for (i in bSegs.indices) bunsetsuHeadTail(i).let { (h, t) -> noteDateUse(h, bChosen[i].removeSuffix(t)) }
+            SentenceFlow.noteSentence(reading, text)
         }
         insertLearned(if (privateField) null else learning.undoOf(done), text, reading)
         if (!privateField) host.ai?.aiLearn(ctx, reading, text)
@@ -1678,6 +1711,10 @@ class InputHandler(
     /** 記号・絵文字の帯からの入力 */
     fun insertSymbol(sym: String) {
         dismissPendingInferred()
+        if (inputState == InputState.COMPOSING && TypedForms.continuesCalc(composingText, sym)) {   // 式の途中の記号 (1+1=) は確定しないで続ける
+            handleDirectKana(sym)
+            return
+        }
         commitTopCandidate()
         insertText(sym)
     }
@@ -1927,6 +1964,9 @@ class InputHandler(
     /** ライブ変換で見せる文。短い言葉をかなのままにするときは null */
     private fun liveText(): String? = if (staysKana()) null else liveTop()
 
+    /** 入力中の全部が、変換した形で見えているか (打ちかけのローマ字が後ろに残っていない。打ったとおりのアドレスには、打ちかけの字も入っている) */
+    private fun showsLive(): Boolean = liveText()?.let { romaji.pending().isEmpty() || TypedForms.isAddress(it) } ?: false
+
     private fun showComposing() {
         if (deleteRange?.text == typedShown()) return   // ⌫ のスライドの途中に届いた変換の結果: 終わってから出す
         val ic = host.ic ?: return
@@ -1951,7 +1991,8 @@ class InputHandler(
             return
         }
         val live = liveText()
-        val shown = (live ?: composingText) + romaji.pending()   // 打ちかけのローマ字も後ろに出す
+        val typed = live != null && TypedForms.isAddress(live)   // 打ったとおりのアドレスには、打ちかけの字も入っている
+        val shown = (live ?: composingText) + if (typed) "" else romaji.pending()   // 打ちかけのローマ字も後ろに出す
         composingShown = shown
         if (live == null && isRangeShrunk()) {
             val s = SpannableString(shown)
@@ -1981,7 +2022,7 @@ class InputHandler(
     /** 日付・数字の書き換え・絵文字・予測は、その場の値や記号や読みの違う語なので学習しない */
     private fun isNonLearningCandidate(reading: String, text: String): Boolean =
         text in completions ||
-            text in DateTimePredictor.predict(reading, Calendar.getInstance()) ||
+            text in ForkDates.predict(reading, Calendar.getInstance()) ||
             text in NumberFormatter.predict(reading) ||
             tables.EMOJI_MAP[reading]?.contains(text) == true ||
             tables.KAOMOJI_MAP[reading]?.contains(text) == true
@@ -2064,7 +2105,7 @@ class InputHandler(
         for (u in UnknownWordLearner.candidates(target)) {
             if (u !in cands) cands.add(insAt++, u)
         }
-        for (d in DateTimePredictor.predict(target, Calendar.getInstance()) + NumberFormatter.predict(target)) {
+        for (d in ForkDates.predict(target, Calendar.getInstance()) + NumberFormatter.predict(target)) {
             if (d !in cands) cands.add(insAt++, d)
         }
         // 括弧は全種類を必ず出す (Brackets.kt)。括弧 1 字を打ったときは同じ側の全種類を先頭から (打った字が 1 位)、
@@ -2087,17 +2128,33 @@ class InputHandler(
         val phrase = tables.PREDICTIVE_PHRASES.firstOrNull {
             target.length >= it.minPrefix && target.length < it.reading.length && it.reading.startsWith(target)
         }
+        var words = emptyList<String>()
+        var sentence = ""
         if (target.length >= 2 && !isRangeShrunk()) {
+            sentence = SentenceFlow.sentenceFor(target, romaji.nextKana())?.takeIf { !privateField && inputMode != InputMode.ALPHANUMERIC } ?: ""
+            if (sentence.isNotEmpty()) comp.add(sentence)   // 何度も確定した文 (設定でオンのときだけ)
             comp.addAll(learning.completions(target, 2))
             // 辞書の続きは、4 字以上打っていて続きの語が 1 つに絞れたときだけ (HarmonyOS 版 PredictiveConversion と同じ。
             // 何でも足すと、打った以上に続きが付いた候補が並んだ。ユーザー 2026-10-14)
-            if (target.length >= 4) ai?.complete(target, 2)?.let { if (it.size == 1) comp.addAll(it) }
+            // 1 つに絞れないときは、よく使う順に 3 つまでを 4 番目から (いんすと → インストール。フォークだけの機能)
+            if (target.length >= 4) words = ai?.completeWords(target, romaji.nextKana(), 4).orEmpty()
+            if (words.size == 1) { comp.addAll(words); words = emptyList() }
         }
         val inserted = ArrayList<String>()
         var at = minOf(1, cands.size)
         for (c in comp) {
             if (inserted.size >= 3) break
             if (c in cands || c == phrase?.text) continue
+            // 同じ語の書き方違い (ごめんなさい・ゴメンナサイ) で枠を埋めない
+            if (c != sentence && (inserted + listOfNotNull(phrase?.text)).any { ai?.sameWord(target, it, c) == true }) continue
+            cands.add(at++, c)
+            inserted.add(c)
+        }
+        at = maxOf(at, 3)
+        for (c in words) {
+            if (inserted.size >= 3) break
+            if (c in cands || (inserted + listOfNotNull(phrase?.text)).any { it == c || ai?.sameWord(target, it, c) == true }) continue
+            at = minOf(at, cands.size)
             cands.add(at++, c)
             inserted.add(c)
         }
@@ -2129,7 +2186,7 @@ class InputHandler(
             typoTop = ai.suggestions.firstOrNull { it.first == 8 }?.second ?: ""
             afterEmoji = ai.suggestions.filter { it.first == 9 }.map { it.second }   // 確定の後の帯に出す絵文字・顔文字
             val sg = ArrayList(ai.suggestions.filter { it.first != 8 && it.first != 9 })
-            val dates = DateTimePredictor.predict(target, Calendar.getInstance())
+            val dates = ForkDates.predict(target, Calendar.getInstance())
             val moveDates = sg.any { it.first == 2 }
             // 単位の記号 (℃・%・° …) と丸数字 (①) は文の中で使うので提案に回さない (HarmonyOS 版のエンジンと同じ、2026-10-14)
             val symbolic = { c: String -> c.any { it !in UNIT_MARKS && !isCircledNumber(it) } && c.none { it.isLetterOrDigit() } || (tables.EMOJI_MAP[target]?.contains(c) == true) || (tables.KAOMOJI_MAP[target]?.contains(c) == true) }
@@ -2142,7 +2199,7 @@ class InputHandler(
             if (ai.glideAlts.isNotEmpty() && composingText == ai.glideAltComp) {
                 for (t in ai.glideAlts) if (t != cands.firstOrNull() && sg.none { it.second == t }) sg.add(10 to t)
             }
-            val use = settings.suggestUse
+            val use = withDateShapes(settings.suggestUse, dates)
             val hidden = Suppressed.filterAny(sg.map { it.second }).toHashSet()
             suggestions = Brackets.orderSuggestions(brackets, sg.filter { renderable(it.second) && it.second in hidden }.distinctBy { it.second }, use)
         } else {
@@ -2162,6 +2219,7 @@ class InputHandler(
             cands.removeAt(kanaAt)
             cands.add(4, target)
         }
+        if (!isRangeShrunk()) addTypedForms(target, cands)
         candidates = Suppressed.filter(target, cands)   // 削除した候補を外す (HarmonyOS 版と同じ)
         quasiCandidates = quasi
         val flags = UnknownWordLearner.inferredFlags(target, candidates)
@@ -2174,6 +2232,31 @@ class InputHandler(
         else selectedCandidateIndex = selectedCandidateIndex.coerceAtMost(cands.size - 1)
         showComposing()
         host.render()
+    }
+
+    /** URL・メールアドレスは打ったとおりを先頭に、式の後の = では答えを 2 番目から (フォークだけの機能。TypedForms) */
+    private fun addTypedForms(target: String, cands: MutableList<String>) {
+        val typed = TypedForms.address(if (keysValid) rawKeys.toString() else "", target)
+        if (typed != null) {
+            cands.remove(typed)
+            cands.add(0, typed)
+            typoTop = ""
+            completions = completions + typed   // 学習はしない
+            return
+        }
+        val a = TypedForms.calc(target) ?: return
+        val add = listOfNotNull(a.text.takeIf { a.at == 0 }, (cands.firstOrNull() ?: target) + a.text)   // 2、1+1=2
+        cands.removeAll(add)
+        cands.addAll(minOf(1, cands.size), add)
+        completions = completions + add
+    }
+
+    /** よく選ぶ日付の形 (2 回以上) を、提案の並びで前に */
+    private fun withDateShapes(use: Map<String, Int>, dates: List<String>): Map<String, Int> =
+        use + dates.associateWith { maxOf(use[it] ?: 0, (use[DATE_SHAPE + TypedForms.dateShape(it)] ?: 0).takeIf { n -> n >= 2 } ?: 0) }
+
+    private fun noteDateUse(reading: String, text: String) {
+        if (!privateField && text in ForkDates.predict(reading, Calendar.getInstance())) settings.recordSuggestUse(DATE_SHAPE + TypedForms.dateShape(text))
     }
 
     private fun orderSuggestions(reading: String, cands: List<String>) {
@@ -2251,6 +2334,7 @@ class InputHandler(
     }
 
     companion object {
+        private const val DATE_SHAPE = "\u0001"   // 提案を選んだ回数の表で、日付の形を数える分の頭
         private const val PENDING_INFER_MS = 10_000L
         private const val UNDO_MERGE_MS = 1500L
         private const val LIVE_WAIT_MS = 200L     // ライブ変換の遅延: 打つ手がこれだけ止まったら変換する (PC 版と同じ)

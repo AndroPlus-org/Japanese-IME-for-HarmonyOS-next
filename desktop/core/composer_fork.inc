@@ -43,18 +43,28 @@ bool Composer::latin_entry(const u16& reading) const {
 // addr は打つと あっdr になるので、その形の読みでも網に入れる (addrwo → 住所を)。全部かなになる綴り (sakura) は、ふつうの日本語と
 // ぶつかるので入れない。打ち切ったときの候補は typed_words が出す
 void Composer::add_latin_forms(std::vector<UserDict::Form>& forms) const {
+    static const std::pair<const char16_t*, const char16_t*> PARTICLES[] = {{u"wo", u"を"}, {u"ga", u"が"}, {u"ha", u"は"}, {u"ni", u"に"},
+        {u"no", u"の"}, {u"to", u"と"}, {u"de", u"で"}, {u"mo", u"も"}, {u"ya", u"や"}, {u"he", u"へ"}, {u"kara", u"から"}, {u"made", u"まで"},
+        {u"desu", u"です"}, {u"da", u"だ"}, {u"na", u"な"}};
     if (!dict_) return;
+    auto kana = [&](const u16& s) {
+        Romaji rom = romaji_;
+        rom.reset();
+        u16 k;
+        for (char16_t c : s) k += rom.process(c).committed;
+        return k + rom.flush();
+    };
+    auto add = [&](const u16& r, const u16& w) { forms.push_back({r, w, u"ねこ", u"猫", false, 6000}); };   // 打ったままの英字 (addrを) より上に
     for (auto* es : {&dict_->entries(), &dict_->extra_entries()})
         for (auto& e : *es) {
             const u16 r = to_halfwidth_ascii(e.reading);
             if (r.size() < 2 || e.pos == "abbrev" || e.pos == "kaomoji" || !std::all_of(r.begin(), r.end(), is_lower)) continue;
-            Romaji rom = romaji_;
-            rom.reset();
-            u16 kana;
-            for (char16_t c : r) kana += rom.process(c).committed;
-            kana += rom.flush();
-            if (std::none_of(kana.begin(), kana.end(), is_lower)) continue;
-            forms.push_back({kana, e.word, u"ねこ", u"猫", false, 6000});   // 打ったままの英字 (addrを) より上に
+            const u16 k = kana(r);
+            if (std::none_of(k.begin(), k.end(), is_lower)) continue;
+            add(k, e.word);
+            // 後ろの助詞とつながって形が変わるもの (mtgga → mtっが) は、助詞ごと入れる
+            for (auto& [p, pk] : PARTICLES)
+                if (const u16 x = kana(r + p); x != k + pk) add(x, e.word + pk);
         }
 }
 
@@ -96,19 +106,19 @@ void Composer::add_typo_preds(std::vector<u16>& cands, const std::vector<u16>& n
     if (!conv_ || kana_.size() < 4 || (typo_top_.empty() && sugg_typo_.empty())) return;
     if (!live_pred_.empty() || !conv_->complete_next(kana_, next, 1, 6).empty()) return;   // 打ったままの読みで続く語がある (すまーとふ → スマートフォン) なら、直しからの予測は要らない
     const u16 fixed = typo_top_.empty() ? sugg_typo_[0] : typo_top_;
-    u16 head, word = fixed;
+    u16 head, word = fixed, first = kana_.substr(0, 1);   // first = その語の読みの、打った最初の字
     if (!typo_top_.empty() && live_words_.size() > 1) {   // 文の途中: 最後の文節だけ
         const std::vector<Phrase> ph = group_phrases(live_words_);
         if (ph.size() > 1 && fixed.size() > ph.back().surface.size()) {
             head = fixed.substr(0, fixed.size() - ph.back().surface.size());
             word = ph.back().surface;
+            first = ph.back().reading.substr(0, 1);
             if (typo_spans_.empty() || size_t(typo_spans_.back().second) + ph.back().reading.size() <= kana_.size()) return;   // 直した所は前の文節
         }
     }
     const bool kana = std::all_of(word.begin(), word.end(), [](char16_t c) { return is_kana_cp16(c); });
-    const std::vector<u16> rs = kana ? std::vector<u16>{to_hiragana(word)} : conv_->readings_of(word);
-    if (rs.empty() || rs[0].size() < 3) return;
-    const u16& r = rs[0];
+    const u16 r = kana ? to_hiragana(word) : conv_->word_reading(first, word);
+    if (r.size() < 3) return;
     std::vector<u16> more;
     each_set_phrase([&](const char16_t* reading, const char16_t* text) {
         const u16 x = reading;

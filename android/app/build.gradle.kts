@@ -74,6 +74,7 @@ val buildKkc by tasks.registering(Exec::class) {
     val voiceDir = File(repo, "desktop/windows")   // 声の入力の部品 (voice_heard_core.h ほか、Windows の声の窓と共通)
     inputs.files(sources, File(engineDir, "engine.h"), File(engineDir, "glide.h"), File(engineDir, "glide_nn.h"), File(engineDir, "ai_learn.h"), File(engineDir, "phrase_ends.h"), File(engineDir, "../../../../desktop/core/pos_classes.h"), File(engineDir, "pos_voice.h"), File(engineDir, "voice_ph.inc"),
         File(voiceDir, "voice_heard_core.h"), File(voiceDir, "voice_core.h"), File(voiceDir, "voice_e1.h"))
+    inputs.file(file("src/main/cpp/fork_jni.inc"))
     outputs.file(out)
     val os = System.getProperty("os.name").lowercase()
     val host = when {
