@@ -213,7 +213,7 @@ def main():
         # GitHub の一覧は、同じ日の Release をタグの名前の順 (後ろの文字ほど上) に並べる。android-v… だと、同じ日の windows-v… の下に入り、
         # 古い版が一番上に見えた。windows-v<今の版>-android-v… なら、その windows-v… のすぐ上に来る (アプリの更新の確認は、版の数字だけを読む)
         'tag': f'windows-v{version}' + ('' if changed or not android_changed else f'-android-v{android_version}'),
-        'title': f'Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み版)',
+        'title': f'Windows {version}' + (f'・Android {apk[0]}' if apk else '') + ' (PR 取り込み)',
         'zip_tag': '' if changed else newest[0]['tag_name'], 'zip_name': '' if changed else f'shunti-IME-windows-{version}.zip',
         'apk_tag': apk[1] if apk else '', 'apk_name': apk[2] if apk and not android_changed else '',
     }
@@ -247,31 +247,31 @@ def main():
         return f'[{name}](https://github.com/{a.repo}/releases/download/{out["tag"]}/{name})'
 
     def row(side, name, new, how):
-        return f'| **{side}** | {link(name)} | {"新しい版" if new else "前の版と同じ"} | {how} |'
+        return f'| **{side}** | {link(name)} | {"新しいバージョン" if new else "前のバージョンと同じ"} | {how} |'
 
     lines = ['<!-- 更新の確認', *[f'- {s}' for s in shown], '-->']
     if last:
-        lines += ['## 前の版から変わったこと', '', *[f'- {kind} ({side}) {line(name, text)}' for side, kind, name, text in changes],
+        lines += ['## 前のバージョンから変わったこと', '', *[f'- {kind} ({side}) {line(name, text)}' for side, kind, name, text in changes],
                   *[f'- {t}' for t in whole],
                   *([] if whole or changes else ['- 細かい直しだけです (機能の追加はありません)']), '']
     lines += ['## ダウンロード', '', '| | ファイル | 中身 | 入れ方 |', '|---|---|---|---|',
               row('Windows', f'shunti-IME-windows-{version}.zip', changed, '展開して `install.bat` を実行')]
     if apk:
         lines += [row('Android', apk[2], android_changed, 'スマホで開いて入れる (Android 8.0 以降、64 ビット)')]
-    lines += ['', '## この版だけの機能', '',
-              f'[上流]({up}) の {base} ([`{sha[:7]}`]({up}/commit/{sha})) に、次の機能を足した非公式の版です。', '', *feature_table(own), '']
+    lines += ['', '## このフォークだけの機能', '',
+              f'[上流]({up}) の {base} ([`{sha[:7]}`]({up}/commit/{sha})) に、次の機能を足した非公式のバージョンです。', '', *feature_table(own), '']
     described = []
     for side, fs in own.items():
         described += [f'### {side} 版だけの機能', '', *([f'- {line(n, t)}' for _, n, t in fs] or ['- なし']), '']
     lines += folded('それぞれの機能の説明', described[:-1])
     if plan['included']:
         lines += folded(f'上流へ提案中の変更 ({len(plan["included"])} 件)', [f'- [{p["title"]}]({p["url"]})' for p in plan['included']])
-    how = ['### Windows', '', '- 設定画面の更新の確認は、この非公式版の新しい版を探します。',
+    how = ['### Windows', '', '- 設定画面の更新の確認は、このフォークの新しいバージョンを探します。',
            '- 一部のモデルと表は、上流の Windows 版の zip に入っているものをそのまま使っています。']
     if apk:
-        how += ['', '### Android', '', '- 入れた後に、アプリの「使い始める」の手順でキーボードを有効にします。', '- 前の版からは、そのまま上書きで入れられます。',
-                *(['- 1.4.1.5 までの版からは、署名の鍵が変わったので、一度消してから入れ直してください。ユーザー辞書は、先に書き出すか同期しておくと戻せます。'] if ver(apk[0]) > [1, 4, 1, 5] else []),
-                '- 上流の Android 版とは別のアプリとして入ります。上流版の設定・辞書・学習は引き継がれません。', '- インターネットの権限は持っていません。',
+        how += ['', '### Android', '', '- 入れた後に、アプリの「使い始める」の手順でキーボードを有効にします。', '- 前のバージョンからは、そのまま上書きで入れられます。',
+                *(['- 1.4.1.5 までのバージョンからは、署名の鍵が変わったので、一度消してから入れ直してください。ユーザー辞書は、先に書き出すか同期しておくと戻せます。'] if ver(apk[0]) > [1, 4, 1, 5] else []),
+                '- 上流の Android 版とは別のアプリとして入ります。そちらの設定・辞書・学習は引き継がれません。', '- インターネットの権限は持っていません。',
                 *([f'- APK の SHA-256: `{apk[3]}`'] if apk[3] else [])]
     lines += folded('入れるときの注意', how)
     lines += [key, *([android_key] if android_key else []), '']
