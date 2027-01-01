@@ -32,6 +32,14 @@ class JapaneseConverter(rawTable: Map<String, String>) {
 
     fun pending() = buffer
 
+    /** 打ちかけのローマ字の次に来るかなの 1 字目 (s → さしすせそっ)。打ちかけが無ければ空。予測の語を絞るのに使う */
+    fun nextKana(): String {
+        if (buffer.isEmpty()) return ""
+        val first = table.filterKeys { it.startsWith(buffer) }.values.mapNotNull { it.firstOrNull() }.toMutableSet()
+        if (buffer == "n") first.add('ん') else if (buffer.length == 1 && buffer[0] in CONSONANTS) first.add('っ')
+        return first.joinToString("")
+    }
+
     /** s がローマ字の綴りの頭になっているか (続けて打てば、かなになる) */
     fun isPrefix(s: String) = s in prefixes
 

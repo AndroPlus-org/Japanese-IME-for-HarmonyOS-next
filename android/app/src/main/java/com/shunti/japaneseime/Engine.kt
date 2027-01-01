@@ -19,7 +19,9 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
                  /** 1 位の候補の語ごとの品詞の左 ID (ends と同じ並び。PC 版の Conversion の words の lid)。分からなければ空 */
                  val lids: IntArray = IntArray(0),
                  /** 打ったとおりの読みでのいちばん良い経路のコスト (低いほど文として自然。別の読みの変換と比べるのに使う) */
-                 val cost: Double = 0.0)
+                 val cost: Double = 0.0,
+                 /** 1 位で打ち間違いを直した所 (読みの [始まり, 終わり) の並び)。直していなければ空 */
+                 val typoSpans: IntArray = IntArray(0))
 
     /** 文の中の語 (読み・表記・品詞の左 ID) */
     class PosWord(val reading: String, val surface: String, val lid: Int)
@@ -44,11 +46,12 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
             if (i <= 0) null else (s.substring(0, i).toIntOrNull() ?: 0) to s.substring(i + 1)
         }.filter { allowSlurs || slurs == null || !slurs.containsMatchIn(it.second) }
         val cands = raw.asSequence().filter { allowSlurs || slurs == null || !slurs.containsMatchIn(it) }.take(max).toList()
+        val spans = if (sugg.any { it.first == 8 }) nativeTypoSpans(handle) else IntArray(0)
         // 差別語で 1 位が落ちたときは区切りを使わない (区切りは元の 1 位のもの)
         val ok = raw.isNotEmpty() && cands.isNotEmpty() && cands[0] == raw[0]
         val n = if (ok) seg.size / 2 else 0
         return Result(cands, IntArray(n) { seg[2 * it] }, IntArray(n) { seg[2 * it + 1] }, sugg, paths, phraseEnds,
-            if (segPos.size == n) segPos else IntArray(0), cost)
+            if (segPos.size == n) segPos else IntArray(0), cost, spans)
     }
 
     /**
@@ -87,7 +90,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
                 continue
             }
             if (f.lid >= 0 && f.reading.length < 2) continue   // 1 字の語は品詞を決めて置けるときだけ (どの文脈でも安い 1 字の辺にしない)
-            var ok = nativeUserAddLike(handle, f.reading, f.surface, f.tmplReading, f.tmplSurface, bonus)
+            var ok = nativeUserAddLike(handle, f.reading, f.surface, f.tmplReading, f.tmplSurface, if (f.bonus >= 0) f.bonus else bonus)
             // 代表語がその語そのもの (学習で選んだ語) で辞書に無いときは、名詞の代表語で入れる (PC 版と同じ)
             if (ok == 0 && f.tmplReading == f.reading && f.tmplSurface == f.surface) ok = nativeUserAddLike(handle, f.reading, f.surface, "ねこ", "猫", bonus)
             n += ok
@@ -98,6 +101,33 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
     /** 予測: 読みが prefix で始まり、あと maxExtra 字までの辞書の語を、よく使う順に最大 max 個 (辞書を読むだけ。どのスレッドからでもよい) */
     fun complete(prefix: String, max: Int = 3, maxExtra: Int = 6): List<String> =
         if (handle == 0L || prefix.isEmpty()) emptyList() else nativeComplete(handle, prefix, maxExtra, max).toList()
+
+    /** 予測 (complete と同じ)。next = 次に来るかなの候補 (打ちかけのローマ字から。空なら絞らない)。作品名ばかりの語は出さない */
+    fun completeNext(prefix: String, next: String, max: Int, maxExtra: Int = 6): List<String> =
+        if (handle == 0L || prefix.isEmpty()) emptyList()
+        else nativeCompleteNext(handle, prefix, next, maxExtra, max).filter { allowSlurs || slurs == null || !slurs.containsMatchIn(it) }
+
+    /** prefix で始まる同じ読みで、a と b の両方を書けるか (辞書を読むだけ。どのスレッドからでもよい) */
+    fun sameReading(prefix: String, a: String, b: String): Boolean =
+        handle != 0L && prefix.isNotEmpty() && a.isNotEmpty() && b.isNotEmpty() && nativeSameReading(handle, prefix, a, b)
+
+    /** 表記の読み。分からなければ空。convert と同じスレッドで呼ぶ */
+    fun readingOf(text: String): String = if (handle == 0L || text.isEmpty()) "" else nativeReadingOf(handle, text)
+
+    /** 表記 1 語の読みを、prefix で始まる読みの中から (readingOf より速い)。無ければ空 */
+    fun wordReading(prefix: String, word: String): String =
+        if (handle == 0L || prefix.isEmpty() || word.isEmpty()) "" else nativeWordReading(handle, prefix, word)
+
+    /** 打ち間違いを直さない変換の 1 位。convert と同じスレッドで呼ぶ */
+    fun convertAsTyped(ctx: String, kana: String): String {
+        if (handle == 0L) return kana
+        nativeSetTypo(handle, false)
+        try {
+            return convert(ctx, kana, 1).firstOrNull() ?: kana
+        } finally {
+            nativeSetTypo(handle, true)
+        }
+    }
 
     /** 綴り (小文字) の辞書の英字の語の書き方。無ければ空 (辞書を読むだけ。どのスレッドからでもよい) */
     fun latinWord(key: String): String = if (handle == 0L || key.isEmpty()) "" else nativeLatinWord(handle, key)
@@ -178,6 +208,12 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         @JvmStatic private external fun nativePhraseEnds(h: Long, kana: String, top: String): IntArray
         @JvmStatic private external fun nativeUserClear(h: Long)
         @JvmStatic private external fun nativeComplete(h: Long, prefix: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeCompleteNext(h: Long, prefix: String, next: String, maxExtra: Int, maxOut: Int): Array<String>
+        @JvmStatic private external fun nativeSameReading(h: Long, prefix: String, a: String, b: String): Boolean
+        @JvmStatic private external fun nativeReadingOf(h: Long, text: String): String
+        @JvmStatic private external fun nativeWordReading(h: Long, prefix: String, word: String): String
+        @JvmStatic private external fun nativeTypoSpans(h: Long): IntArray
+        @JvmStatic private external fun nativeSetTypo(h: Long, on: Boolean)
         @JvmStatic private external fun nativeLastCost(h: Long): Double
         @JvmStatic private external fun nativeLatinWord(h: Long, key: String): String
         @JvmStatic private external fun nativeHasWord(h: Long, reading: String, surface: String): Boolean

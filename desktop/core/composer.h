@@ -137,6 +137,7 @@ class Composer {
 public:
     static inline bool proof_ranuki = false;     // 校正で「ら抜き」も出す (フォークだけの設定。Core::apply が入れる)
     static inline bool doubtful_first = false;   // 空白で変換したら、自信の低い文節から直す (フォークだけの設定。Core::apply が入れる)
+    static inline bool often_sentences = false;  // 何度も確定した文を、頭の読みから出す (フォークだけの設定。Core::apply が入れる)
     static constexpr float DOUBT = 0.95f;       // 自信がこれより低い文節が無ければ、今までどおり先頭
     static inline int PAGE = 9;         // 候補の窓の 1 ページの数 (1〜9 で選ぶ。詳細設定で 5〜9)
     static constexpr size_t KEEP = 8;        // 前の方を固定するとき、固定せずに残す末尾の字数の最小 (スマホ版と同じ)
@@ -271,6 +272,8 @@ private:
         std::vector<int> sugg_kinds;
         std::vector<std::pair<u16, u16>> proof_notes;
         u16 typo_top;
+        u16 fixed_r;             // 打ち間違いを直した文節の、直した読み (自立語だけでなく文節の全体。空なら直していない)
+        std::vector<std::pair<u16, u16>> others;   // 再変換で、別の読みから足した候補 (表記, 読み)
     };
 
     void start_input();
@@ -376,6 +379,25 @@ private:
     bool live_stale() const;
     void after_input(bool typed);
     void rebuild_view();
+
+    // ---- フォークだけの機能 (composer_fork.inc)
+    bool typed_address() const;                       // 打ったキーが URL・メールアドレス
+    void add_typed_forms(std::vector<u16>& cands);    // 打ったとおりの URL・メールアドレス、式の答え
+    bool same_word(const u16& prefix, const u16& a, const u16& b) const;   // 同じ語の書き方違い (ごめんなさい・ゴメンナサイ)。prefix = 読みの頭
+    bool same_pred(const u16& a, const u16& b) const;                      // 予測の候補どうし (文の途中の予測は最後の語で比べる)
+    bool latin_entry(const u16& reading) const;       // 英字の読みで登録した語があるか
+    void add_latin_forms(std::vector<UserDict::Form>& forms) const;   // 英字の読みの登録語を、ローマ字でかなになった形でも引けるように
+    void add_typo_preds(std::vector<u16>& cands, const std::vector<u16>& next);   // 打ち間違いを直した読みの続き
+    bool split_corrected();                           // 打ち間違いを直した文を文節に分けて変換に入る
+    void add_fixed_cands(Seg& s, size_t i, std::vector<u16>& list);
+    void merge_dates(std::vector<Seg>& segs) const;   // 12月|25日 を 1 つの文節に
+    void prefer_inflected(Seg& s, size_t i, std::vector<u16>& list);   // 活用のつながる候補を前に
+    std::vector<u16> other_readings(const u16& text, const u16& reading, const u16& left) const;
+    std::vector<u16> word_readings(const u16& text, const std::vector<u16>& rs, const u16& left, bool top_first) const;
+    void add_other_readings(Seg& s, size_t i, std::vector<u16>& list);
+    void note_date_use(const u16& picked);            // 選んだ日付の形を覚える
+    std::vector<u16> typo_preds_;                     // 候補に足した、直した読みの続き
+    std::vector<u16> calc_cands_;                     // 候補に足した式の答え
 
     Converter* conv_;
     Learning* learning_;

@@ -298,16 +298,51 @@ const OffsetEntry YEAR_OFFSETS[] = {
     {u"ことし", 0}, {u"こんねん", 0},
     {u"らいねん", 1}, {u"みょうねん", 1},
     {u"きょねん", -1}, {u"さくねん", -1}, {u"さらいねん", 2},
+    {u"おととし", -2}, {u"いっさくねん", -2},
 };
-const OffsetEntry MONTH_OFFSETS[] = {{u"こんげつ", 0}, {u"らいげつ", 1}, {u"せんげつ", -1}};
-const OffsetEntry WEEKDAY_WEEKS[] = {{u"さらいしゅう", 2}, {u"らいしゅう", 1}, {u"こんしゅう", 0}, {u"せんしゅう", -1}};
-const OffsetEntry WEEK_RANGES[] = {{u"らいしゅう", 1}, {u"こんしゅう", 0}, {u"せんしゅう", -1}};
+const OffsetEntry MONTH_OFFSETS[] = {{u"こんげつ", 0}, {u"らいげつ", 1}, {u"せんげつ", -1},
+    {u"さらいげつ", 2}, {u"せんせんげつ", -2},
+};
+const OffsetEntry WEEKDAY_WEEKS[] = {{u"さらいしゅう", 2}, {u"らいしゅう", 1}, {u"こんしゅう", 0}, {u"せんしゅう", -1},
+    {u"せんせんしゅう", -2},
+};
+const OffsetEntry WEEK_RANGES[] = {{u"らいしゅう", 1}, {u"こんしゅう", 0}, {u"せんしゅう", -1},
+    {u"さらいしゅう", 2}, {u"せんせんしゅう", -2},
+};
 const char16_t* TIME_READINGS[] = {u"いま", u"げんざい", u"ただいま"};
 
 bool find_offset(const OffsetEntry* t, size_t n, const u16& s, int& off) {
     for (size_t i = 0; i < n; i++)
         if (s == t[i].k) { off = t[i].off; return true; }
     return false;
+}
+
+// 年の無い日付の年: 今日にいちばん近い年 (同じ近さなら先の方)。other = その次に近い年
+int nearest_year(int64_t today, int y, int m, int d, int& other) {
+    int best = 0;
+    int64_t bd = 0, od = 0;
+    other = 0;
+    for (int k : {y, y + 1, y - 1}) {
+        if (d > days_in_month(k, m)) continue;
+        const int64_t diff = days_from_civil(k, m, d) - today, a = diff < 0 ? -diff : diff;
+        if (!best || a < bd) { other = best; od = bd; best = k; bd = a; }
+        else if (!other || a < od) { other = k; od = a; }
+    }
+    return best;
+}
+
+// 12:30 → 12時30分・午後0時30分。時刻でなければ空
+std::vector<u16> clock_forms(const u16& r) {
+    const size_t c = r.find_first_of(u":：");
+    int64_t h, m;
+    if (c == u16::npos || c == 0 || c > 2 || r.size() != c + 3 || !parse_number_seg(r.substr(0, c), h) || !parse_number_seg(r.substr(c + 1), m)) return {};
+    for (char16_t x : r) if ((x >= 0x3041 && x <= 0x3096)) return {};
+    if (h > 24 || m > 59 || (h == 24 && m > 0)) return {};
+    const u16 mm = m == 0 ? u16() : num(m) + u"分";
+    std::vector<u16> out{num(h) + u"時" + mm};
+    if (h < 24) out.push_back(u16(h < 12 ? u"午前" : u"午後") + num(h % 12) + u"時" + mm);
+    if (m == 30) out.push_back(num(h) + u"時半");
+    return out;
 }
 
 // <数>がつ<数>にち [<数>ねん 付きも]。曜日のついた日付の読み
@@ -511,9 +546,9 @@ std::vector<u16> datetime_predict(const u16& reading, std::time_t now) {
             if (hy) { yy = v[0]; mm = v[1]; dd = v[2]; } else { mm = v[0]; dd = v[1]; }
             if (hy && yy < 100) yy += 2000;
             if (mm >= 1 && mm <= 12 && dd >= 1 && (!hy || (yy >= 1900 && yy <= 2100))) {
-                int year = hy ? yy : y;
-                if (!hy && today - days_from_civil(year, mm, dd) >= 60) year = y + 1;
-                if (dd <= days_in_month(year, mm)) return date_forms(days_from_civil(year, mm, dd));
+                int other = 0;
+                const int year = hy ? yy : nearest_year(today, y, mm, dd, other);
+                if (year && dd <= days_in_month(year, mm)) return date_forms(days_from_civil(year, mm, dd));
             }
         }
     }
@@ -521,6 +556,7 @@ std::vector<u16> datetime_predict(const u16& reading, std::time_t now) {
         std::vector<u16> nf = number_forms(reading);
         if (!nf.empty()) return nf;
     }
+    if (std::vector<u16> cf = clock_forms(reading); !cf.empty()) return cf;
     int off;
     if (find_offset(DAY_OFFSETS, sizeof(DAY_OFFSETS) / sizeof(DAY_OFFSETS[0]), reading, off)) return date_forms(today + off);
     if (find_offset(YEAR_OFFSETS, sizeof(YEAR_OFFSETS) / sizeof(YEAR_OFFSETS[0]), reading, off)) return year_offset_forms(y + off);
@@ -558,10 +594,14 @@ std::vector<u16> datetime_predict(const u16& reading, std::time_t now) {
         int yv, mv, dv;
         bool hy;
         if (parse_month_day(reading, yv, mv, dv, hy)) {
-            int year = hy ? yv : y;
-            if (!hy && today - days_from_civil(year, mv, dv) >= 60) year = y + 1;
-            if (dv > days_in_month(year, mv)) return {};
-            return date_dow_forms(year, mv, dv);
+            int other = 0;
+            const int year = hy ? yv : nearest_year(today, y, mv, dv, other);
+            if (!year || dv > days_in_month(year, mv)) return {};
+            std::vector<u16> out = date_dow_forms(year, mv, dv);
+            if (other)   // その次に近い年の曜日も (12月25日(土) の後ろに)
+                for (auto& f : date_dow_forms(other, mv, dv))
+                    if (f.find(u'年') != u16::npos) out.push_back(f);
+            return out;
         }
     }
     // <数>ねん (西暦 -> 和暦) / れいわ<数>ねん … (和暦 -> 西暦)
@@ -587,6 +627,20 @@ std::vector<u16> datetime_predict(const u16& reading, std::time_t now) {
         }
     }
     return {};
+}
+
+bool is_date_reading(const u16& reading) {
+    int y, m, d;
+    bool hy;
+    if (parse_month_day(reading, y, m, d, hy)) return true;
+    if (!ends_with(reading, u"ねん")) return false;
+    for (auto* era : {u"れいわ", u"へいせい", u"しょうわ"}) {
+        if (!starts_with(reading, 0, era)) continue;
+        const u16 n = reading.substr(clen(era), reading.size() - clen(era) - 2);
+        int64_t v;
+        return n == u"がん" || (parse_number_seg(n, v) && v >= 1 && v <= 99);
+    }
+    return false;
 }
 
 }  // namespace shunti
