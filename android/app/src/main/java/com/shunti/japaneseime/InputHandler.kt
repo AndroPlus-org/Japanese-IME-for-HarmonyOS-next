@@ -180,8 +180,10 @@ class InputHandler(
     // kind: 0 入れた・1 消した・2 カーソルを動かした (at = 動かす前の位置)。t は続けて消した分をまとめるための時刻
     private class HostOp(val kind: Int, var text: String, var at: Int, var t: Long = System.currentTimeMillis()) {
         var learn: Learning.Undo? = null   // この確定で学習に足す前の値 (取消で戻す)
+        var typed: CommitUndo? = null      // 変換の確定なら、打ったもの (取消で変換中に戻す)
     }
     private val hostUndoStack = ArrayList<HostOp>()
+    private var revived: String? = null   // 取消キーで確定から戻した読み (もう一度押すと消す)
 
     init {
         UnknownWordLearner.hasWord = { r, s -> host.ai?.hasWord(r, s) ?: false }
@@ -652,6 +654,7 @@ class InputHandler(
             keysValid = true
             alphaRun = false
             predictions = emptyList()
+            revived = null
         }
     }
 
@@ -905,7 +908,7 @@ class InputHandler(
             resetComposition()
             return
         }
-        if (composingText.isNotEmpty()) {
+        if (composingText.isNotEmpty()) keepTyped(composingText) {
             insertLearned(if (confirm && !privateField && !(settings.liveDisplay && staysKana())) learning.confirmKana(composingText, ctx) else null, composingText, composingText)
         }
         endUnknownWordRun()
@@ -967,7 +970,7 @@ class InputHandler(
         val (_, tail) = splitAtConversionEnd(composingText)
         val keep = privateField
         privateField = true
-        insertText(text, raw = true)
+        keepTyped(conversionTarget()) { insertText(text, raw = true) }
         privateField = keep
         SentenceFlow.reset()
         ctx += text
@@ -987,7 +990,7 @@ class InputHandler(
         // 気分の絵文字・顔文字 (6) は絵文字だけが来る: いま見えている 1 位の後ろに足す
         val text = if (sg.first == 6) (candidates.firstOrNull() ?: "") + sg.second else sg.second
         val (_, tail) = splitAtConversionEnd(composingText)
-        insertText(text)
+        keepTyped(conversionTarget()) { insertText(text) }
         ctx += text
         suggestions = emptyList()
         if (tail.isNotEmpty()) {
@@ -1125,7 +1128,7 @@ class InputHandler(
         if (!privateField && tail.isEmpty() && text !in completions) SentenceFlow.noteSentence(reading, text)
         val undo = if (nonLearning) null else learnCommit(reading, text)
         if (!nonLearning) observeUnknownWord(reading, text)
-        insertLearned(undo, text, if (tail.isEmpty()) reading else null)
+        keepTyped(typed) { insertLearned(undo, text, if (tail.isEmpty()) reading else null) }
         if (!privateField && text !in completions) host.ai?.aiLearn(ctx, reading, text)   // AI学習 (設定でオンのときだけ学ぶ)。語の続きや打ったとおりの形は、読みと合わないので渡さない
         ctx += text
         if (tail.isNotEmpty()) {
@@ -1138,7 +1141,7 @@ class InputHandler(
 
     private fun commitPending() {
         flushRomaji()
-        if (composingText.isNotEmpty()) insertText(composingText)
+        if (composingText.isNotEmpty()) keepTyped(composingText) { insertText(composingText) }
         resetComposition()
     }
 
@@ -1245,6 +1248,7 @@ class InputHandler(
 
     /** 変換範囲を縮めて確定したときの残りを、続けて変換できる状態にする */
     private fun continueWithTail(tail: String) {
+        revived = null
         composingUndoStack.clear()
         composingText = tail
         conversionEnd = 0
@@ -1258,6 +1262,7 @@ class InputHandler(
         // 速く打つと、ここに来るまでに入力がもう進んでいる。固定した読みが頭に残っていれば確定してよい
         if (fk.isEmpty() || !composingText.startsWith(fk) || !target.startsWith(fk) || isRangeShrunk()) return
         if (inputState != InputState.COMPOSING) return
+        if (composingText == revived) return   // 取消キーで戻した文は、選び直している途中なので確定しない
         // 確定した文節も数える (PC の固定した文節と同じ。学習のある読みだけ)
         var left = ctx
         val chunks = host.ai?.frozenChunks().orEmpty()
@@ -1292,6 +1297,7 @@ class InputHandler(
         fieldHadComposing = false
         composingUndoStack.clear()
         composingText = ""
+        revived = null
         composingWatermark = ""
         conversionEnd = 0
         candidates = emptyList()
@@ -1684,7 +1690,7 @@ class InputHandler(
             for (i in bSegs.indices) bunsetsuHeadTail(i).let { (h, t) -> noteDateUse(h, bChosen[i].removeSuffix(t)) }
             SentenceFlow.noteSentence(reading, text)
         }
-        insertLearned(if (privateField) null else learning.undoOf(done), text, reading)
+        keepTyped(reading) { insertLearned(if (privateField) null else learning.undoOf(done), text, reading) }
         if (!privateField) host.ai?.aiLearn(ctx, reading, text)
         ctx += text
         resetComposition()
@@ -1738,12 +1744,17 @@ class InputHandler(
     // ---------------------------------------------------------------- 取消
     /**
      * 取消キー。入力中ならその場で 1 文字ずつ戻す。確定済みなら、入力欄への直前の操作 (入れた・消した) を
-     * 起きた位置まで戻って取り消す (本当の元に戻すと同じ順序で遡る)
+     * 起きた位置まで戻って取り消す (本当の元に戻すと同じ順序で遡る)。変換の確定は、消さずに変換中へ戻す (CommitUndo)。
+     * 戻した読みのままもう一度押すと消えて、次はその前の操作へ進む
      */
     fun undoLastDeletion() {
         if (dropIfTaken()) return
         dismissPendingInferred()
         if (inputState != InputState.IDLE) {
+            if (inputState == InputState.COMPOSING && composingUndoStack.isEmpty() && composingText == revived && romaji.pending().isEmpty()) {
+                resetComposition()
+                return
+            }
             val ch = composingUndoStack.removeLastOrNull() ?: return
             if (inputState == InputState.BUNSETSU) leaveBunsetsu()
             if (inputState == InputState.SELECTING) inputState = InputState.COMPOSING   // 候補を確定せず、読みへ戻す
@@ -1765,12 +1776,37 @@ class InputHandler(
                 // その確定で覚えたことも戻す (PC と同じ)。節が閉じて数えた文の流れは戻らない
                 op.learn?.let { learning.restore(it); saveLearningSoon() }
                 SentenceFlow.backspace(op.text.length)
+                if (!pendingEditActive) op.typed?.let { revive(it) }   // 覚える語の欄を直している間は、そちらに入ってしまうので戻さない
             }
         } else {
             ic.setSelection(op.at, op.at)
             ic.commitText(op.text, 1)
         }
         ic.endBatchEdit()
+    }
+
+    /** insert で入れる字が、打った読み reading の確定だと控える (取消キーで変換中に戻すため) */
+    private inline fun keepTyped(reading: String, insert: () -> Unit) {
+        val last = hostUndoStack.lastOrNull()
+        val typed = CommitUndo(reading, if (keysValid) rawKeys.toString() else null, touchAlts.toList())
+        insert()
+        hostUndoStack.lastOrNull()?.takeIf { it !== last }?.typed = typed
+    }
+
+    /** 確定した字を消した所で、打った読みの変換中に戻す */
+    private fun revive(t: CommitUndo) {
+        beginIfIdle()
+        composingUndoStack.clear()   // 前に消した字は、この読みの続きではない
+        composingText = t.reading
+        keysValid = t.keysFit(JapaneseConverter(tables.ROMAJI_TABLE))
+        if (keysValid) {
+            rawKeys.append(t.keys)
+            touchAlts.addAll(t.touch)
+        }
+        conversionEnd = 0
+        inputState = InputState.COMPOSING
+        revived = t.reading
+        updateCandidates()
     }
 
     // ---------------------------------------------------------------- 入力欄への出力
