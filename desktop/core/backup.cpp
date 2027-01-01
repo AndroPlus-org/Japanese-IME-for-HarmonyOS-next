@@ -18,6 +18,7 @@ using Files = std::vector<std::pair<std::string, std::string>>;   // 名前・�
 struct Fixed { const char* name; unsigned part; };
 const Fixed FIXED[] = {
     {"settings.json", BACKUP_SETTINGS}, {"romaji.tsv", BACKUP_SETTINGS}, {"clip_rules.json", BACKUP_SETTINGS},
+    {"shunti.conf", BACKUP_SETTINGS},   // Linux 版の設定 (Fcitx5 の形。linux/src/extra_ui.cpp が出し入れする)
     {"userdict.json", BACKUP_DICT},
     {"learned.json", BACKUP_LEARN}, {"style.json", BACKUP_LEARN}, {"flow.tsv", BACKUP_LEARN}, {"unknown_words.json", BACKUP_LEARN},
     {"voice_learn.tsv", BACKUP_LEARN},

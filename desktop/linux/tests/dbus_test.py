@@ -17,6 +17,8 @@ import dbus
 import dbus.mainloop.glib
 from gi.repository import GLib
 
+from fcitx_case import make_profile
+
 # Fcitx5 の CapabilityFlag
 PREEDIT = 1 << 1
 FORMATTED_PREEDIT = 1 << 4
@@ -40,6 +42,8 @@ def main():
     # 学習・ユーザー辞書は使い捨てのフォルダに (使っている人の学習を汚さない・前回の試験の学習に左右されない)
     env = dict(os.environ, XDG_DATA_HOME=tempfile.mkdtemp(prefix='shunti-test-'))
     os.makedirs(os.path.join(env['XDG_DATA_HOME'], 'shunti-ime'))
+    env['XDG_CONFIG_HOME'] = tempfile.mkdtemp(prefix='shunti-conf-')   # fcitx5 の設定も使い捨てに
+    make_profile(env['XDG_CONFIG_HOME'])
     with open(os.path.join(env['XDG_DATA_HOME'], 'shunti-ime', 'userdict.json'), 'w', encoding='utf-8') as f:
         f.write('[{"r":"ぞりちゃん","w":"ゾリ茶ん","p":"person","g":""}]')
     # クリップボードの履歴 (試験ではクリップボードの機能を切るので、残っている履歴だけを出す)
@@ -66,7 +70,7 @@ def main():
         ui['preedit'] = ''.join(str(t) for t, _ in preedit)
 
     def on_ui(preedit, cursor, aux_up, aux_down, cands, index, *_):
-        ui['cands'] = [str(c) for _, c in cands]
+        ui['cands'] = [str(c).split('  ')[0] for _, c in cands]   # 候補の後ろの「全角」「半角」などの表示は除く
         ui['index'] = int(index)
 
     bus.add_signal_receiver(on_commit, 'CommitString', 'org.fcitx.Fcitx.InputContext1', path=path)
@@ -185,6 +189,7 @@ def main():
     fc.terminate()
     fc.wait()
     shutil.rmtree(env['XDG_DATA_HOME'], ignore_errors=True)
+    shutil.rmtree(env['XDG_CONFIG_HOME'], ignore_errors=True)
     print('\n%d FAILED' % failures if failures else '\nall ok')
     return 1 if failures else 0
 

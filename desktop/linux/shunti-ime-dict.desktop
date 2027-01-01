@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=shunti IME のユーザー辞書
-Name[en]=shunti IME User Dictionary
-Comment=shunti IME の単語の登録・パックの管理・取り込みと書き出し
+Name=SPlus IME のユーザー辞書
+Name[en]=SPlus IME User Dictionary
+Comment=SPlus IME の単語の登録・パックの管理・取り込みと書き出し
 Exec=shunti-ime-dict
 Icon=shunti-ime
 Terminal=false

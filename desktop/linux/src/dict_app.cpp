@@ -29,10 +29,12 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 
 #include "../../core/store.h"
 #include "../../core/text.h"
+#include "extra_ui.h"
 
 namespace fs = std::filesystem;
 using namespace shunti;
@@ -72,7 +74,7 @@ struct View { enum Kind { All, Loose, Pack, Extra } kind = All; std::string name
 class DictWindow : public QWidget {
 public:
     DictWindow() : dict_(user_dir() / "userdict.json") {
-        setWindowTitle("shunti IME のユーザー辞書");
+        setWindowTitle("SPlus IME のユーザー辞書");
         resize(900, 600);
         dict_.refresh();
 
@@ -89,6 +91,8 @@ public:
         left->addWidget(renameBtn_);
         left->addWidget(deleteBtn_);
         left->addWidget(openExtra);
+        auto* sync = new QPushButton("ほかの端末と同期…");
+        left->addWidget(sync);
         auto* leftW = new QWidget;
         leftW->setLayout(left);
 
@@ -151,6 +155,11 @@ public:
             fs::create_directories(dict_.extra_dir(), ec);
             QDesktopServices::openUrl(QUrl::fromLocalFile(q(dict_.extra_dir().string())));
         });
+        connect(sync, &QPushButton::clicked, this, [this] {
+            std::unique_ptr<QDialog> d(fx::make_sync_dialog(this));
+            d->exec();
+            fillPacks();
+        });
         connect(addBtn, &QPushButton::clicked, this, [this] { addWord(); });
         connect(word_, &QLineEdit::returnPressed, this, [this] { addWord(); });
         connect(search_, &QLineEdit::textChanged, this, [this] { fillTable(); });
@@ -160,6 +169,12 @@ public:
         connect(exportBtn, &QPushButton::clicked, this, [this] { exportFile(); });
         connect(table_, &QTableWidget::itemSelectionChanged, this, [this] { updateButtons(); });
         fillPacks();
+    }
+
+    // 単語の登録から開いた: 選んでいた文字を単語の欄に入れて、読みを打つだけにする (--word)
+    void startWord(const QString& word) {
+        word_->setText(word.simplified());
+        reading_->setFocus();
     }
 
 private:
@@ -414,10 +429,21 @@ private:
 }  // namespace
 
 int main(int argc, char** argv) {
+    // 画面の要らない使い方 (端末・試験から)
+    if (argc == 3 && std::string(argv[1]) == "--export") return fx::export_settings(argv[2]) ? 0 : 1;
+    if (argc == 3 && std::string(argv[1]) == "--import") return fx::import_settings(argv[2]) ? 0 : 1;
     QApplication app(argc, argv);
     QApplication::setApplicationName("shunti-ime-dict");
     QApplication::setDesktopFileName("shunti-ime-dict");
-    DictWindow w;
+    const QStringList args = QApplication::arguments();
+    const QString mode = args.value(1);
+    std::unique_ptr<QWidget> win;
+    if (mode == "--sync") win.reset(fx::make_sync_dialog(nullptr));
+    else if (mode == "--backup") win.reset(fx::make_backup_dialog(nullptr));
+    else if (mode == "--clip-rules") win.reset(fx::make_clip_rules_dialog(nullptr));
+    else win = std::make_unique<DictWindow>();
+    if (mode == "--word") static_cast<DictWindow*>(win.get())->startWord(args.value(2));
+    QWidget& w = *win;
     w.show();
     // 試験用: SHUNTI_DICT_SHOT=画像のパス で、開いた画面を画像に撮って終わる (画面なしの環境で見た目を確かめる)
     if (const char* shot = getenv("SHUNTI_DICT_SHOT")) {

@@ -1,13 +1,13 @@
-# shunti IME (Linux 版) トライアル
+# SPlus IME (Linux 版) トライアル
 
 shuntelligence でかな漢字変換をする日本語入力です。Windows 版と同じ変換 (同じ AI・同じ入力の決まり) を、Linux の入力の仕組み **Fcitx5** の上で動かします。変換はすべてこのパソコンの中で行い、打った文字をインターネットに送ることはありません (通信する機能を持っていません)。
 
 ## 入れ方 (Ubuntu・Debian など)
 
-[GitHub の Releases](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_0.4.0_amd64.deb` を入手して、端末 (ターミナル) で:
+[GitHub の Releases](https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_1.0.4.1_amd64.deb` を入手して、端末 (ターミナル) で:
 
 ```bash
-sudo apt install ./fcitx5-shunti_0.4.0_amd64.deb
+sudo apt install ./fcitx5-shunti_1.0.4.1_amd64.deb
 ```
 
 Fcitx5 が入っていなければ一緒に入ります。Ubuntu 24.04 以降・Debian 13 以降 (64 ビットの Intel・AMD。Fcitx5 5.1 以上) で動きます。
@@ -22,11 +22,11 @@ im-config -n fcitx5
 
 そのあと一度ログアウトして入り直します。すでに Fcitx5 を使っている人は、代わりに `fcitx5 -r` で Fcitx5 を読み直すだけで大丈夫です。
 
-### shunti IME を足す
+### SPlus IME を足す
 
 1. アプリの一覧から「Fcitx5 設定」(`fcitx5-configtool`) を開く
-2. 右側の一覧で「現在の言語のみ表示」のチェックを外し、「shunti IME」を探して左の一覧へ足す
-3. **Ctrl + スペース** (または 半角/全角 キー) で shunti IME に切り替える
+2. 右側の一覧で「現在の言語のみ表示」のチェックを外し、「SPlus IME」を探して左の一覧へ足す
+3. **Ctrl + スペース** (または 半角/全角 キー) で SPlus IME に切り替える
 
 ## 使い方
 
@@ -43,7 +43,7 @@ im-config -n fcitx5
 
 ## 設定
 
-「Fcitx5 設定」→ 入力メソッド で、左の一覧の shunti IME を選んで「設定」から:
+「Fcitx5 設定」→ 入力メソッド で、左の一覧の SPlus IME を選んで「設定」から:
 
 - 打っている間も候補を出す
 - 入力中の文字も変換して表示する (ライブ変換。最初はオフ)
@@ -54,10 +54,21 @@ im-config -n fcitx5
 - 句読点 (、。！？) を打ったら確定する (最初はオフ)
 - AI学習を使う (最初はオフ。確定した文から、この PC の中で変換を育てる)
 - 変換モデル (軽量 XS5: メモリの少ない PC 向け / 標準 S8: より高精度)
+- 変換中に、選んでいる候補の意味を表示する
+- コピーした URL の追跡用の部分などを、自動で書き換える (最初はオフ。規則は「クリップボードの書き換えの規則」で変える。`wl-clipboard` か `xclip` を使う)
+
+次の 4 つは、同じ画面のボタンから開きます。
+
+- **くわしい設定**: 打ち間違いの直しの強さ、間違っていそうな文節から変えるか、何度も打つ文、ライブ変換での短い言葉、半角で入れる記号、日付の候補の形、近くの駅・市区町村
+- **ショートカットキー**: 24 の操作のキー。最初は Windows 版の MS-IME 型と同じ (確定した直後の Ctrl+Backspace で、変換中に戻る など)
+- **ほかの端末と辞書を同期する**: Google ドライブなどのフォルダに置いたファイルで、ユーザー辞書をそろえる (最初はオフ)。ファイルを送り届けるのは、そのフォルダを同期するアプリ
+- **設定を書き出す・読み込む**: 設定・ユーザー辞書・学習を 1 つのファイルにする
+
+近くの駅・市区町村は、場所の名前 (横浜駅 など) を書くか、空のままにして位置情報から調べます。位置情報は GeoClue (`geoclue-2.0`) から受け取り、保存も送信もしません。位置情報を使えるかどうかは、デスクトップの設定 (GNOME なら「プライバシー」の「位置情報」) で決まります。
 
 ### ユーザー辞書
 
-`~/.local/share/shunti-ime/userdict.json` に書きます (Linux 版には登録の画面がまだありません)。書き換えると次の変換から使われます。
+設定の「ユーザー辞書を編集する」か、アプリの一覧の「SPlus IME のユーザー辞書」で登録します。中身は `~/.local/share/shunti-ime/userdict.json` にあり、直接書き換えても、次の変換から使われます。
 
 ```json
 [
@@ -85,7 +96,7 @@ sudo apt remove fcitx5-shunti
 
 ## ソースからビルドする
 
-Fcitx5 の開発用ファイルと CMake が要ります (Ubuntu なら `sudo apt install fcitx5-modules-dev libfcitx5core-dev cmake g++`)。リポジトリの一番上で:
+Fcitx5 と Qt 6 の開発用ファイルと CMake が要ります (Ubuntu なら `sudo apt install fcitx5-modules-dev libfcitx5core-dev qt6-base-dev cmake g++`。試験には `fcitx5 dbus python3-dbus python3-gi` も)。リポジトリの一番上で:
 
 ```bash
 # 辞書とモデル (entry/src/main/resources/rawfile/kkc_*.bin)
@@ -100,10 +111,12 @@ cd build-linux && cpack -G DEB
 
 # 試験: Fcitx5 を画面なしで起動して、アプリと同じやり方 (DBus) でキーを送る
 dbus-run-session -- python3 desktop/linux/tests/dbus_test.py
+dbus-run-session -- python3 desktop/linux/tests/dbus_layout_test.py
+dbus-run-session -- python3 desktop/linux/tests/dbus_features_test.py
 ```
 
 ## ライセンス
 
 アプリのコードは MIT、AI のモデル (shuntelligence) は MIT、辞書 (shuntorge) は Wikipedia 日本語版と JMdict 由来の語を含むためファイル全体が CC BY-SA 4.0 です (mozc (BSD-3-Clause) なども含みます)。入れたあとは `/usr/share/doc/fcitx5-shunti/copyright` にあります。
 
-不具合や要望は https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/issues へ。
+不具合や要望は https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/issues へ。

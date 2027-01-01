@@ -9,6 +9,7 @@
 #include <fcitx/inputmethodengine.h>
 #include <fcitx/instance.h>
 #include <fcitx/addoninstance.h>
+#include <functional>
 #include <fcitx-config/option.h>
 
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <string>
 #include <fcitx-utils/event.h>
 #include <memory>
+#include <mutex>
 
 #include "../../core/composer.h"
 #include "../../core/converter.h"
@@ -23,6 +25,11 @@
 #include "../../core/layout_import.h"
 #include "../../core/settings.h"
 #include "../../core/store.h"
+#include "../../core/clip_rules.h"
+#include "../../core/meanings.h"
+#include "../../core/near_places.h"
+#include "more_config.h"
+#include "services.h"
 
 namespace shunti {
 namespace fx {
@@ -57,6 +64,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<int, fcitx::IntConstrain> pageSize{this, "PageSize", "1 ページに出す候補の数", 9, fcitx::IntConstrain(5, 9)};
     fcitx::Option<bool> rephrase{this, "Rephrase", "言い換えの候補を出す", true};
     fcitx::Option<bool> proofread{this, "Proofread", "校正の候補を出す (二重敬語・慣用句の誤りなど)", true};
+    fcitx::Option<bool> showMeaning{this, "ShowMeaning", "変換中に、選んでいる候補の意味を表示する", true};
     fcitx::Option<bool> englishPredict{this, "EnglishPredict", "英単語の続きを予測する (Git → GitHub)", true};
     fcitx::Option<bool> privateMode{this, "PrivateMode", "プライベートモード (学習しない)", false};
     fcitx::ExternalOption openUserDict{this, "OpenUserDict", "ユーザー辞書を編集する", "shunti-ime-dict"};
@@ -67,7 +75,15 @@ FCITX_CONFIGURATION(
     fcitx::Option<ModelSize> model{this, "ModelSize", "変換モデル (軽量はメモリの少ない PC 向け)", ModelSize::Standard};
     fcitx::Option<bool> clipHistory{this, "ClipHistory", "クリップボードの履歴を残す", true};
     fcitx::KeyListOption clipKey{this, "ClipHistoryKey", "クリップボードの履歴を開くキー",
-                                 {fcitx::Key("Control+Alt+V")}, fcitx::KeyListConstrain()};);
+                                 {fcitx::Key("Control+Alt+V")}, fcitx::KeyListConstrain()};
+    fcitx::Option<bool> clipRewrite{this, "ClipRewrite", "コピーした URL の追跡用の部分などを、自動で書き換える", false};
+    fcitx::ExternalOption openClipRules{this, "OpenClipRules", "クリップボードの書き換えの規則", "shunti-ime-dict --clip-rules"};
+    fcitx::SubConfigOption openMore{this, "OpenMore", "くわしい設定", "fcitx://config/addon/shunti/more"};
+    fcitx::SubConfigOption openKeys{this, "OpenKeys", "ショートカットキー", "fcitx://config/addon/shunti/keys"};
+    fcitx::ExternalOption openSync{this, "OpenSync", "ほかの端末と辞書を同期する", "shunti-ime-dict --sync"};
+    fcitx::ExternalOption openBackup{this, "OpenBackup", "設定を書き出す・読み込む", "shunti-ime-dict --backup"};
+    fcitx::HiddenOption<ShuntiMoreConfig> more{this, "MoreSettings", "くわしい設定"};
+    fcitx::HiddenOption<ShuntiKeyConfig> keys{this, "KeySettings", "ショートカットキー"};);
 
 // クリップボードの履歴の 1 つ (Linux は文だけ。Fcitx5 のクリップボードの機能から受け取る)
 struct ClipItem {
@@ -88,6 +104,9 @@ struct Core {
     EnglishWords english;   // 英語の予測の語の一覧 (english_words.tsv)
     std::string english_tsv;
     Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
+    Meanings meanings;       // 意味の表 (kkc_meanings.tsv)
+    NearPlaces places;       // 近くの駅・市区町村の表 (near_places.tsv)
+    std::recursive_mutex busy;   // 打つ側が辞書を使っている間と、同期が辞書を書き換える間 (DictSync)
     Core();
     // 変換モデルを設定の値 (light・standard・high) のものにする。今と同じなら何もしない。
     // ファイルが無ければ standard (kkc_model.bin)。前のモデルはメモリから外す
@@ -109,7 +128,7 @@ class ShuntiState : public fcitx::InputContextProperty {
 public:
     ShuntiState(ShuntiEngine* engine, fcitx::InputContext* ic);
     void keyEvent(fcitx::KeyEvent& event);
-    bool reconvert();   // 選んだ文字の再変換 (変換キー)
+    bool reconvert(bool romaji = false);   // 選んだ文字の再変換 (変換キー)。romaji = 英字をローマ字として読む
     void apply();                   // 確定する文・入力中の文字・候補の窓を Fcitx5 へ
     void finish();                  // 入力中のものを見えているまま確定する (入力欄を離れたとき・切り替えたとき)
     void cancel();                  // 入力中のものを捨てる (アプリが入力欄を作り直したとき)
@@ -137,6 +156,14 @@ private:
     bool layoutKey(fcitx::KeyEvent& event);       // 配列が受け持ったら true
     void layoutApply(const std::vector<Layout::Out>& outs);
     void layoutArm();
+
+    // ショートカットキー (more_config.h の ShuntiKeyConfig)。受け持ったら true
+    bool shortcutKey(fcitx::KeyEvent& event);
+    bool runShortcut(const std::string& id);
+    bool undoCommit();          // 直前の確定を取り消して、変換中に戻す
+    std::string selectedText() const;   // アプリが教えてくれた、選んでいる文字
+    void tip(const std::string& text);  // 2 秒だけ出す知らせ
+    std::unique_ptr<fcitx::EventSourceTime> tip_timer_;
 };
 
 class ShuntiEngine : public fcitx::InputMethodEngineV2 {
@@ -150,6 +177,8 @@ public:
     const fcitx::Configuration* getConfig() const override { return &config_; }
     void setConfig(const fcitx::RawConfig& raw) override;
     void reloadConfig() override;
+    const fcitx::Configuration* getSubConfig(const std::string& path) const override;   // くわしい設定 (more)・ショートカットキー (keys)
+    void setSubConfig(const std::string& path, const fcitx::RawConfig& raw) override;
 
     ShuntiState* state(fcitx::InputContext* ic) { return ic->propertyFor(&factory_); }
     Core& core();
@@ -168,7 +197,25 @@ public:
     bool clipEnabled() const { return *config_.clipHistory; }
     const fcitx::KeyList& clipKeys() const { return *config_.clipKey; }
 
+    const ShuntiKeyConfig& keys() const { return *config_.keys; }
+    std::string togglePrivate();   // 切り替えて、知らせる文を返す
+    std::string toggleModel();
+    void typed() { if (near_on_) near_.typed(); }   // 打つたびに呼ぶ (いる場所を調べるきっかけ)
+
 private:
+    void saveConfig();
+    void configChanged();   // 設定に合わせて、別に動くものを始める・止める
+    void updatePlaces();
+    void notify(const std::string& id, const std::string& title, const std::string& body);
+    // クリップボードの書き換え (clip_rules.json)。Fcitx5 は変わったことを知らせてくれないので、1 秒ごとに見る
+    std::string rewriteClip(const std::string& text, std::vector<std::string>* applied = nullptr);
+    void watchClip();
+    std::unique_ptr<fcitx::EventSourceTime> clip_timer_;
+    std::string seen_clip_;
+    bool near_on_ = false;          // いる場所を位置情報で調べるか
+    std::string near_key_;          // 今の場所を決めたときの設定
+    NearWatch near_;
+    FCITX_ADDON_DEPENDENCY_LOADER(notifications, instance_->addonManager());
     fcitx::Instance* instance_;
     ShuntiConfig config_;
     std::unique_ptr<Core> core_;
@@ -180,6 +227,7 @@ private:
     void loadClips();
     void saveClips();
     void trimClips();
+    std::unique_ptr<DictSync> sync_;   // core_ より後に作り、先に止める
 };
 
 class ShuntiEngineFactory : public fcitx::AddonFactory {

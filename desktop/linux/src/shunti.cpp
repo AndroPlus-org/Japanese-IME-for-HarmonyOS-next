@@ -22,7 +22,11 @@
 
 #include "../../core/release_info.h"
 #include "../../core/json.h"
+#include "../../core/datetime.h"
+#include "engine.h"
 #include <clipboard_public.h>
+#include <notifications_public.h>
+#include <fcitx-utils/misc.h>
 #include <ctime>
 
 
@@ -192,6 +196,11 @@ Core::Core() : learning(user_dir() / "learned.json"), dict(user_dir() / "userdic
     if (read_file(dir_ / "kkc_proof.tsv", t)) proof.load(t);
     if (read_file(dir_ / "kkc_homophones.tsv", t)) homophones.load(t);
     if (read_file(dir_ / "english_words.tsv", english_tsv)) english.attach(english_tsv.data(), english_tsv.size());
+    // 意味の表・近くの駅の表・同じ読みの語を選び直す表は大きいので、読み込まずにファイルを写すだけにする (無ければ使わない)
+    size_t n = 0;
+    if (const void* m = map_file(dir_ / "kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(m), n);
+    if (const void* m = map_file(dir_ / "near_places.tsv", n)) places.attach(static_cast<const char*>(m), n);
+    if (const void* m = map_file(dir_ / "kkc_context.bin", n)) kkc_set_context_words(m, n);   // 最初の変換より前に 1 回だけ
 }
 
 void Core::use_model(const std::string& name) {
@@ -229,6 +238,8 @@ ShuntiState::ShuntiState(ShuntiEngine* engine, fcitx::InputContext* ic)
     composer_.set_rephrase(&engine->core().synonyms, &engine->core().proof);
     composer_.set_homophones(&engine->core().homophones);
     composer_.set_english(&engine->core().english);
+    composer_.set_meanings(&engine->core().meanings);
+    composer_.set_places(&engine->core().places);
     // 変換の文脈 = 入力欄のカーソルの左 (アプリが教えてくれるときだけ。教えてくれなければこれまでに確定した文を使う)
     composer_.set_context_provider([this]() -> u16 {
         if (!ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return {};
@@ -438,7 +449,7 @@ void ShuntiState::applyClip() {
 // 選んだ範囲はアプリが教えてくれる周りの文字から取る。読みが分からなければ何もしない。
 // 選んだ文字は消さない: 変換中の文字を出すとアプリが置き換える。deleteSurroundingText で消すと、Wayland の
 // text-input-v3 は消す長さを選択の外側から数えるので、選んでいない手前の文字まで消える
-bool ShuntiState::reconvert() {
+bool ShuntiState::reconvert(bool romaji) {
     if (!ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return false;
     const auto& st = ic_->surroundingText();
     if (!st.isValid() || st.cursor() == st.anchor()) return false;
@@ -448,7 +459,7 @@ bool ShuntiState::reconvert() {
     const size_t from = fcitx::utf8::ncharByteLength(t.begin(), a);
     const size_t len = fcitx::utf8::ncharByteLength(t.begin() + from, b - a);
     const u16 selected = from_utf8(t.substr(from, len));
-    const u16 reading = composer_.reading_of(selected);
+    const u16 reading = romaji ? composer_.romaji_reading(selected) : composer_.reading_of(selected);
     if (reading.empty()) return false;
     if (!composer_.start_reconvert(reading, selected)) return false;
     ic_->surroundingText().invalidate();   // 使い終わった選択。アプリが新しい文を教えてくる前にもう一度押しても、同じ文を 2 度入れない
@@ -456,10 +467,113 @@ bool ShuntiState::reconvert() {
     return true;
 }
 
+// ---- ショートカットキー (Windows 版の resolve_shortcut と同じ決まり。使えない状態なら受け持たず、元のキーのまま)
+
+namespace {
+// 入力中だけ効く機能: Composer のキーに直す
+bool compose_event(const std::string& id, KeyEvent& ev) {
+    static const struct { const char* id; Key key; bool shift, ctrl; } T[] = {
+        {"confirm", Key::Enter, false, false}, {"cancel", Key::Escape, false, false}, {"convert", Key::Space, false, false},
+        {"prev_cand", Key::Up, false, false}, {"hiragana", Key::F6, false, false}, {"katakana", Key::F7, false, false},
+        {"halfkana", Key::F8, false, false}, {"zen_alpha", Key::F9, false, false}, {"han_alpha", Key::F10, false, false},
+        {"seg_shrink", Key::Left, true, false}, {"seg_grow", Key::Right, true, false}, {"seg_commit", Key::CommitSeg, false, false},
+        {"cand_delete", Key::Delete, false, true}, {"sugg_commit", Key::Enter, true, false},
+    };
+    ev = KeyEvent();
+    for (const auto& t : T)
+        if (id == t.id) { ev.key = t.key; ev.shift = t.shift; ev.ctrl = t.ctrl; return true; }
+    return false;
+}
+}  // namespace
+
+bool ShuntiState::shortcutKey(fcitx::KeyEvent& event) {
+    if (event.isRelease()) return false;
+    for (const auto& f : shortcut_funcs()) {
+        if (!event.key().checkKeyList(*(engine_->keys().*(f.keys)))) continue;
+        if (!runShortcut(f.id)) continue;
+        event.filterAndAccept();
+        return true;
+    }
+    return false;
+}
+
+bool ShuntiState::runShortcut(const std::string& id) {
+    const bool composing = composer_.composing();
+    KeyEvent ev;
+    if (compose_event(id, ev)) {
+        if (!composing || !composer_.will_handle(ev)) return false;
+        // 文節の伸び縮みと部分確定は変換中だけ
+        if (id.rfind("seg_", 0) == 0 && !composer_.converting()) return false;
+        composer_.press(ev);
+        apply();
+        return true;
+    }
+    if (id == "clear_all") {
+        if (!composing) return false;
+        ev.key = Key::Escape;
+        for (int i = 0; i < 8 && composer_.composing(); i++) composer_.press(ev);
+        apply();
+        return true;
+    }
+    if (id == "private_toggle") { tip(engine_->togglePrivate()); return true; }
+    if (id == "model_toggle") { tip(engine_->toggleModel()); return true; }
+    if (id == "open_dict") { fcitx::startProcess({"shunti-ime-dict"}); return true; }
+    if (composing) return false;
+    if (id == "undo_commit") return undoCommit();
+    if (id == "reconvert") return reconvert();
+    if (id == "romaji_reconvert") return reconvert(true);
+    if (id == "space_full" || id == "space_half") { ic_->commitString(id == "space_full" ? "\u3000" : " "); return true; }
+    if (id == "register_word") {
+        fcitx::startProcess({"shunti-ime-dict", "--word", selectedText()});
+        return true;
+    }
+    return false;
+}
+
+std::string ShuntiState::selectedText() const {
+    const auto& st = ic_->surroundingText();
+    if (!ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText) || !st.isValid()) return {};
+    const std::string t = st.selectedText();
+    return fcitx::utf8::length(t) > 60 ? std::string() : t;
+}
+
+// 確定の取り消し: カーソルのすぐ左が直前に確定した文のままのときだけ、それを消して変換中に戻す
+bool ShuntiState::undoCommit() {
+    const std::string text = to_utf8(composer_.undoable().first);
+    if (text.empty() || !ic_->capabilityFlags().test(fcitx::CapabilityFlag::SurroundingText)) return false;
+    auto& st = ic_->surroundingText();
+    if (!st.isValid() || st.cursor() != st.anchor() || st.cursor() > fcitx::utf8::length(st.text())) return false;
+    const std::string before = st.text();
+    const size_t left = fcitx::utf8::ncharByteLength(before.begin(), st.cursor());
+    if (left < text.size() || before.compare(left - text.size(), text.size(), text) != 0) return false;
+    const int n = int(fcitx::utf8::length(text));
+    ic_->deleteSurroundingText(-n, unsigned(n));
+    if (st.isValid() && st.text() == before) st.deleteText(-n, unsigned(n));   // 変換の文脈に、消した文を入れない
+    if (!composer_.undo_commit()) { ic_->commitString(text); return true; }
+    apply();
+    return true;
+}
+
+void ShuntiState::tip(const std::string& text) {
+    apply();   // 入力中なら、その表示に知らせの行だけを足す
+    auto& panel = ic_->inputPanel();
+    panel.setAuxUp(fcitx::Text(text));
+    ic_->updateUserInterface(fcitx::UserInterfaceComponent::InputPanel);
+    tip_timer_ = engine_->instance()->eventLoop().addTimeEvent(CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 2000000, 0,
+                                                               [this](fcitx::EventSourceTime*, uint64_t) { apply(); return true; });
+    tip_timer_->setOneShot();
+}
+
 void ShuntiState::keyEvent(fcitx::KeyEvent& event) {
+    std::lock_guard<std::recursive_mutex> busy(engine_->core().busy);
     if (clipKey(event)) return;
     if (!event.isRelease()) engine_->recordClip(ic_);
     if (!composer_.composing()) useLayout(engine_->layoutName());
+    if (!event.isRelease()) {
+        tip_timer_.reset();
+        engine_->typed();
+        if (shortcutKey(event)) return;
+    }
     if (layoutKey(event)) return;
     if (event.isRelease()) return;
     composer_.options.secure_field = ic_->capabilityFlags().testAny(fcitx::CapabilityFlag::PasswordOrSensitive);   // パスワードの欄: 打った文を残さない
@@ -469,7 +583,6 @@ void ShuntiState::keyEvent(fcitx::KeyEvent& event) {
         engine_->applyConfig(composer_);
         engine_->useModel();
     }
-    if (!composer_.composing() && ev.key == Key::Henkan && reconvert()) { event.filterAndAccept(); return; }
     if (!composer_.will_handle(ev)) {
         // 何も打っていないときにアプリへ渡すキー (Backspace・Enter・矢印): 文の流れに知らせる
         if (!composer_.composing() && ev.key != Key::Char) {
@@ -544,6 +657,12 @@ void ShuntiState::apply() {
             list->setGlobalCursorIndex(v.cand_sel);
         }
         panel.setCandidateList(std::move(list));
+        // 選んでいる候補の意味 (いくつかあっても、候補の窓の下の 1 行に)
+        if (!v.meaning.empty() && panel.auxDown().empty()) {
+            std::string m = to_utf8(v.meaning_word + u": " + v.meaning);
+            std::replace(m.begin(), m.end(), '\n', ' ');
+            panel.setAuxDown(fcitx::Text(m));
+        }
     }
     // 新語追加の確認 (推し量った読みの提案)。Linux にはユーザー辞書の登録画面が無いので、
     // 編集は出さず、追加・キャンセルだけを候補の窓に出す。時間切れは無く、次の打鍵でキャンセルになる。
@@ -563,6 +682,7 @@ void ShuntiState::apply() {
 }
 
 void ShuntiState::finish() {
+    std::lock_guard<std::recursive_mutex> busy(engine_->core().busy);
     if (composer_.composing()) composer_.finish();
     apply();
 }
@@ -573,11 +693,13 @@ void ShuntiState::cancel() {
 }
 
 void ShuntiState::selectCandidate(int index) {
+    std::lock_guard<std::recursive_mutex> busy(engine_->core().busy);
     composer_.select_candidate(index);
     apply();
 }
 
 void ShuntiState::noticeAction(bool add) {
+    std::lock_guard<std::recursive_mutex> busy(engine_->core().busy);
     if (add) composer_.confirm_inferred();
     else composer_.cancel_inferred();
     apply();
@@ -586,7 +708,10 @@ void ShuntiState::noticeAction(bool add) {
 // ---------------------------------------------------------------- エンジン
 
 ShuntiEngine::ShuntiEngine(fcitx::Instance* instance)
-    : instance_(instance), factory_([this](fcitx::InputContext& ic) { return new ShuntiState(this, &ic); }) {
+    : instance_(instance), near_(instance->eventLoop(), [this](const double* at) {
+          if (at) core().places.set_here(at[0], at[1]);
+          else core().places.clear();
+      }), factory_([this](fcitx::InputContext& ic) { return new ShuntiState(this, &ic); }) {
     instance_->inputContextManager().registerProperty("shuntiState", &factory_);
     reloadConfig();
 }
@@ -595,6 +720,8 @@ Core& ShuntiEngine::core() {
     if (!core_) {
         core_ = std::make_unique<Core>();   // 辞書とモデルは最初に使うときに開く
         useModel();
+        sync_ = std::make_unique<DictSync>(user_dir(), core_->busy);
+        updatePlaces();
     }
     return *core_;
 }
@@ -622,6 +749,16 @@ void ShuntiEngine::applyConfig(Composer& c) const {
     c.options.learn_unknown_words = *config_.learnUnknownWords;
     c.options.infer_readings = *config_.inferReadings && *config_.learnUnknownWords;
     if (core_) core_->english.enabled = *config_.englishPredict;
+    c.options.show_meaning = *config_.showMeaning;
+    const ShuntiMoreConfig& m = *config_.more;
+    c.options.live_short = int(*m.liveShort);
+    c.options.half_symbols = from_utf8(*m.halfSymbols);
+    Composer::doubtful_first = *m.doubtfulFirst;
+    Composer::proof_ranuki = *m.proofRanuki;
+    Composer::often_sentences = *m.oftenSentences;
+    g_date_style.top = int(*m.dateTop) - 1;
+    g_date_style.full_paren = *m.dateFullParen;
+    if (core_) core_->conv.set_typo(*m.typo != TypoLevel::Off, typo_bias_of(int(*m.typo) - 1));
     // AI学習 (既定オフ)。変わらなければ何もしない
     if (core_) core_->conv.set_ai_learn(*config_.aiLearn ? user_dir() / "ai_learn.bin" : fs::path());
 }
@@ -683,6 +820,7 @@ void ShuntiEngine::recordClip(fcitx::InputContext* ic) {
     auto* cb = clipboard();
     if (!cb) return;
     std::string t = cb->call<fcitx::IClipboard::clipboard>(ic);
+    if (*config_.clipRewrite) t = rewriteClip(t);   // 履歴には書き換えた後の文を残す
     if (t.empty() || t == last_clip_ || t.size() > CLIP_MAX_BYTES) return;
     last_clip_ = t;
     bool pinned = false;
@@ -718,10 +856,117 @@ std::string ShuntiEngine::layoutName() const { return LayoutChoiceToString(*conf
 
 void ShuntiEngine::setConfig(const fcitx::RawConfig& raw) {
     config_.load(raw, true);
-    fcitx::safeSaveAsIni(config_, "conf/shunti.conf");
+    saveConfig();
+    configChanged();
 }
 
-void ShuntiEngine::reloadConfig() { fcitx::readAsIni(config_, "conf/shunti.conf"); }
+void ShuntiEngine::reloadConfig() {
+    fcitx::readAsIni(config_, "conf/shunti.conf");
+    configChanged();
+}
+
+void ShuntiEngine::saveConfig() { fcitx::safeSaveAsIni(config_, "conf/shunti.conf"); }
+
+const fcitx::Configuration* ShuntiEngine::getSubConfig(const std::string& path) const {
+    if (path == "more") return &*config_.more;
+    if (path == "keys") return &*config_.keys;
+    return nullptr;
+}
+
+void ShuntiEngine::setSubConfig(const std::string& path, const fcitx::RawConfig& raw) {
+    if (path == "more") config_.more.mutableValue()->load(raw, true);
+    else if (path == "keys") config_.keys.mutableValue()->load(raw, true);
+    else return;
+    saveConfig();
+    configChanged();
+    // 打ち間違えた名前のまま、近くの駅が出ないことに気付けるように
+    const std::string from = *config_.more->nearFrom;
+    double lat = 0, lng = 0;
+    if (path == "more" && *config_.more->nearPlaces && !from.empty() && core_ && !core_->places.locate(from, lat, lng))
+        notify("shunti-near", "近くの駅・市区町村", "「" + from + "」という駅・市区町村が見つかりません。");
+}
+
+std::string ShuntiEngine::togglePrivate() {
+    config_.privateMode.setValue(!*config_.privateMode);
+    saveConfig();
+    return *config_.privateMode ? "学習を一時的にオフにしました" : "学習をオンに戻しました";
+}
+
+std::string ShuntiEngine::toggleModel() {
+    config_.model.setValue(*config_.model == ModelSize::Light ? ModelSize::Standard : ModelSize::Light);
+    saveConfig();
+    return "変換モデル: " + std::string(ModelSizeToString(*config_.model));
+}
+
+void ShuntiEngine::configChanged() {
+    updatePlaces();
+    watchClip();
+}
+
+// いる場所: 手で決めた名前があれば表で引き、無ければ打っている間に位置情報で調べる (near_)
+void ShuntiEngine::updatePlaces() {
+    if (!core_) return;
+    const ShuntiMoreConfig& m = *config_.more;
+    const std::string key = *m.nearPlaces ? "1" + *m.nearFrom : "";
+    if (key == near_key_) return;
+    near_key_ = key;
+    near_.stop();
+    core_->places.clear();
+    near_on_ = key == "1";
+    double lat = 0, lng = 0;
+    if (key.size() > 1 && core_->places.locate(*m.nearFrom, lat, lng)) core_->places.set_here(lat, lng);
+}
+
+void ShuntiEngine::notify(const std::string& id, const std::string& title, const std::string& body) {
+    if (auto* n = notifications()) n->call<fcitx::INotifications::showTip>(id, "SPlus IME", "shunti-ime", title, body, 5000);
+}
+
+// 1 回の書き換えで次の規則が当たるようになることがあるので、変わらなくなるまで (4 回まで) 繰り返す。Windows 版の rewrite_text と同じ
+std::string ShuntiEngine::rewriteClip(const std::string& text, std::vector<std::string>* applied) {
+    if (text.empty() || text.size() > CLIP_MAX_BYTES) return text;
+    cliprules::Rules r;
+    r.load(user_dir() / "clip_rules.json");
+    std::string out = text;
+    for (int pass = 0; pass < 4; pass++) {
+        std::vector<std::string> a;
+        const std::string next = r.apply(out, &a);
+        if (next.empty() || next == out) break;
+        out = next;
+        if (applied && r.notify)
+            for (auto& s : a)
+                if (std::find(applied->begin(), applied->end(), s) == applied->end()) applied->push_back(s);
+    }
+    return out;
+}
+
+void ShuntiEngine::watchClip() {
+    if (!*config_.clipRewrite) { clip_timer_.reset(); return; }
+    if (clip_timer_) return;
+    if (auto* cb = clipboard()) seen_clip_ = cb->call<fcitx::IClipboard::clipboard>(nullptr);   // オンにする前にコピーした物は書き換えない
+    clip_timer_ = instance_->eventLoop().addTimeEvent(CLOCK_MONOTONIC, fcitx::now(CLOCK_MONOTONIC) + 1000000, 100000, [this](fcitx::EventSourceTime* t, uint64_t) {
+        t->setNextInterval(1000000);
+        t->setOneShot();
+        auto* cb = clipboard();
+        if (!cb) return true;
+        const std::string now = cb->call<fcitx::IClipboard::clipboard>(nullptr);
+        if (now == seen_clip_) return true;
+        seen_clip_ = now;
+        std::vector<std::string> applied;
+        const std::string out = rewriteClip(now, &applied);
+        if (out == now) return true;
+        if (!set_clipboard(out)) {
+            notify("shunti-clip-tool", "クリップボードを書き換えられません", "wl-clipboard (Wayland) か xclip (X11) を入れてください。");
+            return true;
+        }
+        seen_clip_ = out;
+        if (!applied.empty()) {
+            std::string names;
+            for (auto& s : applied) names += (names.empty() ? "" : "・") + s;
+            notify("shunti-clip", "クリップボードを書き換えました", names);
+        }
+        return true;
+    });
+}
 
 void ShuntiEngine::keyEvent(const fcitx::InputMethodEntry&, fcitx::KeyEvent& event) { state(event.inputContext())->keyEvent(event); }
 

@@ -632,7 +632,7 @@ void notify_rewrite(const std::vector<std::string>& applied, const std::wstring&
     n.uFlags = NIF_ICON | NIF_TIP | NIF_INFO;
     n.hIcon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(101));
     if (!n.hIcon) n.hIcon = LoadIconW(nullptr, IDI_INFORMATION);
-    wcsncpy_s(n.szTip, L"shunti IME", _TRUNCATE);
+    wcsncpy_s(n.szTip, L"SPlus IME", _TRUNCATE);
     wcsncpy_s(n.szInfoTitle, T(372), _TRUNCATE);
     std::wstring body;
     for (size_t i = 0; i < applied.size() && i < 3; i++) body += L"・" + from_utf8(applied[i]) + L"\n";

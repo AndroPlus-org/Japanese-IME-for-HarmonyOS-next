@@ -19,11 +19,11 @@ BEGIN
         BLOCK "041104b0"
         BEGIN
             VALUE "CompanyName", "shuntilettuce"
-            VALUE "FileDescription", "shunti IME のクリップボードの履歴"
+            VALUE "FileDescription", "SPlus IME のクリップボードの履歴"
             VALUE "FileVersion", "0.7.9"
             VALUE "InternalName", "shunti_clip"
             VALUE "LegalCopyright", "MIT License"
-            VALUE "ProductName", "shunti IME"
+            VALUE "ProductName", "SPlus IME"
             VALUE "ProductVersion", "0.7.9"
         END
     END
