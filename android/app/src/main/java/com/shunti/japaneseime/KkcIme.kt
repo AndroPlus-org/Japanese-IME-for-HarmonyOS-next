@@ -106,6 +106,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         learning = Learning.get(this)
         SentenceFlow.init(this)
         NextPhrases.load(assets)
+        EnglishWords.load(assets)
         settings = Settings(this)
         UnknownWordsStore.get(this)
         UnknownWordLearner.learn = settings.learnUnknownWords

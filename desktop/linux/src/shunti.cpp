@@ -756,6 +756,7 @@ void ShuntiEngine::applyConfig(Composer& c) const {
     Composer::doubtful_first = *m.doubtfulFirst;
     Composer::proof_ranuki = *m.proofRanuki;
     Composer::often_sentences = *m.oftenSentences;
+    Composer::english_space = *m.englishSpace;
     g_date_style.top = int(*m.dateTop) - 1;
     g_date_style.full_paren = *m.dateFullParen;
     if (core_) core_->conv.set_typo(*m.typo != TypoLevel::Off, typo_bias_of(int(*m.typo) - 1));

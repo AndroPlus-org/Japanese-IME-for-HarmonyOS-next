@@ -16,6 +16,7 @@ void Composer::add_typed_forms(std::vector<u16>& cands) {
         sugg_typo_.clear();
         return;
     }
+    add_english_forms(cands);
     size_t at = 0;
     const u16 a = calc_answer(kana_, at);
     if (a.empty() || cands.empty() || (at == 0 && !frozen_.empty())) return;
@@ -356,5 +357,69 @@ void Composer::add_other_readings(Seg& s, size_t i, std::vector<u16>& list) {
             s.others.push_back({x, r + s.tail_r});
             n++;
         }
+    }
+}
+
+// ---------------------------------------------------------------- 日本語モードのまま打つ英単語
+
+static bool is_latin(char16_t c) { return is_upper(c) || is_lower(c); }
+
+bool Composer::after_latin() const {
+    if (!english_space) return false;
+    u16 left = context_ ? context_() : u16();
+    if (left.empty()) left = history_;
+    return !left.empty() && (is_latin(left.back()) || is_digit(left.back()));
+}
+
+// 英単語を空白で変換して、確定しないで続きを打った (Good 空白 Morning)。続きが大文字ならもう英単語だと分かるので、すぐ空白を入れる。
+// 小文字ならまだ分からない (Apple 空白 wokau は Appleを買う) ので、確定した形が英字で始まるときに入れる
+void Composer::note_word_gap(const u16& before, char16_t next) {
+    if (!english_space || options.space_literal || !space_conv_ || before.empty() || !is_latin(before.back())) return;
+    after_word_ = true;
+    if (is_upper(next)) put_word_gap();
+    else word_gap_ = is_lower(next);
+}
+
+void Composer::put_word_gap() {
+    commit_ += u' ';
+    history_ = tail(history_ + u" ", options.ctx_max);
+    ctx_ = tail(ctx_ + u" ", options.ctx_max);
+    word_gap_ = false;
+}
+
+// 読みの全部が、打ったとおりの英単語か。sure = かなにならない英字が途中に残った綴りだけ (takes は たけす の打ちかけかもしれない)
+bool Composer::typed_english(bool sure) const {
+    if (!english_ || !english_->ready() || !raw_valid_ || !frozen_.empty() || caret_ != kana_.size() || romaji_.extended() || raw_.size() < 3) return false;
+    if (!std::all_of(raw_.begin(), raw_.end(), is_latin)) return false;
+    const u16 low = lower(raw_);
+    return (sure ? !romaji_only(low) : !reads_as_kana(low)) && english_->has(low);
+}
+
+// かなや漢字に英字の小文字が混ざった形 (うp立て) か
+bool Composer::half_kana(const u16& t) {
+    return std::any_of(t.begin(), t.end(), is_lower) && std::any_of(t.begin(), t.end(), [](char16_t c) { return c >= 0x3000; });
+}
+
+void Composer::add_english_forms(std::vector<u16>& cands) {
+    if (cands.empty()) return;
+    if (half_kana(cands[0]) && typed_english(true)) {   // 打ったとおりの英単語を 1 位に (update → うp立て だった)
+        cands.erase(std::remove(cands.begin(), cands.end(), raw_), cands.end());
+        cands.insert(cands.begin(), raw_);
+        live_top_ = raw_.substr(0, raw_.size() - std::min(raw_.size(), romaji_.pending().size()));
+        typo_top_.clear();
+    } else if (after_word_ && raw_valid_ && frozen_.empty() && raw_.size() > 1 && std::all_of(raw_.begin(), raw_.end(), is_latin) &&
+               english_ && english_->ready() && english_->has(lower(raw_)) && cands[0] != raw_) {   // 英単語の続き (good 空白 time) は 2 番目に
+        cands.erase(std::remove(cands.begin(), cands.end(), raw_), cands.end());
+        cands.insert(cands.begin() + 1, raw_);
+    }
+    // カタカナの語の英語 (update) には、先頭だけ大文字の形 (Update) も
+    for (size_t i = 0; i < live_sugg_.size(); i++) {
+        const u16 w = live_sugg_[i];
+        const auto at = std::find(cands.begin(), cands.end(), w);
+        if (live_sugg_kinds_[i] != 4 || at == cands.end() || !std::all_of(w.begin(), w.end(), [](char16_t c) { return is_lower(c) || c == u' '; })) continue;
+        const u16 x = capital(w);
+        if (contains(cands, x)) continue;
+        cands.insert(at + 1, x);
+        sugg_set_.push_back(x);
     }
 }

@@ -119,6 +119,16 @@ private:
     void pos_retry(ITfContext* ctx);
     void pos_stop();
     static void CALLBACK pos_timer_proc(HWND, UINT, UINT_PTR, DWORD);
+    // 「・」で始まる行で改行したら、次の行も「・」で始める (core/list_mark.h)。改行はアプリが入れるので、少し待って確かめる
+    UINT_PTR mark_timer_ = 0;
+    int mark_tries_ = 0;
+    shunti::u16 mark_line_;
+    Microsoft::WRL::ComPtr<ITfContext> mark_ctx_;
+    HWND mark_edit_ = nullptr;   // TSF で字を読めない、昔からある入力欄 (edit_field.h)
+    void mark_key(ITfContext* ctx, WPARAM wp, bool to_app);
+    void mark_check(TfEditCookie ec, ITfContext* ctx);
+    void mark_stop();
+    static void CALLBACK mark_timer_proc(HWND, UINT, UINT_PTR, DWORD);
     void apply_settings();
     void begin_input(TfEditCookie ec, ITfContext* ctx);
     bool keyboard_disabled(ITfContext* ctx);

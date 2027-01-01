@@ -26,6 +26,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> doubtfulFirst{this, "DoubtfulFirst", "変換した後のスペースで、間違っていそうな文節から変える", true};
     fcitx::Option<bool> proofRanuki{this, "ProofRanuki", "ら抜き言葉 (食べれる → 食べられる) の直しも候補に出す", false};
     fcitx::Option<bool> oftenSentences{this, "OftenSentences", "何度も打つ文を、打ち始めで候補に出す", false};
+    fcitx::Option<bool> englishSpace{this, "EnglishSpace", "英単語の間の空白を、半角で入れる (Good Morning)", true};
     fcitx::Option<LiveShort> liveShort{this, "LiveShort", "ライブ変換での短い言葉", LiveShort::Zero};
     fcitx::Option<std::string> halfSymbols{this, "HalfSymbols", "半角で入れる記号 (続けて書く。例: !?()@)", ""};
     fcitx::Option<DateTop> dateTop{this, "DateTop", "日付の候補の先頭に出す形", DateTop::Auto};

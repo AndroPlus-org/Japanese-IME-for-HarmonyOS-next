@@ -138,6 +138,7 @@ public:
     static inline bool proof_ranuki = false;     // 校正で「ら抜き」も出す (フォークだけの設定。Core::apply が入れる)
     static inline bool doubtful_first = false;   // 空白で変換したら、自信の低い文節から直す (フォークだけの設定。Core::apply が入れる)
     static inline bool often_sentences = false;  // 何度も確定した文を、頭の読みから出す (フォークだけの設定。Core::apply が入れる)
+    static inline bool english_space = true;     // 英単語の間の空白を、半角で入れる (フォークだけの設定。Core::apply が入れる)
     static constexpr float DOUBT = 0.95f;       // 自信がこれより低い文節が無ければ、今までどおり先頭
     static inline int PAGE = 9;         // 候補の窓の 1 ページの数 (1〜9 で選ぶ。詳細設定で 5〜9)
     static constexpr size_t KEEP = 8;        // 前の方を固定するとき、固定せずに残す末尾の字数の最小 (スマホ版と同じ)
@@ -383,6 +384,16 @@ private:
     // ---- フォークだけの機能 (composer_fork.inc)
     bool typed_address() const;                       // 打ったキーが URL・メールアドレス
     void add_typed_forms(std::vector<u16>& cands);    // 打ったとおりの URL・メールアドレス、式の答え
+    // 英単語の間の空白・打ったとおりの英単語・先頭だけ大文字の形 (composer_fork.inc)
+    bool after_latin() const;                         // カーソルのすぐ前が半角の英数字
+    void note_word_gap(const u16& before, char16_t next);
+    void put_word_gap();
+    bool typed_english(bool sure) const;
+    static bool half_kana(const u16& t);
+    void add_english_forms(std::vector<u16>& cands);
+    bool space_conv_ = false;   // 空白で変換した (Tab・変換キーではなく)
+    bool word_gap_ = false;     // 英単語を空白で変換して、そのまま続きを打った: 次も英単語なら、確定するときに半角の空白を入れる
+    bool after_word_ = false;   // 同じとき、打っている間ずっと
     bool same_word(const u16& prefix, const u16& a, const u16& b) const;   // 同じ語の書き方違い (ごめんなさい・ゴメンナサイ)。prefix = 読みの頭
     bool same_pred(const u16& a, const u16& b) const;                      // 予測の候補どうし (文の途中の予測は最後の語で比べる)
     bool latin_entry(const u16& reading) const;       // 英字の読みで登録した語があるか

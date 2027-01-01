@@ -13,10 +13,12 @@
 
 #include "dark_word_edit.h"
 #include "display_attr.h"
+#include "edit_field.h"
 #include "globals.h"
 #include "input_log.h"
 #include "langbar.h"
 #include "shortcut_key.h"
+#include "../core/list_mark.h"
 #include "strings.h"
 #include "vertical_pos.h"
 #include "voice_target.h"
@@ -276,7 +278,7 @@ bool shortcut_compose_event(const std::string& id, KeyEvent& ev) {
 }  // namespace
 
 TextService::TextService() { dll_add_ref(); }
-TextService::~TextService() { pos_stop(); dll_release(); }
+TextService::~TextService() { pos_stop(); mark_stop(); dll_release(); }
 
 // ---------------------------------------------------------------- IUnknown
 
@@ -521,6 +523,7 @@ STDMETHODIMP TextService::Deactivate() {
     press_reset();
     polisher_.reset();   // 待っている推敲はここでやめる
     pos_stop();
+    mark_stop();
     voice_target::withdraw(voice_inbox_);
     if (voice_.active) {
         ComPtr<ITfContext> vctx(comp_ctx_);
@@ -1487,6 +1490,7 @@ STDMETHODIMP TextService::OnTestKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, B
     PerfScope perf("test_keydown");
     KeyEvent ev;
     *eaten = classify(wp, lp, ev, ctx) != Action::None;
+    mark_key(ctx, wp, !*eaten);
     return S_OK;
 }
 
@@ -1544,6 +1548,7 @@ STDMETHODIMP TextService::OnKeyDown(ITfContext* ctx, WPARAM wp, LPARAM lp, BOOL*
     if (INPUT_LOG_ENABLED && a == Action::None && wp == VK_BACK && composer_ && !composer_->composing() && !secure_ && !composer_->options.private_mode && is_open())
         composer_->log_simple("delchar", "IDLE");
     *eaten = a != Action::None;
+    mark_key(ctx, wp, a == Action::None);
     // 何も打っていないときにアプリへ渡したキー (Backspace・Enter・矢印): 文の流れに知らせ、続きの窓を消す
     if (a == Action::None && composer_ && !composer_->composing() && is_open() && to_key_event(wp, lp, ev) && ev.key != Key::Char) {
         composer_->passthrough(ev);
@@ -1662,6 +1667,115 @@ void TextService::pos_stop() {
     pos_timer_ = 0;
     pos_ctx_.Reset();
     if (g_pos_owner == this) g_pos_owner = nullptr;
+}
+
+// ---- 「・」の行の続き。アプリに渡した Enter の前の行を覚えておき、改行が入ったのを見てから「・」を入れる。
+// 送信に使うアプリ (チャットなど) では改行が入らないので、何もしない
+static thread_local TextService* g_mark_owner = nullptr;
+static constexpr int MARK_CHARS = 400;   // 行の頭を探す字数
+
+// カーソルの左の字 (MARK_CHARS 字まで)。字を選んでいれば空。whole = 文の頭まで読めた
+static u16 mark_left(TfEditCookie ec, ITfContext* ctx, ComPtr<ITfRange>& caret, bool& whole) {
+    TF_SELECTION sel = {};
+    ULONG n = 0;
+    BOOL empty = FALSE;
+    if (FAILED(ctx->GetSelection(ec, TF_DEFAULT_SELECTION, 1, &sel, &n)) || n == 0 || !sel.range) return u16();
+    caret.Attach(sel.range);
+    ComPtr<ITfRange> r;
+    if (FAILED(caret->IsEmpty(ec, &empty)) || !empty || FAILED(caret->Clone(&r))) return u16();
+    LONG moved = 0;
+    WCHAR buf[MARK_CHARS + 8];
+    ULONG got = 0;
+    r->ShiftStart(ec, -MARK_CHARS, &moved, nullptr);
+    if (FAILED(r->GetText(ec, 0, buf, MARK_CHARS + 8, &got))) return u16();
+    whole = moved > -MARK_CHARS;
+    return u16(reinterpret_cast<const char16_t*>(buf), got);
+}
+
+static u16 mark_left(HWND edit, bool& whole) {
+    const std::wstring s = edit_field::left(edit, MARK_CHARS, whole);
+    return u16(s.begin(), s.end());
+}
+
+void TextService::mark_key(ITfContext* ctx, WPARAM wp, bool to_app) {
+    if (shunti::is_modifier_vk(shunti::normalize_shortcut_vk(UINT(wp)))) return;
+    mark_stop();
+    if (wp != VK_RETURN || !to_app || !ctx || !composer_ || composer_->composing() || !is_open() || GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0) return;
+    if (!user_settings().get().list_mark || read_only_context(ctx)) return;
+    edit(ctx, TF_ES_SYNC | TF_ES_READ, [this, ctx](TfEditCookie ec) {
+        ComPtr<ITfRange> caret;
+        bool whole = false;
+        const u16 left = mark_left(ec, ctx, caret, whole);
+        if (!is_secure_field(ec, ctx)) mark_line_ = shunti::list_mark::line(left, whole);
+    });
+    if (mark_line_.empty() && (mark_edit_ = edit_field::focused()) != nullptr) {
+        bool whole = false;
+        const u16 left = mark_left(mark_edit_, whole);
+        mark_line_ = shunti::list_mark::line(left, whole);
+    }
+    if (mark_line_.empty()) return;
+    mark_tries_ = 0;
+    mark_ctx_ = ctx;
+    g_mark_owner = this;
+    mark_timer_ = SetTimer(nullptr, mark_timer_, 20, mark_timer_proc);
+}
+
+void CALLBACK TextService::mark_timer_proc(HWND, UINT, UINT_PTR id, DWORD) {
+    KillTimer(nullptr, id);
+    TextService* self = g_mark_owner;
+    if (!self) return;
+    self->mark_timer_ = 0;
+    ComPtr<ITfContext> keep = self->mark_ctx_;
+    if (!keep || !self->composer_ || self->composer_->composing()) return self->mark_stop();
+    if (self->mark_edit_) {
+        if (edit_field::focused() != self->mark_edit_) return self->mark_stop();
+        return self->mark_check(TF_INVALID_COOKIE, keep.Get());
+    }
+    self->edit(keep.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, [self, keep](TfEditCookie ec) { self->mark_check(ec, keep.Get()); });
+}
+
+void TextService::mark_check(TfEditCookie ec, ITfContext* ctx) {
+    if (mark_line_.empty() || !composer_ || composer_->composing()) return;
+    ComPtr<ITfRange> caret;
+    bool whole = false;
+    size_t erase = 0;
+    const HWND edit = mark_edit_;
+    const u16 left = edit ? mark_left(edit, whole) : mark_left(ec, ctx, caret, whole);
+    const auto what = shunti::list_mark::after(mark_line_, left, erase);
+    if (what == shunti::list_mark::After::Wait) {
+        if (++mark_tries_ >= 10) return mark_stop();   // 約 0.3 秒待っても改行が入らない
+        g_mark_owner = this;
+        mark_timer_ = SetTimer(nullptr, mark_timer_, 30, mark_timer_proc);
+        return;
+    }
+    mark_stop();
+    if (edit) return edit_field::replace(edit, erase, erase ? L"" : L"・");
+    if (!caret) return;
+    LONG moved = 0;
+    if (erase) {
+        if (FAILED(caret->ShiftStart(ec, -LONG(erase), &moved, nullptr)) || moved != -LONG(erase)) return;
+        if (FAILED(caret->SetText(ec, 0, L"", 0))) return;
+    } else {
+        ComPtr<ITfInsertAtSelection> ins;
+        ComPtr<ITfRange> r;
+        if (FAILED(ctx->QueryInterface(IID_PPV_ARGS(&ins))) || FAILED(ins->InsertTextAtSelection(ec, 0, L"・", 1, &r)) || !r) return;
+        caret = r;
+    }
+    caret->Collapse(ec, TF_ANCHOR_END);
+    TF_SELECTION sel = {};
+    sel.range = caret.Get();
+    sel.style.ase = TF_AE_NONE;
+    sel.style.fInterimChar = FALSE;
+    ctx->SetSelection(ec, 1, &sel);
+}
+
+void TextService::mark_stop() {
+    if (mark_timer_) KillTimer(nullptr, mark_timer_);
+    mark_timer_ = 0;
+    mark_line_.clear();
+    mark_edit_ = nullptr;
+    mark_ctx_.Reset();
+    if (g_mark_owner == this) g_mark_owner = nullptr;
 }
 
 void TextService::live_stop() {

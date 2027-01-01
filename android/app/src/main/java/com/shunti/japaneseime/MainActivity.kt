@@ -202,6 +202,10 @@ class MainActivity : Activity() {
         }
         col.addView(switch("句読点を入力中の文字にする", settings.punctComposing) { settings.punctComposing = it }, lp(top = 8))
         col.addView(text("オンにすると、何も打っていない時の句読点 (、。！？…) もすぐには確定せず、続けて打った字と一緒に確定します。", 12f, secondary = true))
+        with(EnglishWords) { col.addView(switch("英単語の後の空白を半角で入れる", settings.englishSpace) { settings.englishSpace = it }, lp(top = 8)) }
+        col.addView(text("日本語のまま英単語を打って空白キーを押すと、変換せずに半角の空白を続けます (Good Morning)。かなにも読める単語 (time) は、大文字で始めると英単語になります。空白を入れずに日本語を続けるときは「確定」を押します。", 12f, secondary = true))
+        with(ListMark) { col.addView(switch("「・」の行を改行で続ける", settings.listMark) { settings.listMark = it }, lp(top = 8)) }
+        col.addView(text("「・」で始まる行で改行すると、次の行も「・」で始めます。「・」だけの行で改行すると終わります。", 12f, secondary = true))
         into(Part.GLIDE)
         col.addView(switch("グライド入力", settings.glideEnabled) { settings.glideEnabled = it }, lp(top = 8))
         col.addView(text("QWERTY のキーをなぞって入力する (ローマ字・英語)", 12f, secondary = true))
@@ -237,6 +241,8 @@ class MainActivity : Activity() {
         col.addView(text("変換が遅いと感じる端末では軽量にしてください。次にキーボードを開いたときから変わります。", 12f, secondary = true))
         col.addView(switch("確定した後に続きを出す", settings.nextPhrases) { settings.nextPhrases = it }, lp(top = 8))
         col.addView(text("「今」の後に「から帰る」のように、文の続きを候補の帯に出します。2 回以上打った文の続きは、覚えて先に出します (この端末の中だけ)。", 12f, secondary = true))
+        with(EnglishWords) { col.addView(switch("英単語の続きを予測する", settings.englishPredict) { settings.englishPredict = it }, lp(top = 8)) }
+        col.addView(text("英単語の頭を打つと、続きの語を候補に出します (Git → GitHub)。", 12f, secondary = true))
         col.addView(switch("何度も打つ文を頭の読みから出す", settings.oftenSentences) { settings.oftenSentences = it }, lp(top = 8))
         col.addView(text("3 回以上確定した文を、読みの初めの 3 字以上を打ったときに候補に出します。オンの間に打った文だけを、この端末の中に覚えます。パスワードの欄などでは覚えません。", 12f, secondary = true))
 
