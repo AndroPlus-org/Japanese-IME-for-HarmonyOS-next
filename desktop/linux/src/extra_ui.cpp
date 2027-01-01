@@ -52,8 +52,8 @@ QString sync_error(dict_sync::Code c) {
         case Code::FileMissing: return "同期ファイルが見つかりません。Google ドライブなどのアプリが動いているか、ファイルを移していないかを確かめてください。";
         case Code::FileUnreadable: return "同期ファイルを読めませんでした。";
         case Code::FileBroken: return "同期ファイルが書きかけか、壊れています。少し待っても直らなければ「今すぐ同期」を押してください。";
-        case Code::NotSyncFile: return "選んだファイルは、SPlus IME の同期ファイルではありません。中身は変えていません。";
-        case Code::NewerFormat: return "同期ファイルは、新しいバージョンの SPlus IME で作られています。このパソコンの SPlus IME を更新してください。";
+        case Code::NotSyncFile: return "選んだファイルは、shunti IME の同期ファイルではありません。中身は変えていません。";
+        case Code::NewerFormat: return "同期ファイルは、新しいバージョンの shunti IME で作られています。このパソコンの shunti IME を更新してください。";
         case Code::DictUnreadable: return "このパソコンのユーザー辞書を読めませんでした。";
         case Code::DictWriteFailed: return "このパソコンのユーザー辞書を保存できませんでした。";
         case Code::FileWriteFailed: return "同期ファイルに書けませんでした。";
@@ -68,7 +68,7 @@ public:
         resize(560, 360);
         auto* about = new QLabel(
             "Google ドライブなどの同期フォルダに置いた 1 つのファイルを通して、ほかの端末と単語をそろえます。2 台目からは、同じファイルを選びます。\n\n"
-            "ファイルを送り届けるのは、お使いの Google ドライブなどのアプリです。SPlus IME は通信しません。\n\n"
+            "ファイルを送り届けるのは、お使いの Google ドライブなどのアプリです。shunti IME は通信しません。\n\n"
             "登録した単語と、同期を始めた後に消した単語が、暗号化せずに入ります。ほかの人と共有していないフォルダを選んでください。");
         about->setWordWrap(true);
         file_ = new QLineEdit;
@@ -321,7 +321,7 @@ private:
                 .arg((r.parts & BACKUP_SETTINGS) && !r.conf ? "このファイルに Linux 版の設定は無かったので、設定の項目はそのままです。" : "").arg(q((dir_ / BACKUP_BEFORE).string())));
         } else {
             QMessageBox::warning(this, windowTitle(), r.error == RestoreError::WriteFailed ? "書き込めなかったので、読み込みをやめました。"
-                : "SPlus IME の書き出したファイルではないか、ファイルが壊れています。何も変えていません。");
+                : "shunti IME の書き出したファイルではないか、ファイルが壊れています。何も変えていません。");
         }
     }
 };

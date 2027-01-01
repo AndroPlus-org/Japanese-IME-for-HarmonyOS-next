@@ -50,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.11";
+constexpr wchar_t VERSION[] = L"1.0.4";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -795,7 +795,7 @@ void save() {
     // PureXS2 の間は欄を止めてクリーンを見せているだけなので、前に選んだ辞書を残す
     if (IsWindowEnabled(GetDlgItem(g_page, ID_DICT)) && g_s.model != "pure") g_s.dict = selected(ID_DICT) == 1 ? "clean" : "standard";
     if (!save_settings(g_dir / L"settings.json", g_s))
-        MessageBoxW(g_wnd, T(12), L"SPlus IME", MB_ICONWARNING);
+        MessageBoxW(g_wnd, T(12), L"shunti IME", MB_ICONWARNING);
 }
 
 // 品詞の欄の何番目か。無ければ -1
@@ -1812,7 +1812,7 @@ void reregister_icon() {
     std::wstring reg = std::wstring(sys) + L"\\regsvr32.exe";
     if (reinterpret_cast<INT_PTR>(ShellExecuteW(g_wnd, L"runas", reg.c_str(), args.c_str(), nullptr, SW_HIDE)) > 32)
         MessageBoxW(g_wnd, T(128),
-                    L"SPlus IME", MB_ICONINFORMATION);
+                    L"shunti IME", MB_ICONINFORMATION);
 }
 
 void adv_save(bool private_clicked = false) {
@@ -1840,7 +1840,7 @@ void adv_save(bool private_clicked = false) {
     g_s.layout_thumb_tap = checked(ADV_LTAP);
     g_s.layout_repeat = checked(ADV_LREP);
     if (!save_settings(g_dir / L"settings.json", g_s))
-        MessageBoxW(g_wnd, T(12), L"SPlus IME", MB_ICONWARNING);
+        MessageBoxW(g_wnd, T(12), L"shunti IME", MB_ICONWARNING);
 }
 
 // 配列のファイルを足す: shunti IME の表 (.tsv) のほか、やまぶき・紅皿 (.yab・.bnz)・DvorakJ・Google 日本語入力のローマ字テーブルを
@@ -1874,7 +1874,7 @@ void layout_add() {
     std::string err;
     Layout check;
     if (!import_layout(raw, to_utf8(U(stem)), imp, err) || !check.load(imp.tsv, &err) || !check.loaded()) {
-        MessageBoxW(g_wnd, (std::wstring(T(419)) + L"\n" + W8(err)).c_str(), L"SPlus IME", MB_ICONWARNING);
+        MessageBoxW(g_wnd, (std::wstring(T(419)) + L"\n" + W8(err)).c_str(), L"shunti IME", MB_ICONWARNING);
         return;
     }
     // 表の名前 (id) は英数字だけで作る (日本語のファイル名は、同じ名前のものを上書きできるように名前から短い印を作る)。
@@ -2231,7 +2231,7 @@ void shortcut_move(int delta) {
 
 void shortcut_reset() {
     const int kmi = std::clamp(int(SendDlgItemMessageW(g_page, ADV_KEYMAP, CB_GETCURSEL, 0, 0)), 0, 2);
-    if (MessageBoxW(g_wnd, T(35), L"SPlus IME",
+    if (MessageBoxW(g_wnd, T(35), L"shunti IME",
                     MB_YESNO | MB_ICONQUESTION) != IDYES)
         return;
     g_s.keymap = keymaps()[size_t(kmi)].id;
@@ -2856,11 +2856,11 @@ bool adv_command(int id, int code) {
 // 更新を調べた結果を知らせる
 void show_update(const shunti::update::Latest& l, bool interactive) {
     if (l.version.empty()) {
-        if (interactive) MessageBoxW(g_wnd, (T(38) + l.error).c_str(), L"SPlus IME", MB_ICONWARNING);
+        if (interactive) MessageBoxW(g_wnd, (T(38) + l.error).c_str(), L"shunti IME", MB_ICONWARNING);
         return;
     }
     if (!shunti::update::older(VERSION, l.version)) {
-        if (interactive) MessageBoxW(g_wnd, (std::wstring(T(39)) + VERSION + T(40)).c_str(), L"SPlus IME", MB_ICONINFORMATION);
+        if (interactive) MessageBoxW(g_wnd, (std::wstring(T(39)) + VERSION + T(40)).c_str(), L"shunti IME", MB_ICONINFORMATION);
         return;
     }
     std::wstring changes;   // 変更点の箇条書き (Release の本文から)
@@ -2872,7 +2872,7 @@ void show_update(const shunti::update::Latest& l, bool interactive) {
     if (a != IDYES) return;
     std::wstring err;
     if (!shunti::update::download_and_install(l, err)) {
-        MessageBoxW(g_wnd, (T(47) + err).c_str(), L"SPlus IME", MB_ICONERROR);
+        MessageBoxW(g_wnd, (T(47) + err).c_str(), L"shunti IME", MB_ICONERROR);
         return;
     }
     PostMessageW(g_wnd, WM_CLOSE, 0, 0);   // 設定画面も入れ直すので閉じる
@@ -3263,7 +3263,7 @@ void te_save(HWND h) {
     g_s.theme = "custom";
     g_s.page_size = 5 + std::max(0, int(SendDlgItemMessageW(h, TE_PAGE, CB_GETCURSEL, 0, 0)));
     if (!save_settings(g_dir / L"settings.json", g_s)) {
-        MessageBoxW(h, T(12), L"SPlus IME", MB_ICONWARNING);
+        MessageBoxW(h, T(12), L"shunti IME", MB_ICONWARNING);
         return;
     }
     if (g_page && IsWindow(g_page)) SendDlgItemMessageW(g_page, ADV_THEME, CB_SETCURSEL, 3, 0);
@@ -3533,13 +3533,13 @@ void forget_recent_learning() {
     if (since == 0) {
         if (MessageBoxW(g_wnd, T(92), T(174), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK) return;
         forget_all(g_dir);
-        MessageBoxW(g_wnd, T(94), L"SPlus IME", MB_ICONINFORMATION);
+        MessageBoxW(g_wnd, T(94), L"shunti IME", MB_ICONINFORMATION);
         return;
     }
     if (MessageBoxW(g_wnd, T(175), T(174), MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
     const int n = forget_recent(g_dir, since);
     const std::wstring msg = n > 0 ? std::to_wstring(n) + T(176) : std::wstring(T(177));
-    MessageBoxW(g_wnd, msg.c_str(), L"SPlus IME", MB_ICONINFORMATION);
+    MessageBoxW(g_wnd, msg.c_str(), L"shunti IME", MB_ICONINFORMATION);
 }
 
 // 選んだ期間の AI用データ (AI学習のために保存した確定した文) だけを消す。覚えた変換と AI学習の重みはそのまま
@@ -3549,7 +3549,7 @@ void cut_recent_log() {
     if (MessageBoxW(g_wnd, T(219), T(218), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) != IDOK) return;
     const int n = recent_cut(g_dir, since);
     const std::wstring msg = n > 0 ? std::to_wstring(n) + T(220) : std::wstring(T(221));
-    MessageBoxW(g_wnd, msg.c_str(), L"SPlus IME", MB_ICONINFORMATION);
+    MessageBoxW(g_wnd, msg.c_str(), L"shunti IME", MB_ICONINFORMATION);
 }
 
 void show_settings();
@@ -3569,7 +3569,7 @@ void bk_save() {
     SYSTEMTIME t;
     GetLocalTime(&t);
     wchar_t path[MAX_PATH];
-    swprintf_s(path, parts == BACKUP_SETTINGS ? L"SPlus-IME-settings-%04d%02d%02d" : L"SPlus-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
+    swprintf_s(path, parts == BACKUP_SETTINGS ? L"shunti-IME-settings-%04d%02d%02d" : L"shunti-IME-%04d%02d%02d", t.wYear, t.wMonth, t.wDay);
     OPENFILENAMEW of = {};
     of.lStructSize = sizeof(of);
     of.hwndOwner = g_bk;
@@ -3896,7 +3896,7 @@ void build_about() {
     button(T(416), ID_IMPORT, PX + 158, 150);   // 設定を読み込む…
     page_y() += 36;
     section(T(9098));
-    std::wstring about = std::wstring(L"SPlus IME ") + VERSION;
+    std::wstring about = std::wstring(L"shunti IME ") + VERSION;
 #ifdef SHUNTI_INPUT_LOG
     about += T(126);
 #endif

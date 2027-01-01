@@ -1014,7 +1014,7 @@ static u16 mozc_label(const UserDict::Entry& e) {
 }
 
 u16 UserDict::export_text() const {
-    u16 o = u"!Microsoft IME Dictionary Tool\r\n!SPlus IME から書き出し\r\n";
+    u16 o = u"!Microsoft IME Dictionary Tool\r\n!shunti IME から書き出し\r\n";
     for (auto& e : entries_) o += e.reading + u"\t" + e.word + u"\t" + ms_label(e) + u"\r\n";
     return o;
 }
@@ -1023,7 +1023,7 @@ std::string UserDict::export_bytes(Format f, const std::string* pack, int* n) co
     int count = 0;
     auto want = [&](const Entry& e) { return !pack || e.pack == *pack; };
     if (f == Format::MsIme) {   // MS-IME と同じ UTF-16 (BOM つき)。この IME の読み込みにも使える
-        u16 o = u"!Microsoft IME Dictionary Tool\r\n!SPlus IME から書き出し\r\n";
+        u16 o = u"!Microsoft IME Dictionary Tool\r\n!shunti IME から書き出し\r\n";
         if (pack && !pack->empty()) o += u"!パック: " + from_utf8(*pack) + u"\r\n";
         for (auto& e : entries_) if (want(e)) { o += e.reading + u"\t" + e.word + u"\t" + ms_label(e) + u"\r\n"; count++; }
         std::string b = "\xFF\xFE";

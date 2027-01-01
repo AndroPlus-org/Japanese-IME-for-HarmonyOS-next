@@ -20,11 +20,11 @@ TF_DISPLAYATTRIBUTE attr(TF_DA_LINESTYLE line, BOOL bold, TF_DA_ATTR_INFO info, 
 
 struct Item { const GUID* guid; TF_DA_LINESTYLE line; BOOL bold; TF_DA_ATTR_INFO info; const wchar_t* desc; COLORREF color = CLR_INVALID; };
 const Item ITEMS[] = {
-    {&GUID_AttrInput, TF_LS_DOT, FALSE, TF_ATTR_INPUT, L"SPlus IME 入力中"},
-    {&GUID_AttrConverted, TF_LS_SOLID, FALSE, TF_ATTR_CONVERTED, L"SPlus IME 変換済み"},
-    {&GUID_AttrFocused, TF_LS_SOLID, TRUE, TF_ATTR_TARGET_CONVERTED, L"SPlus IME 選んでいる文節"},
+    {&GUID_AttrInput, TF_LS_DOT, FALSE, TF_ATTR_INPUT, L"shunti IME 入力中"},
+    {&GUID_AttrConverted, TF_LS_SOLID, FALSE, TF_ATTR_CONVERTED, L"shunti IME 変換済み"},
+    {&GUID_AttrFocused, TF_LS_SOLID, TRUE, TF_ATTR_TARGET_CONVERTED, L"shunti IME 選んでいる文節"},
     // ライブ変換で打ち間違いを直して 1 位にした所 (ユーザー 2026-10-23「一発で直ってるときはわかるように」)。赤橙の波線
-    {&GUID_AttrCorrected, TF_LS_SQUIGGLE, FALSE, TF_ATTR_CONVERTED, L"SPlus IME 打ち間違いを直した所", RGB(230, 90, 30)},
+    {&GUID_AttrCorrected, TF_LS_SQUIGGLE, FALSE, TF_ATTR_CONVERTED, L"shunti IME 打ち間違いを直した所", RGB(230, 90, 30)},
 };
 }  // namespace
 

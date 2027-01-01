@@ -1,4 +1,4 @@
-﻿# SPlus IME (Windows 版) を入れる・外す (install.bat・uninstall.bat から呼ぶ)。
+﻿# shunti IME (Windows 版) を入れる・外す (install.bat・uninstall.bat から呼ぶ)。
 #   入れる: powershell -ExecutionPolicy Bypass -File install.ps1
 #   外す:   powershell -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 # このスクリプトと同じフォルダの shunti_ime_x64.dll・shunti_ime_x86.dll・kkc_lex.bin・kkc_model.bin を
@@ -32,8 +32,8 @@ if ($IsArm64) {
 }
 # 同じ読みの語を選び直す表。無ければ選び直さないだけで動く
 $Optional += 'kkc_context.bin'
-# スタートメニューの「SPlus IME の設定」(全員分)
-$Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\SPlus IME の設定.lnk'
+# スタートメニューの「shunti IME の設定」(全員分)
+$Shortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
 # 名前を変える前のショートカット (名前はフォーク元の shunti IME と同じ)。残すと 2 つ並ぶので消す
 $OldShortcut = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\shunti IME の設定.lnk'
 # 候補の意味の表。無ければ意味を出さないだけで動く
@@ -198,7 +198,7 @@ function Invoke-AdminPart {
     }
     try {
         New-Item -Path $UninstallKey -Force | Out-Null
-        Set-ItemProperty -LiteralPath $UninstallKey -Name DisplayName -Value 'SPlus IME'
+        Set-ItemProperty -LiteralPath $UninstallKey -Name DisplayName -Value 'shunti IME'
         Set-ItemProperty -LiteralPath $UninstallKey -Name InstallLocation -Value $Dest
         Set-ItemProperty -LiteralPath $UninstallKey -Name DisplayIcon -Value (Join-Path $Dest 'shunti_settings.exe')
         Set-ItemProperty -LiteralPath $UninstallKey -Name UninstallString -Value "powershell -NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $Dest 'install.ps1')`" -Uninstall"
@@ -210,7 +210,7 @@ function Invoke-AdminPart {
         $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
         $lnk.TargetPath = Join-Path $Dest 'shunti_settings.exe'
         $lnk.WorkingDirectory = $Dest
-        $lnk.Description = 'SPlus IME の設定とユーザー辞書'
+        $lnk.Description = 'shunti IME の設定とユーザー辞書'
         $lnk.Save()
     } catch {}   # スタートメニューに置けなくても IME は使える (タスクバーのアイコンの右クリックからも開ける)
 }
@@ -251,20 +251,20 @@ try {
         [void][Shunti.Native]::InstallLayoutOrTip($Tip, 1)   # キーボードの一覧から外す (ILOT_UNINSTALL)
         Remove-ItemProperty -LiteralPath $RunKey -Name $RunName -ErrorAction SilentlyContinue
         Write-Host ''
-        Write-Host 'SPlus IME を外しました。'
+        Write-Host 'shunti IME を外しました。'
         Write-Host '使っていたアプリを閉じるか、パソコンを再起動すると、残りのファイルも消えます。'
         Write-Host '(学習とユーザー辞書は %APPDATA%\shunti IME に残っています。要らなければそのフォルダを消してください)'
     } else {
-        Write-Host 'SPlus IME を入れています... (管理者の許可を求める画面が出たら「はい」を押してください)'
+        Write-Host 'shunti IME を入れています... (管理者の許可を求める画面が出たら「はい」を押してください)'
         Invoke-Elevated
         $ok = [Shunti.Native]::InstallLayoutOrTip($Tip, 0)   # キーボードの一覧に足す
         Write-Host ''
-        Write-Host 'SPlus IME を入れました。' -ForegroundColor Green
+        Write-Host 'shunti IME を入れました。' -ForegroundColor Green
         if (-not $ok) {
             Write-Host 'キーボードの一覧には自動で足せませんでした。設定 → 時刻と言語 → 言語と地域 → 日本語 の「…」→'
-            Write-Host '言語のオプション → キーボードの追加 で「SPlus IME」を選んでください。'
+            Write-Host '言語のオプション → キーボードの追加 で「shunti IME」を選んでください。'
         }
-        Write-Host 'Windows キー + スペース で「SPlus IME」に切り替えて使ってください。'
+        Write-Host 'Windows キー + スペース で「shunti IME」に切り替えて使ってください。'
         Write-Host '(すでに開いていたアプリでは、開き直すと使えるようになります)'
         $hostExe = Join-Path $Dest 'shunti_host.exe'
         if (Test-Path -LiteralPath $hostExe) {

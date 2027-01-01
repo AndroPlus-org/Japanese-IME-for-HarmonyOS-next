@@ -121,6 +121,7 @@ class KeyboardView(
             drawPad(canvas, side == activeSide)
             canvas.restore()
         }
+        drawPopup(canvas)
     }
 
     private fun drawPad(canvas: Canvas, touched: Boolean) {
@@ -161,6 +162,7 @@ class KeyboardView(
             val p = if (center.length > 1) small else big
             p.color = theme.getValue("textPrimary")
             canvas.drawText(center, cx, cy - (p.descent() + p.ascent()) / 2, p)
+            if (hints || active) holdSymbol(key)?.let { drawHold(canvas, it, cx + rect.width() * 0.34f, cy - rect.height() * 0.32f) }
             // 上下左右の小さいヒント
             if (key.special == "case" || (!hints && !active)) continue
             val dx = rect.width() * 0.34f
@@ -222,6 +224,7 @@ class KeyboardView(
                 if (i >= 0) {
                     val d = dir(e.getX(i) - startX, e.getY(i) - startY)
                     if (d != 0) cancelLong()   // 指をずらしたら長押しではない
+                    if (d != 0 && popup != null) { popup = null; longFired = false }   // 浮かべた後のフリックは、いつもの字に
                     if (d != flickDir) {
                         flickDir = d
                         invalidate()
@@ -235,6 +238,7 @@ class KeyboardView(
             MotionEvent.ACTION_CANCEL -> {
                 stopRepeat()
                 cancelLong()
+                popup = null
                 activeRow = -1
                 activeCol = -1
                 activeId = -1
@@ -249,10 +253,55 @@ class KeyboardView(
         stopRepeat()
         cancelLong()
         val i = e.findPointerIndex(activeId)
+        val held = popup?.symbol
+        popup = null
+        if (held != null && i >= 0 && dir(e.getX(i) - startX, e.getY(i) - startY) != 0) longFired = false   // 離す間際のフリック
+        else held?.let { typeSymbol(it) }
         if (activeRow >= 0 && !longFired && i >= 0) onUp(activeRow, activeCol, dir(e.getX(i) - startX, e.getY(i) - startY))
         activeRow = -1
         activeCol = -1
         activeId = -1
+    }
+
+    // 「、」のキーの長押しで「・」(KeySymbols)。キーの上に浮かべて、指を離すと入る。そのままフリックすると、いつもの字になる
+    var symbols = false
+    private var popup: SymbolPopup? = null
+    private fun holdSymbol(key: Tables.FlickKey?) =
+        if (symbols && key?.special == "punct" && h.inputMode != InputHandler.InputMode.ALPHANUMERIC) KeySymbols.DOT else null
+
+    /** 長押しの字は、キーの右上に小さく書く */
+    private fun drawHold(canvas: Canvas, s: String, x: Float, y: Float) {
+        val size = hint.textSize
+        hint.textSize = size * KeySymbols.textScale(s)
+        hint.color = theme.getValue("textSecondary")
+        canvas.drawText(s, x, y - (hint.descent() + hint.ascent()) / 2, hint)
+        hint.textSize = size
+    }
+
+    private fun showPopup(s: String) {
+        val l = left(activeSide) + activeCol * colW()
+        val t = 4 * dp + activeRow * rowH
+        popup = SymbolPopup(s, l, t, l + colW(), t + rowH, dp)
+        invalidate()
+    }
+
+    private fun drawPopup(canvas: Canvas) {
+        val p = popup ?: return
+        val (l, t, r, b) = p.place(width.toFloat())
+        rect.set(l, t, r, b)
+        keyPaint.color = theme.getValue("accent")
+        keyPaint.setShadowLayer(4 * dp, 0f, 1 * dp, theme.getValue("shadowColor"))
+        canvas.drawRoundRect(rect, 10 * dp, 10 * dp, keyPaint)
+        keyPaint.clearShadowLayer()
+        big.color = theme.getValue("onAccent")
+        big.textSize = rect.height() * 0.5f * KeySymbols.textScale(p.symbol)   // 大きさは次に描くときに戻る (drawPad)
+        canvas.drawText(p.symbol, rect.centerX(), rect.centerY() - (big.descent() + big.ascent()) / 2, big)
+    }
+
+    /** 浮かべた記号を入れる。何も打っていなければそのまま入力欄に、入力中なら読みに足す (QWERTY と同じ) */
+    private fun typeSymbol(s: String) {
+        togR = -1
+        if (h.inputState == InputHandler.InputState.IDLE) h.insertText(s) else h.handleDirectKana(s)
     }
 
     // 長押し: 記号 → 片手 (左)、空白 → 片手 (右)。もう一度で元に戻る (HarmonyOS 版と同じキー)
@@ -263,7 +312,7 @@ class KeyboardView(
         val r = Runnable {
             longFired = true
             haptic()
-            special(action)
+            if (action.startsWith(HOLD)) showPopup(action.substring(HOLD.length)) else special(action)
         }
         longPress = r
         timers.postDelayed(r, LONG_MS)
@@ -280,6 +329,7 @@ class KeyboardView(
         when {
             c == 0 && r == 2 -> armLong("onehand-left")
             c == 4 && r == 2 -> armLong("onehand-right")
+            c in 1..3 -> holdSymbol(grid().getOrNull(r)?.getOrNull(c - 1))?.let { armLong(HOLD + it) }
         }
         when {
             c == 4 && r == 0 -> startRepeat { h.handleBackspace() }
@@ -376,6 +426,7 @@ class KeyboardView(
 
     companion object {
         private const val TOGGLE_MS = 1000L
+        private const val HOLD = "hold:"
         const val LONG_MS = 450L
         private val ASCII_PUNCT = mapOf("、" to ",", "。" to ".", "！" to "!", "？" to "?", "…" to "...")
     }

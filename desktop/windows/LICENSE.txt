@@ -1,5 +1,4 @@
-SPlus IME (Windows 版)
-フォーク元の shunti IME (shuntilettuce) に機能を足した、AndroPlus の非公式のソフトです。
+shunti IME (Windows 版)
 
 ■ アプリのコードと変換エンジン
 MIT License (全文は下に)。Copyright (c) 2026 shuntilettuce

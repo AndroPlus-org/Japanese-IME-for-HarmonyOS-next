@@ -919,7 +919,7 @@ void ShuntiEngine::updatePlaces() {
 }
 
 void ShuntiEngine::notify(const std::string& id, const std::string& title, const std::string& body) {
-    if (auto* n = notifications()) n->call<fcitx::INotifications::showTip>(id, "SPlus IME", "shunti-ime", title, body, 5000);
+    if (auto* n = notifications()) n->call<fcitx::INotifications::showTip>(id, "shunti IME", "shunti-ime", title, body, 5000);
 }
 
 // 1 回の書き換えで次の規則が当たるようになることがあるので、変わらなくなるまで (4 回まで) 繰り返す。Windows 版の rewrite_text と同じ

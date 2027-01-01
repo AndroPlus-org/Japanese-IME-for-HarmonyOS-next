@@ -74,7 +74,7 @@ struct View { enum Kind { All, Loose, Pack, Extra } kind = All; std::string name
 class DictWindow : public QWidget {
 public:
     DictWindow() : dict_(user_dir() / "userdict.json") {
-        setWindowTitle("SPlus IME のユーザー辞書");
+        setWindowTitle("shunti IME のユーザー辞書");
         resize(900, 600);
         dict_.refresh();
 

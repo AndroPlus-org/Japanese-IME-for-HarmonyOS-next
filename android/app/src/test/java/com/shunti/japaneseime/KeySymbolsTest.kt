@@ -19,7 +19,8 @@ class KeySymbolsTest {
     @Test
     fun others() {
         assertEquals("/", KeySymbols.of("punct:.", false))
-        assertNull(KeySymbols.of("punct:。", true))
+        assertEquals("・", KeySymbols.of("punct:。", true))
+        assertNull(KeySymbols.of("punct:、", true))
         assertNull(KeySymbols.of("digit:1", true))
         assertNull(KeySymbols.of("space", true))
         assertNull(KeySymbols.of("shift", false))

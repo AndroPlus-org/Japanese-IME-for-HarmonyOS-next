@@ -1,13 +1,13 @@
-# SPlus IME (Linux 版) トライアル
+# shunti IME (Linux 版) トライアル
 
 shuntelligence でかな漢字変換をする日本語入力です。Windows 版と同じ変換 (同じ AI・同じ入力の決まり) を、Linux の入力の仕組み **Fcitx5** の上で動かします。変換はすべてこのパソコンの中で行い、打った文字をインターネットに送ることはありません (通信する機能を持っていません)。
 
 ## 入れ方 (Ubuntu・Debian など)
 
-[GitHub の Releases](https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_1.0.4.2_amd64.deb` を入手して、端末 (ターミナル) で:
+[GitHub の Releases](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_0.4.0_amd64.deb` を入手して、端末 (ターミナル) で:
 
 ```bash
-sudo apt install ./fcitx5-shunti_1.0.4.2_amd64.deb
+sudo apt install ./fcitx5-shunti_0.4.0_amd64.deb
 ```
 
 Fcitx5 が入っていなければ一緒に入ります。Ubuntu 24.04 以降・Debian 13 以降 (64 ビットの Intel・AMD。Fcitx5 5.1 以上) で動きます。
@@ -22,11 +22,11 @@ im-config -n fcitx5
 
 そのあと一度ログアウトして入り直します。すでに Fcitx5 を使っている人は、代わりに `fcitx5 -r` で Fcitx5 を読み直すだけで大丈夫です。
 
-### SPlus IME を足す
+### shunti IME を足す
 
 1. アプリの一覧から「Fcitx5 設定」(`fcitx5-configtool`) を開く
-2. 右側の一覧で「現在の言語のみ表示」のチェックを外し、「SPlus IME」を探して左の一覧へ足す
-3. **Ctrl + スペース** (または 半角/全角 キー) で SPlus IME に切り替える
+2. 右側の一覧で「現在の言語のみ表示」のチェックを外し、「shunti IME」を探して左の一覧へ足す
+3. **Ctrl + スペース** (または 半角/全角 キー) で shunti IME に切り替える
 
 ## 使い方
 
@@ -43,7 +43,7 @@ im-config -n fcitx5
 
 ## 設定
 
-「Fcitx5 設定」→ 入力メソッド で、左の一覧の SPlus IME を選んで「設定」から:
+「Fcitx5 設定」→ 入力メソッド で、左の一覧の shunti IME を選んで「設定」から:
 
 - 打っている間も候補を出す
 - 入力中の文字も変換して表示する (ライブ変換。最初はオフ)
@@ -68,7 +68,7 @@ im-config -n fcitx5
 
 ### ユーザー辞書
 
-設定の「ユーザー辞書を編集する」か、アプリの一覧の「SPlus IME のユーザー辞書」で登録します。中身は `~/.local/share/shunti-ime/userdict.json` にあり、直接書き換えても、次の変換から使われます。
+設定の「ユーザー辞書を編集する」か、アプリの一覧の「shunti IME のユーザー辞書」で登録します。中身は `~/.local/share/shunti-ime/userdict.json` にあり、直接書き換えても、次の変換から使われます。
 
 ```json
 [
@@ -119,4 +119,4 @@ dbus-run-session -- python3 desktop/linux/tests/dbus_features_test.py
 
 アプリのコードは MIT、AI のモデル (shuntelligence) は MIT、辞書 (shuntorge) は Wikipedia 日本語版と JMdict 由来の語を含むためファイル全体が CC BY-SA 4.0 です (mozc (BSD-3-Clause) なども含みます)。入れたあとは `/usr/share/doc/fcitx5-shunti/copyright` にあります。
 
-不具合や要望は https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/issues へ。
+不具合や要望は https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/issues へ。
