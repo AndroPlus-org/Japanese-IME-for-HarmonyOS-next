@@ -167,7 +167,8 @@ class InputHandler(
     private fun addLatinInSentence(cands: MutableList<String>, target: String) {
         val ai = host.ai ?: return
         val keysAt = typedKeys(composingText) ?: return
-        var at = if (ai.suggestions.any { it.first == 8 }) minOf(3, cands.size) else cands.size
+        val typo = ai.suggestions.firstOrNull { it.first == 8 }?.second
+        var at = if (typo != null && ai.fixedReading(target, typo) == null) minOf(3, cands.size) else cands.size
         for (c in ai.latinInSentence(target, keysAt)) if (c !in cands) cands.add(at++, c)
     }
 
