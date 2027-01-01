@@ -100,7 +100,7 @@ object NearPlaces {
     // ---------------------------------------------------------------- いる場所を調べる
     fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    private val main = Handler(Looper.getMainLooper())
+    private val main by lazy { Handler(Looper.getMainLooper()) }   // 試験 (端末なし) でも読み込めるように、使うときに作る
     @Volatile private var on = false
     private var gotAt = 0L      // いる場所が分かった時 (起動からの時間)
     private var triedAt = 0L    // 調べ始めた時
