@@ -4,10 +4,10 @@ shuntelligence でかな漢字変換をする日本語入力です。Windows 版
 
 ## 入れ方 (Ubuntu・Debian など)
 
-[GitHub の Releases](https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_1.0.4.1_amd64.deb` を入手して、端末 (ターミナル) で:
+[GitHub の Releases](https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/releases) から `fcitx5-shunti_0.4.0_amd64.deb` を入手して、端末 (ターミナル) で:
 
 ```bash
-sudo apt install ./fcitx5-shunti_1.0.4.1_amd64.deb
+sudo apt install ./fcitx5-shunti_0.4.0_amd64.deb
 ```
 
 Fcitx5 が入っていなければ一緒に入ります。Ubuntu 24.04 以降・Debian 13 以降 (64 ビットの Intel・AMD。Fcitx5 5.1 以上) で動きます。
@@ -119,4 +119,4 @@ dbus-run-session -- python3 desktop/linux/tests/dbus_features_test.py
 
 アプリのコードは MIT、AI のモデル (shuntelligence) は MIT、辞書 (shuntorge) は Wikipedia 日本語版と JMdict 由来の語を含むためファイル全体が CC BY-SA 4.0 です (mozc (BSD-3-Clause) なども含みます)。入れたあとは `/usr/share/doc/fcitx5-shunti/copyright` にあります。
 
-不具合や要望は https://github.com/AndroPlus-org/Japanese-IME-for-HarmonyOS-next/issues へ。
+不具合や要望は https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/issues へ。

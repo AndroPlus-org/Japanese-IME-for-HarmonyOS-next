@@ -11,6 +11,7 @@
 #include <shellapi.h>
 #include <wrl/client.h>
 
+#include "dark_word_edit.h"
 #include "display_attr.h"
 #include "globals.h"
 #include "input_log.h"
@@ -86,6 +87,8 @@ std::wstring window_text(HWND h) {
 }
 
 LRESULT CALLBACK word_edit_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
+    LRESULT dark = 0;
+    if (dark_edit::message(h, m, w, l, dark)) return dark;
     auto* st = reinterpret_cast<WordEditState*>(GetWindowLongPtrW(h, GWLP_USERDATA));
     switch (m) {
         case WM_CREATE: {
@@ -143,6 +146,7 @@ bool show_word_edit_dialog(const u16& reading, const u16& surface, u16& out_read
                               WS_POPUP | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
                               owner, nullptr, g_inst, &st);
     if (!st.hwnd) return false;
+    const bool dark = dark_edit::begin(st.hwnd);
     auto make = [&](const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int w, int h, int id) {
         HWND c = CreateWindowExW(0, cls, text, WS_CHILD | WS_VISIBLE | style, S(x), S(y), S(w), S(h), st.hwnd,
                                  reinterpret_cast<HMENU>(INT_PTR(id)), g_inst, nullptr);
@@ -153,8 +157,8 @@ bool show_word_edit_dialog(const u16& reading, const u16& surface, u16& out_read
     st.reading = make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 16, 280, 24, 101);
     make(L"STATIC", T(119), 0, 16, 54, 60, 22, 0);
     st.word = make(L"EDIT", L"", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 80, 52, 280, 24, 102);
-    make(L"BUTTON", T(273), BS_DEFPUSHBUTTON | WS_TABSTOP, 190, 100, 80, 28, IDOK);
-    make(L"BUTTON", T(317), BS_PUSHBUTTON | WS_TABSTOP, 280, 100, 80, 28, IDCANCEL);
+    make(L"BUTTON", T(273), (dark ? BS_OWNERDRAW : BS_DEFPUSHBUTTON) | WS_TABSTOP, 190, 100, 80, 28, IDOK);
+    make(L"BUTTON", T(317), (dark ? BS_OWNERDRAW : BS_PUSHBUTTON) | WS_TABSTOP, 280, 100, 80, 28, IDCANCEL);
     const std::wstring rd(reading.begin(), reading.end()), sf(surface.begin(), surface.end());
     SetWindowTextW(st.reading, rd.c_str());
     SetWindowTextW(st.word, sf.c_str());

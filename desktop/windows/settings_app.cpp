@@ -42,6 +42,7 @@
 #include "kana_field.h"
 #include "theme_ui.h"
 #include "dict_sync_win.h"
+#include "dark_msgbox.h"
 
 using namespace shunti;
 using namespace shunti::win;
@@ -49,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.9";
+constexpr wchar_t VERSION[] = L"1.0.4.10";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -161,11 +162,13 @@ bool color_is_dark(COLORREF c) { return GetRValue(c) * 299 + GetGValue(c) * 587 
 
 // 表示設定が「カスタム」で「設定の画面」の色があればその色で、無ければ Windows のダーク (アプリのモード) に合わせて塗る
 bool refresh_window_colors_impl();
+void refresh_menu_look();
 // 色が前と変わったら true
 bool refresh_window_colors() {
     const COLORREF before[] = {DARK_BG, DARK_CTRL_BG, DARK_TEXT, DARK_SEL_BG};
     const bool d0 = g_dark, n0 = g_native_dark;
     refresh_window_colors_impl();
+    refresh_menu_look();
     const COLORREF after[] = {DARK_BG, DARK_CTRL_BG, DARK_TEXT, DARK_SEL_BG};
     return d0 != g_dark || n0 != g_native_dark || !std::equal(std::begin(before), std::end(before), std::begin(after));
 }
@@ -208,6 +211,8 @@ const wchar_t* dm_theme(const wchar_t* dark_name) { return g_native_dark ? dark_
 
 bool has_prop(HWND h, const wchar_t* name) { return h && GetPropW(h, name) != nullptr; }
 void mark_prop(HWND h, const wchar_t* name) { if (h) SetPropW(h, name, reinterpret_cast<HANDLE>(1)); }
+
+#include "dark_controls.h"
 
 LRESULT dark_header_customdraw(NMCUSTOMDRAW* cd) {
     if (!cd) return CDRF_DODEFAULT;
@@ -268,13 +273,14 @@ LRESULT CALLBACK dark_lv_sub(HWND h, UINT m, WPARAM w, LPARAM l, UINT_PTR id, DW
     return DefSubclassProc(h, m, w, l);
 }
 
-// ダークのチェックボックス。標準の描き方は、字が黒いまま (Windows の見た目を外すと、白い立体の四角になって浮く) なので、
+// ダークのチェックボックスとラジオボタン。標準の描き方は、字が黒いまま (Windows の見た目を外すと、白い立体の四角になって浮く) なので、
 // 四角は Windows のダークの絵で、字は自分の色で描く。描いたら true
 bool draw_dark_check(const NMCUSTOMDRAW& cd) {
     const HWND c = cd.hdr.hwndFrom;
     HTHEME th = OpenThemeData(c, L"Button");
     if (!th) return false;
     const LRESULT st = SendMessageW(c, BM_GETSTATE, 0, 0);
+    const int part = (GetWindowLongPtrW(c, GWL_STYLE) & BS_TYPEMASK) == BS_AUTORADIOBUTTON ? 2 : 3;   // BP_RADIOBUTTON = 2・BP_CHECKBOX = 3
     const bool on = (st & 3) == BST_CHECKED, off = !IsWindowEnabled(c);
     const int look = (on ? 5 : 1) + (off ? 3 : (st & BST_PUSHED) ? 2 : (st & BST_HOT) ? 1 : 0);   // CBS_UNCHECKEDNORMAL = 1・CBS_CHECKEDNORMAL = 5
     RECT r = {};
@@ -282,10 +288,10 @@ bool draw_dark_check(const NMCUSTOMDRAW& cd) {
     const HWND parent = GetParent(c);
     FillRect(cd.hdc, &r, reinterpret_cast<HBRUSH>(SendMessageW(parent, WM_CTLCOLORSTATIC, WPARAM(cd.hdc), LPARAM(c))));
     SIZE sz = {S(13), S(13)};
-    GetThemePartSize(th, cd.hdc, 3, look, nullptr, TS_DRAW, &sz);   // BP_CHECKBOX = 3
+    GetThemePartSize(th, cd.hdc, part, look, nullptr, TS_DRAW, &sz);
     const int top = (r.bottom - sz.cy) / 2;
     RECT box = {0, top, sz.cx, top + sz.cy};
-    DrawThemeBackground(th, cd.hdc, 3, look, &box, nullptr);
+    DrawThemeBackground(th, cd.hdc, part, look, &box, nullptr);
     CloseThemeData(th);
     wchar_t text[256] = {};
     GetWindowTextW(c, text, 256);
@@ -309,7 +315,7 @@ bool is_check(HWND c) {
     wchar_t cls[16] = {};
     GetClassNameW(c, cls, 16);
     const LONG_PTR t = GetWindowLongPtrW(c, GWL_STYLE) & BS_TYPEMASK;
-    return !lstrcmpiW(cls, L"Button") && (t == BS_AUTOCHECKBOX || t == BS_CHECKBOX);
+    return !lstrcmpiW(cls, L"Button") && (t == BS_AUTOCHECKBOX || t == BS_CHECKBOX || t == BS_AUTORADIOBUTTON);
 }
 
 void apply_control_theme(HWND c) {
@@ -325,22 +331,24 @@ void apply_control_theme(HWND c) {
             ListView_SetTextBkColor(c, GetSysColor(COLOR_WINDOW));
             ListView_SetTextColor(c, GetSysColor(COLOR_WINDOWTEXT));
         }
-        SetWindowTheme(c, nullptr, nullptr);
+        if (!dark_extra_theme(c, cls, false)) SetWindowTheme(c, nullptr, nullptr);
+        if (!lstrcmpiW(cls, WC_COMBOBOXW)) combo_list_theme(c, nullptr);
+        if (!lstrcmpiW(cls, WC_LISTVIEWW)) list_checks(c);
         InvalidateRect(c, nullptr, TRUE);
         return;
     }
-    bool themed = false;
-    if (!lstrcmpiW(cls, L"Button")) {
+    bool themed = dark_extra_theme(c, cls, true);
+    if (themed) {
+    } else if (!lstrcmpiW(cls, L"Button")) {
         const DWORD t = DWORD(GetWindowLongPtrW(c, GWL_STYLE)) & BS_TYPEMASK;
         if (t != BS_OWNERDRAW) {
-            if (t == BS_GROUPBOX || t == BS_RADIOBUTTON || t == BS_AUTORADIOBUTTON || t == BS_3STATE || t == BS_AUTO3STATE)
-                SetWindowTheme(c, L"", L"");
-            else
-                SetWindowTheme(c, dm_theme(L"DarkMode_Explorer"), nullptr);
+            SetWindowTheme(c, dm_theme(L"DarkMode_Explorer"), nullptr);
+            if (t == BS_GROUPBOX) SetWindowSubclass(c, dark_group_sub, 5, 0);
             themed = true;
         }
     } else if (!lstrcmpiW(cls, L"Edit") || !lstrcmpiW(cls, WC_COMBOBOXW)) {
         SetWindowTheme(c, dm_theme(L"DarkMode_CFD"), nullptr);
+        if (!lstrcmpiW(cls, WC_COMBOBOXW)) combo_list_theme(c, dm_theme(L"DarkMode_Explorer"));
         themed = true;
     } else if (!lstrcmpiW(cls, WC_LISTVIEWW)) {
         SetWindowTheme(c, dm_theme(L"DarkMode_Explorer"), nullptr);
@@ -352,6 +360,7 @@ void apply_control_theme(HWND c) {
             SetWindowSubclass(c, dark_lv_sub, 2, 0);
             mark_prop(c, L"shunti_lv_sub");
         }
+        list_checks(c);
         themed = true;
     } else if (!lstrcmpiW(cls, L"SysHeader32")) {
         SetWindowTheme(c, dm_theme(L"DarkMode_ItemsView"), nullptr);
@@ -4316,6 +4325,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int show) {
     fs::create_directories(g_dir, ec);
     load_settings(g_dir / L"settings.json", g_s);
     refresh_window_colors();
+    dark_message_boxes(box_colors, dark_dialog);
     if (reg_word) {
         UserDict words(g_dir / L"userdict.json");
         g_dict = &words;
