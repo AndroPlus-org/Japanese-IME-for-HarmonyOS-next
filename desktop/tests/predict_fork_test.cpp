@@ -98,6 +98,7 @@ int main(int argc, char** argv) {
         c->take_commit();
     }
     yes("the chosen date form comes first among dates", fork("3gatu3niti_").cands.size() > 1 && c->view().cands[1].compare(0, 4, u"3/3(") == 0, join(c->view().cands));
+    eq("the zero padded date form is learned apart", date_shape(u"2027/01/02") + u" " + date_shape(u"2027/1/2"), u"0/0/0* 0/0/0");
     // 打ち間違いを直した文
     fork("taifuugakinnduiteiru_");
     eq("a corrected sentence is split", phrases(), u"台風が|気づいている");
