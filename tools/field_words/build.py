@@ -25,7 +25,7 @@ import zipfile
 API = 'https://verbivium.com/api/v1'
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# 分野と、Verbivium のタグ。並びは印のビットの順なので、入れ替えず、後ろに足す (desktop/core/field_words.h・Android 版の FieldWords.kt と同じ)
+# 分野と、Verbivium のタグ。タグの下に増えたタグ (医学の下の「病名・症状」など) は、自動で同じ分野に入る (place)。並びは印のビットの順なので、入れ替えず、後ろに足す (desktop/core/field_words.h・Android 版の FieldWords.kt と同じ)
 FIELDS = [
     ('med', ['医学', '介護・福祉']),
     ('sci', ['生物学', '理系', '数学', '化学']),
@@ -37,9 +37,12 @@ FIELDS = [
     ('sport', ['スポーツ']),
     ('dance', ['ダンス']),
     ('vtuber', ['vtuber']),
+    ('person', ['人名']),
 ]
 VTUBER = 1 << [f for f, _ in FIELDS].index('vtuber')
-# 使わないタグ: 人名 (中身は vtuber と同じ)、地名 (ほとんどが今の辞書にある町名)、顔文字・音楽・鉄道
+# 使わないと決めたタグ: 地名 (ほとんどが今の辞書にある町名) など。下に増えたタグも使わない。
+# FIELDS にも UNUSED にも無いタグが増えたら、report.py が Issue で知らせる
+UNUSED = ['地名', '顔文字', '音楽', '鉄道']
 # 使う品詞。short-reading (れい → 宮本麗 のような、名前の一部だけの読み) は普段の言葉の邪魔になるので使わない
 POS = {'noun': 'n', 'proper-noun': 'n', 'person': 'p', 'surname': 'p', 'given-name': 'p', 'place': 'l', 'organization': 'l'}
 LICENSES = {'CC0-1.0'}
@@ -52,18 +55,56 @@ def get(url):
         return r.read()
 
 
+def place(items):
+    """Verbivium のタグの一覧を分野に分ける。({分野: [タグ]}, 分野の決まっていない新しいタグ)
+
+    FIELDS にも UNUSED にも無いタグは、親をたどって、初めに見つかった決まりに合わせる"""
+    home = {t: name for name, tags in FIELDS for t in tags} | {t: None for t in UNUSED}
+    parent = {x['slug']: (x['parent'] or {}).get('slug') for x in items}
+    gone = [t for t, name in home.items() if name and t not in parent]
+    if gone:
+        raise SystemExit(f'使っているタグが一覧に無い ({"、".join(gone)})。名前が変わったのなら FIELDS を直す')
+    fields, new = {name: list(tags) for name, tags in FIELDS}, []
+    for x in items:
+        at, seen = x['slug'], set()
+        while at and at not in home and at not in seen:
+            seen.add(at)
+            at = parent.get(at)
+        if at not in home:
+            new.append(x)
+        elif home[at] and at != x['slug']:
+            fields[home[at]].append(x['slug'])
+    return fields, new
+
+
+def cached(work, name, make):
+    """取ったものは作業用のフォルダに残し、次からはそれを使う"""
+    path = os.path.join(work, name + '.json')
+    if not os.path.exists(path):
+        with open(path + '.part', 'w', encoding='utf-8') as f:
+            json.dump(make(), f, ensure_ascii=False)
+        os.replace(path + '.part', path)
+    with open(path, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def fetch_list():
+    """Verbivium のタグの一覧"""
+    items, at = [], ''
+    while True:
+        page = json.loads(get(f'{API}/tags?limit=100{at}'))
+        items += page['items']
+        if not page['next_cursor']:
+            return items
+        at = '&cursor=' + urllib.parse.quote(page['next_cursor'], safe='')
+
+
 def fetch(work):
-    """タグごとの語 {タグ: [語]}。取ったものは作業用のフォルダに残し、次からはそれを使う"""
-    out = {}
-    for _, tags in FIELDS:
-        for tag in tags:
-            path = os.path.join(work, tag.replace('/', '_') + '.json')
-            if not os.path.exists(path):
-                with open(path + '.part', 'w', encoding='utf-8') as f:
-                    json.dump(fetch_tag(tag), f, ensure_ascii=False)
-                os.replace(path + '.part', path)
-            out[tag] = json.load(open(path, encoding='utf-8'))
-    return out
+    """分野ごとのタグ {分野: [タグ]} と、タグごとの語 {タグ: [語]}"""
+    fields, new = place(cached(work, '_tags', fetch_list))
+    with open(os.path.join(work, '_new_tags.json'), 'w', encoding='utf-8') as f:   # report.py が読む
+        json.dump([{'slug': x['slug'], 'name': x['name'], 'words': x['word_count']} for x in new], f, ensure_ascii=False)
+    return fields, {tag: cached(work, tag.replace('/', '_'), lambda: fetch_tag(tag)) for tags in fields.values() for tag in tags}
 
 
 def fetch_tag(tag):
@@ -218,19 +259,20 @@ def read_list(name):
         return [line.rstrip('\n').split('\t') for line in f if line.strip() and not line.startswith('#')]
 
 
-def build(tags, lex):
+def build(fields, tags, lex):
     block = {(r, s) for r, s, *_ in read_list('block.tsv')}
-    vt_names = {bare(unicodedata.normalize('NFKC', w['surface'])) for w in tags['vtuber']} | {bare(x[0]) for x in read_list('vtuber.tsv')}
+    vtubers = [w for t in fields['vtuber'] for w in tags[t]]
+    vt_names = {bare(unicodedata.normalize('NFKC', w['surface'])) for w in vtubers} | {bare(x[0]) for x in read_list('vtuber.tsv')}
     # アニメなどの分野にある VTuber の名前・苗字・下の名前は、VTuber の分野だけに入れる (オフのときに出ないように)
     heads, tails = collections.Counter(), collections.Counter()
-    for w in tags['vtuber']:
+    for w in vtubers:
         s = bare(w['surface'])
         for i in range(1, len(s)):
             heads[s[:i]] += 1
             tails[s[i:]] += 1
     stats = collections.defaultdict(collections.Counter)
     out = {}
-    for bit, (name, names) in enumerate(FIELDS):
+    for bit, (name, names) in enumerate(fields.items()):
         seen = set()
         for word in (w for t in names for w in tags[t]):
             key = (word['reading'], word['surface'])
@@ -264,7 +306,8 @@ def build(tags, lex):
 def main():
     work, lex_path = sys.argv[1:3]
     os.makedirs(work, exist_ok=True)
-    table, stats = build(fetch(work), load_lex(lex_path))
+    fields, tags = fetch(work)
+    table, stats = build(fields, tags, load_lex(lex_path))
     rows = [f'{r}\t{s}\t{m:x}\t{p}' for (r, s), (m, p) in table.items()]
     rows.sort(key=lambda x: x.encode('utf-8'))
     note = [f'{len(rows)} 語']
@@ -275,6 +318,10 @@ def main():
         note = [f'追加 {add}、削除 {drop}、合計 {len(rows)} 語']
         if old and (add > len(old) * MAX_ADD or drop > len(old) * MAX_DROP):
             raise SystemExit(f'{note[0]}: 変わった行が多すぎる')
+    own = dict(FIELDS)
+    for name, names in fields.items():
+        if more := [t for t in names if t not in own[name]]:
+            note.append(f'{name} に自動で入れたタグ: {"、".join(more)}')
     for name, c in stats.items():
         note.append(f'{name}: ' + '、'.join(f'{k} {n}' for k, n in c.items()))
     print('\n'.join(note), file=sys.stderr)

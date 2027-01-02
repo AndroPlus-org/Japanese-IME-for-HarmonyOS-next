@@ -31,7 +31,7 @@
 - Windows 版・Linux 版・Android 版は、1 つの Release にまとめて自動で公開される。中身が変わった側だけを作り、変わっていない側は前の Release から引き継ぐ。版の番号も自動で付くので、`forkBuild` は手で上げない
 - Android 版の署名の鍵は GitHub の環境 `android-signing` の秘密にあり、署名だけの手順で使う。鍵を使う手順で、上流や PR のコードを動かさない
 - 近くの駅・市区町村の表 (`desktop/data/near_places.tsv`) は、毎月 25 日に自動で作り直す (`.github/workflows/near-places.yml`)。表を手で直さず、`tools/near_places/kana.tsv` に足す
-- 分野別の追加辞書の表 (`desktop/data/field_words.tsv`) は、毎月 26 日に自動で作り直す (`.github/workflows/field-words.yml`)。表を手で直さず、出したくない語は `tools/field_words/block.tsv` に足す。分野の並びは表の印のビットの順なので、入れ替えず後ろに足す (`desktop/core/field_words.h`・`FieldWords.kt`・`tools/field_words/build.py`)
+- 分野別の追加辞書の表 (`desktop/data/field_words.tsv`) は、毎月 26 日に自動で作り直す (`.github/workflows/field-words.yml`)。表を手で直さず、出したくない語は `tools/field_words/block.tsv` に足す。分野の並びは表の印のビットの順なので、入れ替えず後ろに足す (`desktop/core/field_words.h`・`FieldWords.kt`・`desktop/linux/src/more_config.h`・`tools/field_words/build.py`)。Verbivium に新しいカテゴリが増えると Issue で届くので、使うなら `build.py` の `FIELDS`、使わないなら `UNUSED` に足す
 - 同じ変更を、上流への PR とフォークだけの機能の両方に入れない
 - 上流に出した PR が見送られたら、その変更を既定のブランチに入れる。自動の公開は、上流に開いている PR から取り込むので、閉じた PR の変更は、入れないと次の版から消える
 - 画面の文言の番号 (`desktop/windows/strings.json`) は 9001 から後ろを使う

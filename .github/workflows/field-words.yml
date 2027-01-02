@@ -3,6 +3,7 @@
 # - 変わった所があれば、既定のブランチに入れる。リリースは windows-with-prs.yml が次の回 (6 時間以内) に、試験をしてから出す
 # - だれでも言葉を登録できる辞書なので、増えた語や減った語が多すぎるとき・ライセンスが変わったときは、表を変えずに失敗で終わる
 #   (決まりは tools/field_words/build.py)
+# - 使っているカテゴリの下に増えたカテゴリは、自動で同じ分野に入れる。まったく新しいカテゴリは入れず、Issue で知らせる (tools/field_words/report.py)
 # - 近くの駅・市区町村の表 (near-places.yml、25 日) と日をずらして、同時にブランチに入れないようにする
 name: Update field words
 on:
@@ -26,12 +27,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write   # 新しい表を既定のブランチに入れる
+      issues: write     # 新しいカテゴリを知らせる
     env:
       TABLE: desktop/data/field_words.tsv
     steps:
       - uses: actions/checkout@v4
       - name: 変換の辞書を取る (もう入っている語を除くため)
         run: python3 tools/fetch_ai_assets.py
+      - name: カテゴリの分け方の試験
+        run: python3 tools/field_words/test_build.py
       - name: 表を作り直す
         run: |
           python3 -I tools/field_words/build.py "$RUNNER_TEMP/work" entry/src/main/resources/rawfile/kkc_lex.bin "$TABLE" > "$RUNNER_TEMP/new.tsv" 2> "$RUNNER_TEMP/log.txt" ||
@@ -39,6 +43,14 @@ jobs:
           cat "$RUNNER_TEMP/log.txt"
           cp "$RUNNER_TEMP/new.tsv" "$TABLE"
           { echo '```'; cat "$RUNNER_TEMP/log.txt"; git diff --stat; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: 新しいカテゴリがあれば知らせる (表を作り直せなかったときも)
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ (github.event_name == 'pull_request' || github.ref_name != github.event.repository.default_branch) && '--dry-run' || '' }}
+        run: |
+          [ -f "$RUNNER_TEMP/work/_new_tags.json" ] || { echo 'カテゴリの一覧を取れていない'; exit 0; }
+          python3 -I tools/field_words/report.py "$RUNNER_TEMP/work" $DRY
       - name: 既定のブランチに入れる
         if: github.event_name != 'pull_request' && github.ref_name == github.event.repository.default_branch
         run: |

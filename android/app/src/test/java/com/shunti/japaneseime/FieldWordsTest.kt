@@ -18,9 +18,9 @@ class FieldWordsTest {
     @Test
     fun onlyVtuberStartsOff() {
         assertEquals(listOf("VTuber"), FieldWords.FIELDS.filter { !it.on }.map { it.label })
-        assertEquals(0x1ff, FieldWords.mask { it.on })
-        assertEquals("使わない分野: VTuber", FieldWords.status(0x1ff))
-        assertEquals("すべての分野を使います。", FieldWords.status(0x3ff))
+        assertEquals(0x5ff, FieldWords.mask { it.on })
+        assertEquals("使わない分野: VTuber", FieldWords.status(0x5ff))
+        assertEquals("すべての分野を使います。", FieldWords.status(0x7ff))
         assertEquals("どの分野も使いません。", FieldWords.status(0))
     }
 
@@ -31,6 +31,6 @@ class FieldWordsTest {
         assertTrue(lines.size > 50_000)
         val bytes = lines.map { it.toByteArray() }
         assertTrue(bytes.zipWithNext().all { (a, b) -> java.util.Arrays.compareUnsigned(a, b) < 0 })
-        assertTrue(lines.all { l -> l.split('\t').let { it.size == 4 && it[2].toInt(16) in 1..0x3ff && it[3].single() in "nplNPL" } })
+        assertTrue(lines.all { l -> l.split('\t').let { it.size == 4 && it[2].toInt(16) in 1..0x7ff && it[3].single() in "nplNPL" } })
     }
 }
