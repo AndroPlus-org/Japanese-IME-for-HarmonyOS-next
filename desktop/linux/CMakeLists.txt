@@ -2,7 +2,7 @@
 #   cmake -B build -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release && cmake --build build -j && sudo cmake --install build
 # 辞書とモデル (entry/src/main/resources/rawfile/kkc_*.bin) は share/shunti-ime に入る (python tools/fetch_ai_assets.py で取得)。
 cmake_minimum_required(VERSION 3.16)
-project(fcitx5-shunti VERSION 1.0.4.3 LANGUAGES CXX)
+project(fcitx5-shunti VERSION 1.0.4.4 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)   # Fcitx5 5.1 の見出し (std::span など) が C++20 を要る
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,8 +61,8 @@ foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synony
 endforeach()
 # 英語の予測の語の一覧
 install(FILES ${ROOT}/desktop/data/english_words.tsv DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
-# 意味の表示・同じ読みの語の選び直し・近くの駅と市区町村の表 (Windows 版と同じもの。無ければ、その機能だけ使えない)
-foreach(f kkc_meanings.tsv kkc_context.bin near_places.tsv)
+# 意味の表示・同じ読みの語の選び直し・近くの駅と市区町村の表・分野別の追加辞書 (Windows 版と同じもの。無ければ、その機能だけ使えない)
+foreach(f kkc_meanings.tsv kkc_context.bin near_places.tsv field_words.tsv)
   if(EXISTS ${ROOT}/desktop/data/${f})
     install(FILES ${ROOT}/desktop/data/${f} DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
   else()

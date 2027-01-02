@@ -215,6 +215,11 @@ bool load_settings(const fs::path& p, Settings& s) {
     boolean("polish", s.polish);
     boolean("llm", s.llm);
     boolean("near_places", s.near_places);
+    for (int i = 0; i < FIELD_COUNT; i++) {
+        bool on = s.field_words >> i & 1;
+        boolean(FIELDS[i].key, on);
+        s.field_words = (s.field_words & ~(1u << i)) | unsigned(on) << i;
+    }
     str("polish_model", s.polish_model);
     str("polish_instruction", s.polish_instruction);
     str("near_from", s.near_from);
@@ -339,6 +344,7 @@ std::string settings_json(const Settings& s) {
     o += std::string("  \"polish\": ") + b(s.polish) + ",\n";
     o += std::string("  \"near_places\": ") + b(s.near_places) + ",\n";
     o += "  \"near_from\": " + json::quote(s.near_from) + ",\n";
+    for (int i = 0; i < FIELD_COUNT; i++) o += std::string("  \"") + FIELDS[i].key + "\": " + b(s.field_words >> i & 1) + ",\n";
     o += "  \"live_short\": " + std::to_string(s.live_short) + ",\n";
     o += std::string("  \"llm\": ") + b(s.llm) + ",\n";
     o += "  \"polish_model\": " + json::quote(s.polish_model) + ",\n";

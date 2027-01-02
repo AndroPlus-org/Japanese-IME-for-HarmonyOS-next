@@ -50,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.12";
+constexpr wchar_t VERSION[] = L"1.0.4.13";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -753,6 +753,7 @@ void keep_private() {
 
 #include "near_settings.h"
 #include "fork_links.h"
+#include "field_settings.h"
 
 void save() {
     if (g_loading) return;
@@ -776,6 +777,7 @@ void save() {
     g_s.english_space = checked(ID_ENGSPACE);
     g_s.list_mark = checked(ID_LISTMARK);
     near_read();
+    field_read();
     g_s.space_literal = checked(ID_SPACELIT);
     g_s.latin_auto = checked(ID_LATIN);
     g_s.caps_alpha = checked(ID_CAPS);
@@ -3511,6 +3513,7 @@ void build_fork_items() {
     toggle(T(9074), ID_RANUKI);
     toggle(T(9150), ID_OFTEN);
     near_build();
+    field_build();
     g_wnd = top;
 }
 
@@ -3967,6 +3970,7 @@ void show_settings() {
     check(ID_ENGSPACE, g_s.english_space);
     check(ID_LISTMARK, g_s.list_mark);
     near_show();
+    field_show();
     check(ID_SPACELIT, g_s.space_literal);
     check(ID_LATIN, g_s.latin_auto);
     check(ID_CAPS, g_s.caps_alpha);
@@ -4260,6 +4264,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             else if (id == ID_OFTEN && code == BN_CLICKED) save();
             else if ((id == ID_ENGSPACE || id == ID_LISTMARK) && code == BN_CLICKED) save();
             else if (id >= ID_NEAR && id <= ID_NEARSET) near_command(id, code);
+            else if (id >= ID_FIELD0 && id < ID_FIELD0 + FIELD_COUNT && code == BN_CLICKED) save();
             else if (id >= ID_SPONSOR && id <= ID_ORIGIN) fork_link_open(id);
             else if ((id == ID_MEANING || id == ID_ENGLISH || id == ID_DOUBT || id == ID_RANUKI) && code == BN_CLICKED) save();
             else if (id == ID_LICENSE) {

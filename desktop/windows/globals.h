@@ -10,6 +10,7 @@
 #include "../core/homophones.h"
 #include "../core/meanings.h"
 #include "../core/english_words.h"
+#include "../core/field_words.h"
 #include "../core/rephrase.h"
 #include "../core/settings.h"
 #include "../core/store.h"
@@ -58,6 +59,7 @@ struct Core {
     EnglishWords english;    // 英語の予測の語の一覧 (english_words.tsv)
     Proofreader proof;       // 校正の表 (kkc_proof.tsv)
     Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
+    FieldWords fields;       // 分野別の追加辞書の表 (field_words.tsv)
     Core();
     // 変換モデルを設定の値 (light・standard・high) のものにする。今と同じなら何もしない。
     // ファイルが無ければ standard (kkc_model.bin) を使う。前のモデルはメモリから外す

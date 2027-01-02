@@ -69,6 +69,7 @@ bool Converter::open(const void* lex, size_t lex_size, const void* model, size_t
     model_size_ = model_size;
     if (e_) kkc_close(e_);
     e_ = next;
+    feed_.cleared();   // 新しいエンジンには、追加辞書の語がまだ入っていない
     if (e_ && threads > 0) kkc_set_threads(e_, threads);
     if (e_) kkc_set_suggest(e_, suggest_ ? 1 : 0);
     if (e_) kkc_set_latin(e_, latin_ ? 1 : 0);
@@ -397,6 +398,7 @@ float Converter::ai_learn(const u16& ctx, const u16& reading, const u16& text) {
 
 bool Converter::convert_once(const u16& ctx, const u16& kana, int max, Conversion& out) {
     out = Conversion();
+    if (field_mask_) feed_.feed(e_, *fields_, field_mask_, kana);
     int want = max * 2;
     std::vector<uint16_t> buf(size_t(want) * (kana.size() * 4 + 16) + 64);
     // 変換の方式 (engine.h の use_model。1 = 毎回モデル、2 = 段階式)。計測用に SHUNTI_KKC_MODE で替えられる
@@ -887,6 +889,7 @@ int Converter::set_user_words(const std::vector<UserDict::Form>& forms, int bonu
     user_bonus_ = bonus;
     if (!e_) return 0;
     kkc_user_clear(e_);
+    feed_.cleared();
     int n = 0;
     for (auto& f : forms)
     {
@@ -907,6 +910,23 @@ int Converter::set_user_words(const std::vector<UserDict::Form>& forms, int bonu
         n += ok;
     }
     return n;
+}
+
+// ---- 分野別の追加辞書 (フォークだけの機能)
+
+void Converter::set_fields(const FieldWords* words, unsigned mask) {
+    if (!words || !words->ready()) mask = 0;
+    if (words == fields_ && mask == field_mask_) return;
+    fields_ = words;
+    field_mask_ = mask;
+    if (feed_.any()) set_user_words(std::vector<UserDict::Form>(user_), user_bonus_);   // オフにした分野の語を網から外す
+}
+
+std::vector<u16> Converter::field_completions(const u16& prefix, const std::vector<u16>& next, size_t max) const {
+    std::vector<u16> out;
+    if (field_mask_) out = fields_->completions(prefix, field_mask_, max, next);
+    if (!allow_slurs) out.erase(std::remove_if(out.begin(), out.end(), is_slur), out.end());
+    return out;
 }
 
 // 用言を受ける の・ん (走る|のが・思う|んだ)。品詞は名詞だが、それだけでは文節にならず、選べる候補も無い

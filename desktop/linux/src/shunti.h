@@ -27,6 +27,7 @@
 #include "../../core/store.h"
 #include "../../core/clip_rules.h"
 #include "../../core/meanings.h"
+#include "../../core/field_words.h"
 #include "../../core/near_places.h"
 #include "more_config.h"
 #include "services.h"
@@ -79,10 +80,12 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> clipRewrite{this, "ClipRewrite", "コピーした URL の追跡用の部分などを、自動で書き換える", false};
     fcitx::ExternalOption openClipRules{this, "OpenClipRules", "クリップボードの書き換えの規則", "shunti-ime-dict --clip-rules"};
     fcitx::SubConfigOption openMore{this, "OpenMore", "くわしい設定", "fcitx://config/addon/shunti/more"};
+    fcitx::SubConfigOption openFields{this, "OpenFields", "分野別の追加辞書 (医学・歴史・アニメなど)", "fcitx://config/addon/shunti/fields"};
     fcitx::SubConfigOption openKeys{this, "OpenKeys", "ショートカットキー", "fcitx://config/addon/shunti/keys"};
     fcitx::ExternalOption openSync{this, "OpenSync", "ほかの端末と辞書を同期する", "shunti-ime-dict --sync"};
     fcitx::ExternalOption openBackup{this, "OpenBackup", "設定を書き出す・読み込む", "shunti-ime-dict --backup"};
     fcitx::HiddenOption<ShuntiMoreConfig> more{this, "MoreSettings", "くわしい設定"};
+    fcitx::HiddenOption<ShuntiFieldConfig> fields{this, "FieldWords", "分野別の追加辞書"};
     fcitx::HiddenOption<ShuntiKeyConfig> keys{this, "KeySettings", "ショートカットキー"};);
 
 // クリップボードの履歴の 1 つ (Linux は文だけ。Fcitx5 のクリップボードの機能から受け取る)
@@ -106,6 +109,7 @@ struct Core {
     Homophones homophones;   // 取り違えやすい同じ読みの語の表 (kkc_homophones.tsv)
     Meanings meanings;       // 意味の表 (kkc_meanings.tsv)
     NearPlaces places;       // 近くの駅・市区町村の表 (near_places.tsv)
+    FieldWords fields;       // 分野別の追加辞書の表 (field_words.tsv)
     std::recursive_mutex busy;   // 打つ側が辞書を使っている間と、同期が辞書を書き換える間 (DictSync)
     Core();
     // 変換モデルを設定の値 (light・standard・high) のものにする。今と同じなら何もしない。
@@ -177,7 +181,7 @@ public:
     const fcitx::Configuration* getConfig() const override { return &config_; }
     void setConfig(const fcitx::RawConfig& raw) override;
     void reloadConfig() override;
-    const fcitx::Configuration* getSubConfig(const std::string& path) const override;   // くわしい設定 (more)・ショートカットキー (keys)
+    const fcitx::Configuration* getSubConfig(const std::string& path) const override;   // くわしい設定 (more)・分野別の追加辞書 (fields)・ショートカットキー (keys)
     void setSubConfig(const std::string& path, const fcitx::RawConfig& raw) override;
 
     ShuntiState* state(fcitx::InputContext* ic) { return ic->propertyFor(&factory_); }

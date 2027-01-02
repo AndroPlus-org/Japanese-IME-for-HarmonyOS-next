@@ -247,6 +247,26 @@ def test_clip():
     f.close()
 
 
+def test_fields():
+    """分野別の追加辞書: 初めは VTuber だけオフ。設定の画面から変えると、次の変換から効く"""
+    f = Fcitx()
+    def cands(keys):
+        f.clear()
+        f.press(keys + ' ')
+        f.press(' ')
+        return f.cands[:]
+    expect('医学の語が出る', '体性感覚野' in cands('taiseikankakuya'), True)
+    expect('VTuber は初めは出ない', '木天蓼りんじ' in cands('matatabirinji'), False)
+    f.clear()
+    f.ctl.SetConfig('fcitx://config/addon/shunti/fields', dbus.Dictionary({'field_med': 'False', 'field_vtuber': 'True'}, signature='sv'))
+    expect('VTuber をオンにすると出る', '木天蓼りんじ' in cands('matatabirinji'), True)
+    expect('医学をオフにすると消える', '体性感覚野' in cands('taiseikankakuya'), False)
+    f.clear()
+    saved = open(f.conf_file, encoding='utf-8').read()
+    expect('設定のファイルに残る', 'field_med=False' in saved and 'field_vtuber=True' in saved and 'field_hist=True' in saved, True)
+    f.close()
+
+
 def test_backup():
     f = Fcitx('PageSize=7\n[MoreSettings]\nHalfSymbols=!?\n[KeySettings/UndoCommit]\n0=Control+Alt+U\n',
               files={'userdict.json': '[{"r":"ぞりちゃん","w":"ゾリ茶ん","p":"person","g":""}]'})
@@ -276,7 +296,7 @@ def test_backup():
 
 
 if __name__ == '__main__':
-    groups = {'options': test_options, 'keys': test_keys, 'sync': test_sync, 'near': test_near, 'clip': test_clip, 'backup': test_backup}
+    groups = {'options': test_options, 'keys': test_keys, 'sync': test_sync, 'near': test_near, 'clip': test_clip, 'backup': test_backup, 'fields': test_fields}
     for n in sys.argv[1:] or groups:
         groups[n]()
     sys.exit(fcitx_case.finish())

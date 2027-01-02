@@ -24,6 +24,9 @@ Wikipedia と JMdict 由来の語を含むため、辞書ファイル (kkc_lex.b
 ■ 近くの駅・市区町村の表 (near_places.tsv)
 Wikidata の駅と市区町村の名前・読み・位置から作りました。CC0 1.0 (自由に使えます) https://creativecommons.org/publicdomain/zero/1.0/
 
+■ 分野別の追加辞書の表 (field_words.tsv)
+Verbivium (https://verbivium.com) の共有辞書のうち、投稿した人が CC0 1.0 で公開した語だけから作りました。 https://creativecommons.org/publicdomain/zero/1.0/
+
 ■ 英語の予測の語の一覧 (english_words.tsv)
 FineWeb-2 日本語 (ODC-By 1.0。元の Common Crawl の利用規約にも従う) の日本語の行に出てくる英単語を数えて作りました。文そのものは入っていません。MIT。
 

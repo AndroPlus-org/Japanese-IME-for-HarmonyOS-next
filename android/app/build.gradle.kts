@@ -121,7 +121,7 @@ dependencies {
 }
 
 // ---- フォーク版だけの違い (上流の更新とぶつからないように、最後にまとめて置く)
-val forkBuild = 23   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
+val forkBuild = 24   // 自動の公開では、これより大きい番号に書き換わる (上流の版が上がったら 0 に戻してよい)
 android {
     defaultConfig {
         applicationId = "jp.androplus.japaneseime"
@@ -139,4 +139,9 @@ dependencies {   // SMS の認証コード (SmsCode.kt)。フォーク版だけ�
 }
 copyAiAssets.configure {   // 近くの駅・市区町村の表 (NearPlaces.kt) と、英単語の一覧 (EnglishWords.kt)
     from(File(repo, "desktop/data")) { include("near_places.tsv", "english_words.tsv") }
+}
+copyAiAssets.configure { from(File(repo, "desktop/data")) { include("field_words.tsv") } }   // 分野別の追加辞書 (FieldWords.kt)
+buildKkc.configure {   // 追加辞書の引き方 (Windows 版と同じ core/field_words.h)
+    val core = File(repo, "desktop/core")
+    inputs.files(file("src/main/cpp/field_jni.inc"), File(core, "field_words.h"), File(core, "field_feed.h"), File(core, "text.h"))
 }
