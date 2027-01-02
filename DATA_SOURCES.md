@@ -207,7 +207,7 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
 
 ### 分野別の追加辞書の表（Windows 版・Linux 版・Android 版）— CC0 1.0
 
-`desktop/data/field_words.tsv`。[Verbivium](https://verbivium.com) の共有辞書の「open」（ライセンスが CC0 1.0 だけの語）から、医学・歴史・アニメなど 10 の分野の、今の辞書に無い語だけを選んだもの（約6万4千語）。
+`desktop/data/field_words.tsv`。[Verbivium](https://verbivium.com) の共有辞書の「open」（ライセンスが CC0 1.0 だけの語）から、医学・歴史・アニメ・人名など 11 の分野の、今の辞書に無い語だけを選んだもの（約7万語）。
 GPL などほかのライセンスの語は入れていない。作り方は [tools/field_words](./tools/field_words/README.md)。
 
 ### 辞書 shuntorge — 辞書ファイル全体は CC BY-SA 4.0（独自部分は単独では MIT）

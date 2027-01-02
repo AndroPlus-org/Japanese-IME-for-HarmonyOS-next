@@ -19,6 +19,7 @@ object FieldWords {
         Field("field_sport", "スポーツ選手", true),
         Field("field_dance", "ダンス", true),
         Field("field_vtuber", "VTuber", false),
+        Field("field_person", "有名人の名前", true),
     )
 
     /** 使う分野の印 */

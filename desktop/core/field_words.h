@@ -27,6 +27,7 @@ inline constexpr Field FIELDS[] = {
     {"field_sport", "スポーツ選手", true},
     {"field_dance", "ダンス", true},
     {"field_vtuber", "VTuber", false},
+    {"field_person", "有名人の名前", true},
 };
 inline constexpr int FIELD_COUNT = int(sizeof(FIELDS) / sizeof(FIELDS[0]));
 inline constexpr unsigned field_default() {

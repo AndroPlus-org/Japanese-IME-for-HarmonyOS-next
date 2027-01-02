@@ -53,16 +53,20 @@ int main(int argc, char** argv) {
     yes("表が無い", !none.ready() && none.completions(u"かくまく", 0x3ff, 9).empty());
 
     // ---- 設定
-    yes("初めは VTuber だけオフ", field_default() == 0x1ff && Settings().field_words == 0x1ff);
+    yes("初めは VTuber だけオフ", field_default() == 0x5ff && Settings().field_words == 0x5ff);
     Settings s;
     s.field_words = 0x205;
     { std::ofstream(dir / "settings.json", std::ios::binary) << settings_json(s); }
     Settings back;
     yes("書いて読む", load_settings(dir / "settings.json", back) && back.field_words == 0x205, std::to_string(back.field_words));
+    { std::ofstream(dir / "before.json", std::ios::binary) << "{\"version\": 5, \"field_med\": false, \"field_vtuber\": true}"; }
+    Settings before;
+    load_settings(dir / "before.json", before);
+    yes("後から増えた分野は、前の設定のファイルでもオン", before.field_words == 0x7fe, std::to_string(before.field_words));
     { std::ofstream(dir / "old.json", std::ios::binary) << "{\"version\": 5}"; }
     Settings old;
     load_settings(dir / "old.json", old);
-    yes("前の設定のファイルなら初めの値", old.field_words == 0x1ff, std::to_string(old.field_words));
+    yes("前の設定のファイルなら初めの値", old.field_words == 0x5ff, std::to_string(old.field_words));
 
     // ---- 変換 (本物の表)
     FieldWords words;
@@ -77,6 +81,8 @@ int main(int argc, char** argv) {
     yes("医学の語が出る", at(cands(med), med_w) == 0, join(cands(med)));
     yes("文の中でも出る", at(cands(u"たいせいかんかくやをしらべる"), u"体性感覚野を調べる") < 3, join(cands(u"たいせいかんかくやをしらべる")));
     yes("VTuber は初めは出ない", at(cands(vt), vt_w) == 999, join(cands(vt)));
+    const u16 who = u"ふじわらとしゆきのうた", who_w = u"藤原敏行の歌";
+    yes("有名人の名前が出る", at(cands(who), who_w) < 3, join(cands(who)));
     conv.set_fields(&words, 0x200);
     yes("VTuber をオンにすると出る", at(cands(vt), vt_w) < 3, join(cands(vt)));
     yes("オフにした分野は、すぐに消える", at(cands(med), med_w) == 999, join(cands(med)));

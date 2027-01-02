@@ -38,7 +38,7 @@ FCITX_CONFIGURATION(
     fcitx::Option<std::string> nearFrom{this, "NearFrom", "いる場所 (横浜駅・横浜市など。空なら位置情報で調べる)", ""};);
 
 // 分野別の追加辞書。並びと名前は core/field_words.h の FIELDS
-static_assert(FIELD_COUNT == 10, "ShuntiFieldConfig と field_mask にも足す");
+static_assert(FIELD_COUNT == 11, "ShuntiFieldConfig と field_mask にも足す");
 FCITX_CONFIGURATION(
     ShuntiFieldConfig,
     fcitx::Option<bool> f0{this, FIELDS[0].key, FIELDS[0].name, FIELDS[0].on};
@@ -50,10 +50,11 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> f6{this, FIELDS[6].key, FIELDS[6].name, FIELDS[6].on};
     fcitx::Option<bool> f7{this, FIELDS[7].key, FIELDS[7].name, FIELDS[7].on};
     fcitx::Option<bool> f8{this, FIELDS[8].key, FIELDS[8].name, FIELDS[8].on};
-    fcitx::Option<bool> f9{this, FIELDS[9].key, FIELDS[9].name, FIELDS[9].on};);
+    fcitx::Option<bool> f9{this, FIELDS[9].key, FIELDS[9].name, FIELDS[9].on};
+    fcitx::Option<bool> f10{this, FIELDS[10].key, FIELDS[10].name, FIELDS[10].on};);
 inline unsigned field_mask(const ShuntiFieldConfig& c) {
     unsigned m = 0, i = 0;
-    for (bool on : {*c.f0, *c.f1, *c.f2, *c.f3, *c.f4, *c.f5, *c.f6, *c.f7, *c.f8, *c.f9}) m |= unsigned(on) << i++;
+    for (bool on : {*c.f0, *c.f1, *c.f2, *c.f3, *c.f4, *c.f5, *c.f6, *c.f7, *c.f8, *c.f9, *c.f10}) m |= unsigned(on) << i++;
     return m;
 }
 

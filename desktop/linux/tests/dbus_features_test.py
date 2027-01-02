@@ -256,6 +256,7 @@ def test_fields():
         f.press(' ')
         return f.cands[:]
     expect('医学の語が出る', '体性感覚野' in cands('taiseikankakuya'), True)
+    expect('有名人の名前が出る', '園田勇' in cands('sonodaisamu'), True)
     expect('VTuber は初めは出ない', '木天蓼りんじ' in cands('matatabirinji'), False)
     f.clear()
     f.ctl.SetConfig('fcitx://config/addon/shunti/fields', dbus.Dictionary({'field_med': 'False', 'field_vtuber': 'True'}, signature='sv'))
