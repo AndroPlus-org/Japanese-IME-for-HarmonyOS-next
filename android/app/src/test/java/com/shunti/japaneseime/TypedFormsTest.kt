@@ -39,5 +39,8 @@ class TypedFormsTest {
         assertEquals("0/0(曜)", TypedForms.dateShape("12/25(金)"))
         assertEquals("0年0月0日", TypedForms.dateShape("2026年12月25日"))
         assertEquals("8", TypedForms.dateShape("20261225"))
+        assertEquals("0/0/0", TypedForms.dateShape("2027/1/2"))
+        assertEquals("0/0/0*", TypedForms.dateShape("2027/01/02"))
+        assertEquals("0/0/0*", TypedForms.dateShape("2027/12/05"))
     }
 }

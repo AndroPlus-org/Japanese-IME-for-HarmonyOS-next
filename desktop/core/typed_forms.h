@@ -118,7 +118,8 @@ inline u16 calc_answer(const u16& reading, size_t& at) {
     return out;
 }
 
-// 日付・時刻の候補の形 (数字の並びを 0、曜日を 曜 に置き換えたもの)。よく選ぶ形を覚えるのに使う
+// 日付・時刻の候補の形 (数字の並びを 0、曜日を 曜 に置き換えたもの)。よく選ぶ形を覚えるのに使う。
+// 月・日を 2 桁にそろえた 2027/01/02 は、2027/1/2 と分けて 0/0/0* にする
 inline u16 date_shape(const u16& x) {
     u16 out;
     size_t digits = 0;
@@ -132,6 +133,7 @@ inline u16 date_shape(const u16& x) {
         out += day ? u'曜' : x[i];
     }
     if (out == u"0") out += char16_t(u'0' + std::min<size_t>(digits, 9));   // 数字だけ: 20261225 と 261225 を分ける
+    if (x.find(u"/0") != u16::npos) out += u'*';
     return out;
 }
 

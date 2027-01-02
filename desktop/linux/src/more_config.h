@@ -18,9 +18,10 @@ FCITX_CONFIG_ENUM_NAME(TypoLevel, "直さない", "控えめ", "普通", "強め
 enum class LiveShort { Zero, One, Two, Three, Four, Five };
 FCITX_CONFIG_ENUM_NAME(LiveShort, "短くても変換する", "1 字までかなのまま", "2 字までかなのまま", "3 字までかなのまま", "4 字までかなのまま", "5 字までかなのまま");
 // 並びは core/datetime.cpp の date_forms の番号 (Auto が -1)
-enum class DateTop { Auto, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D12 };
+enum class DateTop { Auto, D0, D1, D2, D3, D4, D5, D6, D7, D8, D9, D10, D11, D12, D13 };
 FCITX_CONFIG_ENUM_NAME(DateTop, "決めない", "2026年1月7日", "2026年1月7日(木)", "1月7日", "1月7日(木)", "1月7日(木曜日)", "1/7", "1/7(木)",
-                       "2026/1/7", "2026-1-7", "令和8年1月7日", "令和8年1月7日(木)", "20260107", "260107");
+                       "2026/1/7", "2026-1-7", "令和8年1月7日", "令和8年1月7日(木)", "20260107", "260107",
+                       "2026/01/07");
 
 FCITX_CONFIGURATION(
     ShuntiMoreConfig,
