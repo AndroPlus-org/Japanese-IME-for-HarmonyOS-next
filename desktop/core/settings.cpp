@@ -246,7 +246,7 @@ bool load_settings(const fs::path& p, Settings& s) {
     if (const json::Value* x = v.get("numpad"); x && x->type == json::Value::Number) s.numpad = std::clamp(int(x->num), 0, 3);
     if (const json::Value* x = v.get("page_size"); x && x->type == json::Value::Number) s.page_size = std::clamp(int(x->num), 5, 9);
     boolean("date_full_paren", s.date_full_paren);
-    if (const json::Value* x = v.get("date_top"); x && x->type == json::Value::Number) s.date_top = std::clamp(int(x->num), -1, 12);
+    if (const json::Value* x = v.get("date_top"); x && x->type == json::Value::Number) s.date_top = std::clamp(int(x->num), -1, 13);
     boolean("muhenkan_off", s.muhenkan_off);
     boolean("reconvert", s.reconvert);
     boolean("private_mode", s.private_mode);

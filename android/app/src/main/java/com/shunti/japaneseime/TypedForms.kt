@@ -126,9 +126,10 @@ object TypedForms {
         }
     }
 
-    /** 日付・時刻の候補の形 (数字の並びを 0、曜日を 曜 に置き換えたもの)。よく選ぶ形を覚えるのに使う */
+    /** 日付・時刻の候補の形 (数字の並びを 0、曜日を 曜 に置き換えたもの)。よく選ぶ形を覚えるのに使う。2027/01/02 は 2027/1/2 と分けて 0/0/0* にする */
     fun dateShape(x: String): String {
         val out = x.replace(Regex("[0-9]+"), "0").replace(Regex("(?<=[(（])[日月火水木金土]"), "曜")
+        if ("/0" in x) return "$out*"
         return if (out == "0") minOf(x.length, 9).toString() else out   // 数字だけ: 20261225 と 261225 を分ける
     }
 }

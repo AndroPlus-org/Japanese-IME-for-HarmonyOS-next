@@ -50,7 +50,7 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr wchar_t VERSION[] = L"1.0.4.13";
+constexpr wchar_t VERSION[] = L"1.0.4.14";
 
 enum Id {
     ID_PUNCT = 100, ID_SPACE, ID_DIGITS, ID_LIVE, ID_LIVEDISPLAY, ID_LIVECOMMIT, ID_SUGGEST,
@@ -1827,7 +1827,7 @@ void adv_save(bool private_clicked = false) {
     g_s.ctx_right = std::clamp(int(GetDlgItemInt(g_page, ADV_CTXR, nullptr, FALSE)), 0, CTX_LIMIT);
     g_s.half_symbols = g_half;
     g_s.numpad = std::clamp(selected(ADV_NUMPAD), 0, 3);
-    g_s.date_top = std::clamp(selected(ADV_DATETOP), 0, 13) - 1;
+    g_s.date_top = std::clamp(selected(ADV_DATETOP), 0, 14) - 1;
     g_s.date_full_paren = checked(ADV_DATEPAREN);
     if (private_clicked) g_s.private_mode = checked(ADV_PRIVATE);
     else keep_private();
@@ -2976,7 +2976,7 @@ void show_advanced_settings() {
     select(ADV_THEME, g_s.theme == "light" ? 1 : g_s.theme == "dark" ? 2 : g_s.theme == "custom" ? 3 : 0);
     check(ADV_STRIP, g_s.typed_strip);
     select(ADV_NUMPAD, g_s.numpad);
-    select(ADV_DATETOP, std::clamp(g_s.date_top, -1, 12) + 1);
+    select(ADV_DATETOP, std::clamp(g_s.date_top, -1, 13) + 1);
     check(ADV_DATEPAREN, g_s.date_full_paren);
     select(ADV_TYPOLV, std::clamp(g_s.typo_level, 0, 2));
     SetDlgItemInt(g_page, ADV_CTXL, UINT(std::clamp(g_s.ctx_left, 0, CTX_LIMIT)), FALSE);
@@ -3752,7 +3752,8 @@ void build_cands() {
     // 日付の候補 (issue #92): 先頭に出す形と、曜日のカッコを全角に。並びは date_forms の番号 (先頭の「決めない」が -1)
     section(T(9093));
     choice(T(396), ADV_DATETOP, {T(397), L"2026年1月7日", L"2026年1月7日(木)", L"1月7日", L"1月7日(木)", L"1月7日(木曜日)",
-                                 L"1/7", L"1/7(木)", L"2026/1/7", L"2026-1-7", L"令和8年1月7日", L"令和8年1月7日(木)", L"20260107", L"260107"});
+                                 L"1/7", L"1/7(木)", L"2026/1/7", L"2026-1-7", L"令和8年1月7日", L"令和8年1月7日(木)", L"20260107", L"260107",
+                                 L"2026/01/07"});
     toggle(T(398), ADV_DATEPAREN);
 }
 
