@@ -1,6 +1,7 @@
 #include "composer.h"
 #include "typo_alts.h"
 #include "typed_forms.h"
+#include "symbol_names.h"
 
 #include <algorithm>
 #include <atomic>
@@ -1207,8 +1208,8 @@ static u16 width_note(const u16& x) {
     auto alnum = [](char16_t c) { return is_digit(c) || is_upper(c) || is_lower(c); };
     bool half = true, full = true;
     for (char16_t c : x) {
-        half = half && ((c > 0x20 && c < 0x7F && !alnum(c)) || u16(u"｡｢｣､･").find(c) != u16::npos);
-        full = full && ((c >= 0xFF01 && c <= 0xFF5E && !alnum(char16_t(c - 0xFEE0))) || u16(u"。「」、・￥").find(c) != u16::npos);
+        half = half && ((c > 0x20 && c < 0x7F && !alnum(c)) || u16(u"｡｢｣､･ｰ").find(c) != u16::npos);
+        full = full && ((c >= 0xFF01 && c <= 0xFF5E && !alnum(char16_t(c - 0xFEE0))) || u16(u"。「」、・￥ー").find(c) != u16::npos);
     }
     return half ? u"半角" : full ? u"全角" : u"";
 }
@@ -1220,7 +1221,10 @@ u16 Composer::sugg_note(const u16& x) const {
     for (auto& pn : proof_notes_) if (pn.first == x) return pn.second;   // 校正: 理由 (二重敬語・慣用句・重言 …)
     if ((!typo_top_.empty() && x == typo_top_) || contains(sugg_typo_, x)) return u"もしかして";
     if (contains(date_cands_, x)) return u"日付";
-    if (const u16 w = width_note(x); !w.empty()) return w;
+    // 記号は 半角・全角 と名前 (全角 ハイフン)。片方だけのこともある (（） は全角だけ、― はダッシュだけ)
+    const u16 width = width_note(x), name = symbol_name(x);
+    if (!width.empty() && !name.empty()) return width + u" " + name;
+    if (!width.empty() || !name.empty()) return width + name;
     if (!contains(sugg_set_, x)) return u16();
     int k = 0;
     bool found = false;

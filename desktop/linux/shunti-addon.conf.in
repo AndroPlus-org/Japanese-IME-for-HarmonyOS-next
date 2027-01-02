@@ -1,5 +1,5 @@
 [Addon]
-Name=shunti IME
+Name=SPlus IME
 Category=InputMethod
 Version=@PROJECT_VERSION@
 Library=shunti
