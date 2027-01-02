@@ -42,6 +42,8 @@ $Optional += 'kkc_meanings.tsv'
 $Optional += 'english_words.tsv'
 # 近くの駅・市区町村の表。無ければ候補に出さないだけで動く
 $Optional += 'near_places.tsv'
+# 分野別の追加辞書の表。無ければ候補に出さないだけで動く
+$Optional += 'field_words.tsv'
 # 大きな AI のプロセス (フォークだけの機能、x64 だけ)。計算の部品は llm フォルダにある。無ければ設定でオンにできないだけで動く
 if ($Is64 -and -not $IsArm64) { $Optional += 'shunti_llm.exe' }
 # 入力の方法の印 (言語 0411 = 日本語、テキストサービスの CLSID、プロファイルの GUID)

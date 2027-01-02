@@ -35,6 +35,7 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
                             keys: Pair<String, IntArray>? = null): Result {
         if (handle == 0L || kana.isEmpty()) return Result(emptyList(), IntArray(0), IntArray(0))
         if (keys != null && keys.second.size == kana.length) nativeSetKeys(handle, keys.first, keys.second)
+        feedFields(kana)
         val raw = nativeConvert(handle, ctx, kana, max * 2, model, times)
         val cost = nativeLastCost(handle)
         val seg = nativeSegments(handle)
@@ -82,6 +83,9 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
     fun setUserWords(forms: List<UserDict.Form>, bonus: Int = 800): Int {
         if (handle == 0L) return 0
         nativeUserClear(handle)
+        nativeFieldCleared()
+        userForms = forms
+        userBonus = bonus
         var n = 0
         for (f in forms) {
             // 学習した語で品詞が分かるもの: 選んだときの品詞の仲間の項目として (PC 版 set_user_words と同じ。2026-11-09)
@@ -97,6 +101,27 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         }
         return n
     }
+
+    // ---- 分野別の追加辞書 (FieldWords.kt。フォークだけの機能)
+    /** 使う分野の印。どのスレッドから変えてもよく、次の変換から効く */
+    @Volatile var fieldMask = 0
+    private var fedMask = 0
+    private var userForms = emptyList<UserDict.Form>()
+    private var userBonus = 800
+
+    private fun feedFields(kana: String) {
+        val mask = fieldMask
+        if (mask != fedMask) {
+            if (fedMask != 0) setUserWords(userForms, userBonus)   // オフにした分野の語を網から外す
+            fedMask = mask
+        }
+        if (mask != 0) nativeFieldFeed(handle, kana, mask)
+    }
+
+    /** 予測: 読みが prefix で始まる追加辞書の語。next = 次に来るかな (空なら絞らない)。表を読むだけ。どのスレッドからでもよい */
+    fun fieldCompletions(prefix: String, next: String, max: Int): List<String> =
+        if (handle == 0L || fieldMask == 0 || prefix.isEmpty()) emptyList()
+        else nativeFieldComplete(prefix, next, fieldMask, max).filter { allowSlurs || slurs == null || !slurs.containsMatchIn(it) }
 
     /** 予測: 読みが prefix で始まり、あと maxExtra 字までの辞書の語を、よく使う順に最大 max 個 (辞書を読むだけ。どのスレッドからでもよい) */
     fun complete(prefix: String, max: Int = 3, maxExtra: Int = 6): List<String> =
@@ -190,11 +215,16 @@ class Engine private constructor(private var handle: Long, private val slurs: Re
         fun open(am: AssetManager, slurs: Regex?, threads: Int = 4, model: String = "kkc_model.bin"): Engine? {
             val h = nativeOpen(am, threads, model)
             if (h == 0L) return null
+            nativeFieldOpen(am)
             return Engine(h, slurs)
         }
 
         @JvmStatic private external fun nativeOpen(am: AssetManager, threads: Int, model: String): Long
         @JvmStatic private external fun nativeClose(h: Long)
+        @JvmStatic private external fun nativeFieldOpen(am: AssetManager)
+        @JvmStatic private external fun nativeFieldCleared()
+        @JvmStatic private external fun nativeFieldFeed(h: Long, kana: String, mask: Int)
+        @JvmStatic private external fun nativeFieldComplete(prefix: String, next: String, mask: Int, max: Int): Array<String>
         @JvmStatic private external fun nativeConvert(h: Long, ctx: String, kana: String, max: Int, model: Boolean, times: DoubleArray?): Array<String>
         @JvmStatic private external fun nativeSetThreads(h: Long, n: Int)
         @JvmStatic private external fun nativeGlidePrepare(h: Long, mode: Int): Int

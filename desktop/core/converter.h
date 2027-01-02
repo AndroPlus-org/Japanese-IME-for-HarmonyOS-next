@@ -7,6 +7,7 @@
 #include <thread>
 #include <vector>
 
+#include "field_feed.h"
 #include "picker.h"
 #include "store.h"
 #include "text.h"
@@ -142,6 +143,10 @@ public:
                                    std::vector<int32_t>* costs = nullptr);
     // ユーザー辞書の語を網に入れ直す (前の分は消す)
     int set_user_words(const std::vector<UserDict::Form>& forms, int bonus = 800);
+    // 分野別の追加辞書 (フォークだけの機能)。mask = 使う分野の印 (0 なら使わない)
+    void set_fields(const FieldWords* words, unsigned mask);
+    // 予測: 読みが prefix で始まる追加辞書の語。next = 続きのかな (空なら絞らない)
+    std::vector<u16> field_completions(const u16& prefix, const std::vector<u16>& next, size_t max) const;
     // AI学習 (設定、既定オフ): 確定した文から、変換の点に上乗せする小さいモデルを育てる (engine.h の kkc_romance_*)。
     // path = 育てた中身の保存先 (空ならオフ)。ほかの窓 (別のプロセス) が書き換えたら、次に使うときに読み直す。
     // オンにしたとき、まだ学んでいない確定した文の記録 (recent_learn.tsv) があれば、裏でまとめて学ぶ
@@ -154,6 +159,9 @@ public:
     int ai_bulk_learned() const { return ai_bulk_learned_; }   // 最後にまとめて学んだ件数
 
 private:
+    const FieldWords* fields_ = nullptr;
+    unsigned field_mask_ = 0;
+    FieldFeed feed_;
     void ai_sync();   // 保存した中身がほかで書き換わった・消されたら合わせる
     void ai_save();
     void ai_start_bulk();

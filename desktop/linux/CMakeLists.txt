@@ -61,8 +61,8 @@ foreach(f kkc_lex.bin kkc_model.bin kkc_variants.tsv kkc_register.bin kkc_synony
 endforeach()
 # 英語の予測の語の一覧
 install(FILES ${ROOT}/desktop/data/english_words.tsv DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
-# 意味の表示・同じ読みの語の選び直し・近くの駅と市区町村の表 (Windows 版と同じもの。無ければ、その機能だけ使えない)
-foreach(f kkc_meanings.tsv kkc_context.bin near_places.tsv)
+# 意味の表示・同じ読みの語の選び直し・近くの駅と市区町村の表・分野別の追加辞書 (Windows 版と同じもの。無ければ、その機能だけ使えない)
+foreach(f kkc_meanings.tsv kkc_context.bin near_places.tsv field_words.tsv)
   if(EXISTS ${ROOT}/desktop/data/${f})
     install(FILES ${ROOT}/desktop/data/${f} DESTINATION "${CMAKE_INSTALL_DATADIR}/shunti-ime")
   else()

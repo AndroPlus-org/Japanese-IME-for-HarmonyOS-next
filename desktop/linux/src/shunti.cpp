@@ -196,10 +196,11 @@ Core::Core() : learning(user_dir() / "learned.json"), dict(user_dir() / "userdic
     if (read_file(dir_ / "kkc_proof.tsv", t)) proof.load(t);
     if (read_file(dir_ / "kkc_homophones.tsv", t)) homophones.load(t);
     if (read_file(dir_ / "english_words.tsv", english_tsv)) english.attach(english_tsv.data(), english_tsv.size());
-    // 意味の表・近くの駅の表・同じ読みの語を選び直す表は大きいので、読み込まずにファイルを写すだけにする (無ければ使わない)
+    // 意味の表・近くの駅の表・追加辞書の表・同じ読みの語を選び直す表は大きいので、読み込まずにファイルを写すだけにする (無ければ使わない)
     size_t n = 0;
     if (const void* m = map_file(dir_ / "kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(m), n);
     if (const void* m = map_file(dir_ / "near_places.tsv", n)) places.attach(static_cast<const char*>(m), n);
+    if (const void* m = map_file(dir_ / "field_words.tsv", n)) fields.attach(static_cast<const char*>(m), n);
     if (const void* m = map_file(dir_ / "kkc_context.bin", n)) kkc_set_context_words(m, n);   // 最初の変換より前に 1 回だけ
 }
 
@@ -759,6 +760,7 @@ void ShuntiEngine::applyConfig(Composer& c) const {
     Composer::english_space = *m.englishSpace;
     g_date_style.top = int(*m.dateTop) - 1;
     g_date_style.full_paren = *m.dateFullParen;
+    if (core_) core_->conv.set_fields(&core_->fields, field_mask(*config_.fields));
     if (core_) core_->conv.set_typo(*m.typo != TypoLevel::Off, typo_bias_of(int(*m.typo) - 1));
     // AI学習 (既定オフ)。変わらなければ何もしない
     if (core_) core_->conv.set_ai_learn(*config_.aiLearn ? user_dir() / "ai_learn.bin" : fs::path());
@@ -870,12 +872,14 @@ void ShuntiEngine::saveConfig() { fcitx::safeSaveAsIni(config_, "conf/shunti.con
 
 const fcitx::Configuration* ShuntiEngine::getSubConfig(const std::string& path) const {
     if (path == "more") return &*config_.more;
+    if (path == "fields") return &*config_.fields;
     if (path == "keys") return &*config_.keys;
     return nullptr;
 }
 
 void ShuntiEngine::setSubConfig(const std::string& path, const fcitx::RawConfig& raw) {
     if (path == "more") config_.more.mutableValue()->load(raw, true);
+    else if (path == "fields") config_.fields.mutableValue()->load(raw, true);
     else if (path == "keys") config_.keys.mutableValue()->load(raw, true);
     else return;
     saveConfig();

@@ -258,7 +258,7 @@ jobs:
         run: |
           dpkg-deb -c "out/$DEB" | awk '{print $NF}' > files.txt
           for f in kkc_lex.bin kkc_model.bin kkc_model_light.bin kkc_variants.tsv kkc_register.bin kkc_synonyms.tsv kkc_proof.tsv kkc_homophones.tsv \
-                   english_words.tsv kkc_meanings.tsv kkc_context.bin near_places.tsv; do
+                   english_words.tsv kkc_meanings.tsv kkc_context.bin near_places.tsv field_words.tsv; do
             grep -q "/share/shunti-ime/$f\$" files.txt || { echo "::error::$f が入っていない"; exit 1; }
           done
           sudo apt-get install -yq --no-install-recommends "./out/$DEB"
@@ -269,7 +269,7 @@ jobs:
           t=desktop/linux/tests
           dbus-run-session -- /usr/bin/python3 $t/dbus_test.py
           dbus-run-session -- /usr/bin/python3 $t/dbus_layout_test.py
-          for g in options keys sync near backup; do dbus-run-session -- /usr/bin/python3 $t/dbus_features_test.py $g; done
+          for g in options keys sync near backup fields; do dbus-run-session -- /usr/bin/python3 $t/dbus_features_test.py $g; done
           xvfb-run -a dbus-run-session -- /usr/bin/python3 $t/dbus_features_test.py clip
       - uses: actions/upload-artifact@v4
         with:
