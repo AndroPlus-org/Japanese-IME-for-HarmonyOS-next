@@ -486,6 +486,9 @@ class AiConverter(private val engine: Engine, private val worker: ExecutorServic
     fun completeWords(prefix: String, next: String, max: Int): List<String> =
         ForkWords.distinct(engine.completeNext(prefix, next, max * 2), max) { a, b -> sameWord(prefix, a, b) }
 
+    /** 分野別の追加辞書の、読みの続く語 */
+    fun fieldWords(prefix: String, next: String, max: Int): List<String> = engine.fieldCompletions(prefix, next, max)
+
     /** 打ち間違いを直した形が途中の語なら、その続きを「もしかして」(種類 1) に足す。worker で呼ぶ */
     private fun withTypoWords(kana: String, r: Engine.Result): Engine.Result {
         val top = r.sugg.firstOrNull { it.first == 8 }?.second

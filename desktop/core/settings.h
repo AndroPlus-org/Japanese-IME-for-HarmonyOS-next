@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "field_words.h"
 #include "shortcut.h"
 
 namespace shunti {
@@ -163,6 +164,7 @@ struct Settings {
     bool polish = false;             // 推敲: 右 Ctrl の長押しで、入力欄の文を Claude API で直して置き換える (通信する機能なので既定はオフ)
     int live_short = 0;              // ライブ変換で、この字数 (0〜5) までの読みはかなのまま見せる。0 = 短くても変換する
     bool near_places = false;        // 近くの駅・市区町村を候補に出す (位置情報を使うので既定はオフ)
+    unsigned field_words = field_default();   // 使う分野別の追加辞書 (core/field_words.h の FIELDS の印)
     std::string near_from;           // いる場所 (横浜駅・横浜市)。空なら Windows の位置情報で調べる
     bool llm = false;                // 変換の 1 位と 2 位を、大きな AI (shunti_llm.exe、パソコンの GPU か CPU) で選び直す。モデルを受け取ってから使う
     std::string polish_model = "claude-opus-5-6";   // 推敲に使うモデル (core/polish.h の models)

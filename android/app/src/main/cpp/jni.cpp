@@ -500,3 +500,4 @@ extern "C" JNIEXPORT jobjectArray JNICALL Java_com_shunti_japaneseime_Engine_nat
 }
 
 #include "fork_jni.inc"
+#include "field_jni.inc"

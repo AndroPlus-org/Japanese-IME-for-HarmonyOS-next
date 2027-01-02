@@ -2315,6 +2315,13 @@ class InputHandler(
             cands.add(at++, c)
             inserted.add(c)
         }
+        // 分野別の追加辞書の続き (かくまくはん → 角膜反射)。4 番目から 2 つまで。フォークだけの機能
+        if (target.length >= 4 && !isRangeShrunk()) for (c in ai?.fieldWords(target, romaji.nextKana(), 2).orEmpty()) {
+            if (c in cands || c == phrase?.text) continue
+            at = minOf(at, cands.size)
+            cands.add(at++, c)
+            inserted.add(c)
+        }
         if (phrase != null) {
             cands.remove(phrase.text)
             cands.add(0, phrase.text)

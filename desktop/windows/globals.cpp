@@ -121,6 +121,7 @@ Core::Core()
         size_t n = 0;   // 意味の表は大きいので読み込まず、置いた場所のまま引く
         if (const void* p = map_file(dir_ / L"kkc_meanings.tsv", n)) meanings.attach(static_cast<const char*>(p), n);
         if (const void* p = map_file(dir_ / L"english_words.tsv", n)) english.attach(static_cast<const char*>(p), n);
+        if (const void* p = map_file(dir_ / L"field_words.tsv", n)) fields.attach(static_cast<const char*>(p), n);
     }
     settings.refresh();
     use_model(settings.get().model, settings.get().dict);
@@ -202,6 +203,7 @@ void Core::apply(const Settings& s) {
     Composer::proof_ranuki = s.proof_ranuki;
     Composer::often_sentences = s.often_sentences;
     Composer::english_space = s.english_space;
+    conv.set_fields(&fields, s.field_words);
     conv.set_typo(s.typo_fix, typo_bias_of(s.typo_level));
     // AI学習 (変わらなければ何もしない)。ストア形式のアプリの中では書かない
     conv.set_ai_learn(s.ai_learn && !in_package() ? user_dir() / L"ai_learn.bin" : std::filesystem::path());

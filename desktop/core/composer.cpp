@@ -2033,6 +2033,14 @@ void Composer::list_live() {
         for (auto& x : n_cands_) cands.erase(std::remove(cands.begin() + long(std::min<size_t>(1, cands.size())), cands.end(), x), cands.end());
         cands.insert(cands.begin() + long(std::min(at, cands.size())), n_cands_.begin() + (top ? 1 : 0), n_cands_.end());
     }
+    if (kana_.size() >= 4) {   // 分野別の追加辞書の続き (かくまくはん → 角膜反射)。4 番目から 2 つまで。フォークだけの機能
+        size_t at = std::max<size_t>(3, 1 + live_pred_.size());
+        for (auto& x : conv_->field_completions(kana_, next, 2))
+            if (!contains(cands, x) && !gone(kana_, x)) {
+                cands.insert(cands.begin() + long(std::min(at++, cands.size())), x);
+                live_pred_.push_back(x);
+            }
+    }
     for (auto& x : titles)
         if (!contains(cands, x) && !gone(kana_, x)) {
             cands.push_back(x);

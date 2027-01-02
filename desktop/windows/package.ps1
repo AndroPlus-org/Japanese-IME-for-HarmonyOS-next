@@ -19,6 +19,8 @@ Copy-Item (Join-Path $dist 'kkc_meanings.tsv') $stage
 Copy-Item (Join-Path $dist 'english_words.tsv') $stage
 # 近くの駅・市区町村の表
 Copy-Item (Join-Path $dist 'near_places.tsv') $stage
+# 分野別の追加辞書の表
+Copy-Item (Join-Path $dist 'field_words.tsv') $stage
 # 同じ読みの語を選び直す表
 Copy-Item (Join-Path $dist 'kkc_context.bin') $stage
 # 大きな AI のプロセスと、その計算の部品 (llama.cpp の DLL)

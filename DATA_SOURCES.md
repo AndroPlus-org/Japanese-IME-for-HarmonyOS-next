@@ -205,6 +205,11 @@ Transformer（標準 S9 約640万・正確 M5 約1580万・軽量 XS6 と PureXS
 読みの無い駅は英語の駅名から読みを作り、それで読めないものと Wikidata の読みが違うものは手で直した。
 作り方は [tools/near_places](./tools/near_places/README.md)。
 
+### 分野別の追加辞書の表（Windows 版・Linux 版・Android 版）— CC0 1.0
+
+`desktop/data/field_words.tsv`。[Verbivium](https://verbivium.com) の共有辞書の「open」（ライセンスが CC0 1.0 だけの語）から、医学・歴史・アニメなど 10 の分野の、今の辞書に無い語だけを選んだもの（約6万4千語）。
+GPL などほかのライセンスの語は入れていない。作り方は [tools/field_words](./tools/field_words/README.md)。
+
 ### 辞書 shuntorge — 辞書ファイル全体は CC BY-SA 4.0（独自部分は単独では MIT）
 
 下の表の Wikipedia日本語版と JMdict/EDICT の部分が CC BY-SA 4.0 のため、`kkc_lex.bin` 全体を CC BY-SA 4.0 で配布している。

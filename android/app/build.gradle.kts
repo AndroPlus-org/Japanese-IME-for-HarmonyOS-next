@@ -140,3 +140,8 @@ dependencies {   // SMS の認証コード (SmsCode.kt)。フォーク版だけ�
 copyAiAssets.configure {   // 近くの駅・市区町村の表 (NearPlaces.kt) と、英単語の一覧 (EnglishWords.kt)
     from(File(repo, "desktop/data")) { include("near_places.tsv", "english_words.tsv") }
 }
+copyAiAssets.configure { from(File(repo, "desktop/data")) { include("field_words.tsv") } }   // 分野別の追加辞書 (FieldWords.kt)
+buildKkc.configure {   // 追加辞書の引き方 (Windows 版と同じ core/field_words.h)
+    val core = File(repo, "desktop/core")
+    inputs.files(file("src/main/cpp/field_jni.inc"), File(core, "field_words.h"), File(core, "field_feed.h"), File(core, "text.h"))
+}

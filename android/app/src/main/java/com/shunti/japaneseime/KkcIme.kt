@@ -150,6 +150,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
                 engine = e
                 e?.setSuggest(settings.separateSuggest)
                 e?.allowSlurs = settings.allowSlurs
+                e?.fieldMask = settings.fieldWords
                 ai = if (e != null) AiConverter(e, worker, main).also { a -> a.keysFor = { k -> input.keysFor(k) }; a.touchFor = { k -> input.touchFor(k) }; a.learnedTop = { r, l, lid -> learning.top(r, l, lid) } } else null
                 ai?.phrases = tables.PREDICTIVE_PHRASES.map { it.reading to it.text }
                 // 品詞の記録の無い (前の版の) 学習の表記は、読みと表記だけで網をたどって品詞を決める (PC 版と同じ。2026-11-09)
@@ -518,6 +519,7 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
         openEngine()   // 設定で変換モデルを替えた (同じなら何もしない)
         engine?.setSuggest(settings.separateSuggest)
         engine?.allowSlurs = settings.allowSlurs
+        settings.fieldWords.let { m -> if (engine?.fieldMask != m) { engine?.fieldMask = m; ai?.clearCache() } }   // 分野別の追加辞書
         ai?.setAiLearn(aiLearnPath())   // 設定で変えた・学習のリセットで消された
         qwerty?.symbols = with(KeySymbols) { settings.keySymbols }
         flick?.symbols = with(KeySymbols) { settings.keySymbols }

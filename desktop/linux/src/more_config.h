@@ -1,5 +1,5 @@
-// Linux 版の設定のうち、別の画面に分けて出すもの (「くわしい設定」と「ショートカットキー」)。Windows 版の設定の画面と同じ機能。
-// 値は ShuntiConfig の中 (conf/shunti.conf の [MoreSettings]・[KeySettings]) に残す
+// Linux 版の設定のうち、別の画面に分けて出すもの (「くわしい設定」と「分野別の追加辞書」と「ショートカットキー」)。Windows 版の設定の画面と同じ機能。
+// 値は ShuntiConfig の中 (conf/shunti.conf の [MoreSettings]・[FieldWords]・[KeySettings]) に残す
 #pragma once
 #include <fcitx-config/configuration.h>
 #include <fcitx-config/enum.h>
@@ -7,6 +7,8 @@
 
 #include <string>
 #include <vector>
+
+#include "../../core/field_words.h"
 
 namespace shunti {
 namespace fx {
@@ -33,6 +35,26 @@ FCITX_CONFIGURATION(
     fcitx::Option<bool> dateFullParen{this, "DateFullParen", "日付の曜日のカッコを全角 （木） にする", false};
     fcitx::Option<bool> nearPlaces{this, "NearPlaces", "近くの駅・市区町村を候補に出す (位置情報を使う)", false};
     fcitx::Option<std::string> nearFrom{this, "NearFrom", "いる場所 (横浜駅・横浜市など。空なら位置情報で調べる)", ""};);
+
+// 分野別の追加辞書。並びと名前は core/field_words.h の FIELDS
+static_assert(FIELD_COUNT == 10, "ShuntiFieldConfig と field_mask にも足す");
+FCITX_CONFIGURATION(
+    ShuntiFieldConfig,
+    fcitx::Option<bool> f0{this, FIELDS[0].key, FIELDS[0].name, FIELDS[0].on};
+    fcitx::Option<bool> f1{this, FIELDS[1].key, FIELDS[1].name, FIELDS[1].on};
+    fcitx::Option<bool> f2{this, FIELDS[2].key, FIELDS[2].name, FIELDS[2].on};
+    fcitx::Option<bool> f3{this, FIELDS[3].key, FIELDS[3].name, FIELDS[3].on};
+    fcitx::Option<bool> f4{this, FIELDS[4].key, FIELDS[4].name, FIELDS[4].on};
+    fcitx::Option<bool> f5{this, FIELDS[5].key, FIELDS[5].name, FIELDS[5].on};
+    fcitx::Option<bool> f6{this, FIELDS[6].key, FIELDS[6].name, FIELDS[6].on};
+    fcitx::Option<bool> f7{this, FIELDS[7].key, FIELDS[7].name, FIELDS[7].on};
+    fcitx::Option<bool> f8{this, FIELDS[8].key, FIELDS[8].name, FIELDS[8].on};
+    fcitx::Option<bool> f9{this, FIELDS[9].key, FIELDS[9].name, FIELDS[9].on};);
+inline unsigned field_mask(const ShuntiFieldConfig& c) {
+    unsigned m = 0, i = 0;
+    for (bool on : {*c.f0, *c.f1, *c.f2, *c.f3, *c.f4, *c.f5, *c.f6, *c.f7, *c.f8, *c.f9}) m |= unsigned(on) << i++;
+    return m;
+}
 
 // ショートカットキー。初めの割り当ては Windows 版の MS-IME 型と同じ (core/settings.h の build_default_shortcuts)
 #define SHUNTI_KEY(member, name, label, ...)                                        \

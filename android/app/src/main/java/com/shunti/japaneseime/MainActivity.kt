@@ -188,6 +188,7 @@ class MainActivity : Activity() {
         col.addView(contactSwitch, lp(top = 8))
         col.addView(text("「やまだ」と打つと、連絡先の山田さんの名前とメールアドレスを出します。メールアドレスは、先頭の英字を 2 文字打っても出ます。自分の分は、連絡先アプリの「自分の情報」から読みます。連絡先は、この端末の中で候補に出すためだけに読み、保存も学習もしません。", 12f, secondary = true))
         addNearPlaces(col)
+        addFieldWords(col)
         into(Part.TYPING)
         col.addView(switch("⌫ のスライドで消す範囲を選ぶ", settings.slideDelete) { settings.slideDelete = it }, lp(top = 8))
         col.addView(text("オンにすると、⌫ を左へスライドしたときに消す範囲が伸び、右へ戻すと減ります。指を離すと消えます。押し続けたときも、範囲が伸びていきます。変換の途中は、入力中の文字だけを選べます。", 12f, secondary = true))
@@ -750,6 +751,26 @@ class MainActivity : Activity() {
         col.addView(nearSwitch, lp(top = 8))
         col.addView(text("横浜にいるときに「よこは」と打つと、横浜駅や横浜市を出すように、今いる所に近い駅と市区町村を候補に出します。端末のおおまかな位置を、キーボードを使っている間に 15 分おきに調べます。位置は保存せず、外へ送りません。", 12f, secondary = true))
         nearStatus = text("", 12f, secondary = true).also { col.addView(it) }
+    }
+
+    /** 分野別の追加辞書。使う分野を、一覧の窓で選ぶ */
+    private fun addFieldWords(col: ViewGroup) {
+        col.addView(text("分野別の追加辞書", 15f), lp(top = 16))
+        col.addView(text("ふだんの辞書に無い専門の言葉や名前を、候補に足します。ふだん使う言葉より後ろに出ます。", 12f, secondary = true))
+        val now = text(FieldWords.status(settings.fieldWords), 12f, secondary = true)
+        col.addView(button("使う分野を選ぶ") {
+            val on = BooleanArray(FieldWords.FIELDS.size) { settings.fieldWords shr it and 1 == 1 }
+            AlertDialog.Builder(this)
+                .setTitle("使う分野")
+                .setMultiChoiceItems(FieldWords.FIELDS.map { it.label }.toTypedArray(), on) { _, i, v ->
+                    settings.fieldWords = settings.fieldWords and (1 shl i).inv() or (if (v) 1 shl i else 0)
+                    now.text = FieldWords.status(settings.fieldWords)
+                    pages.changed()
+                }
+                .setPositiveButton("閉じる", null)
+                .show()
+        }, lp(top = 4))
+        col.addView(now)
     }
 
     /** いる場所を調べ直して、今の様子を出す */
