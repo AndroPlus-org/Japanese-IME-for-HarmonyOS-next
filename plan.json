@@ -2,9 +2,18 @@
   "upstream_branch": "claude/harmonyos-japanese-ime-app-3OaxO",
   "upstream_sha": "02295535239e9a26e9c3ae71b94b4ed4f9bb037a",
   "base_sha": "02295535239e9a26e9c3ae71b94b4ed4f9bb037a",
-  "included": [],
+  "included": [
+    {
+      "number": 142,
+      "title": "日付の候補に、月・日を 2 桁にそろえた形 (2027/01/02) を足す",
+      "url": "https://github.com/shuntilettuce/Japanese-IME-for-HarmonyOS-next/pull/142",
+      "base": "claude/harmonyos-japanese-ime-app-3OaxO",
+      "branch": "claude/project-thread-foupg9-upstream",
+      "sha": "92a9a3de8bb68dcb1143f5da084d5256caa90210"
+    }
+  ],
   "conflicts": [],
-  "content_key": "79e8b23dbad7042e2a564595a7f1f6999dbc171faa9ab690eea3705c08925449",
-  "linux_key": "f377203be85d4e46d49884d1fa916bc04701a9a803ba7b07a28fbba17e3b4486",
-  "android_key": "0194bbc7255e9821f2d1bd53c97174e9aaf9790922b88588830171284264692a"
+  "content_key": "f04103ec48791b8dfb74ad7ca3a85f0909d9511aec87a9b2f01a999d8e47af33",
+  "linux_key": "73fc2923fd6bb14907d9a9db7b63d64ee0bc7b12e1fc8a7b8637a77098263b5e",
+  "android_key": "512f20bf488b0dc612954f96ad1d5d7004818d8b74a270c29ffc62c0849448ad"
 }
