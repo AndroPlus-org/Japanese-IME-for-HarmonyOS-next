@@ -1236,10 +1236,10 @@ class KkcIme : InputMethodService(), InputHandler.Host, MenuView.Host, VoicePane
             val surface = if (candIndex != null) input.candidates.getOrNull(candIndex) else null
             val tv = TextView(this).apply {
                 text = if (c.first == MIC_MARK) "" else c.first.removePrefix(CLIP_PREFIX)
-                val width = if (input.inputState == InputHandler.InputState.IDLE) "" else WidthMark.of(c.first)
-                if (width.isNotEmpty()) {
-                    text = WidthMark.label(c.first, width, theme.getValue(if (i == sel) "onAccent" else "textSecondary"))
-                    contentDescription = "${c.first} ${width}角"
+                val mark = if (input.inputState == InputHandler.InputState.IDLE) "" else WidthMark.mark(c.first)
+                if (mark.isNotEmpty()) {
+                    text = WidthMark.label(c.first, mark, theme.getValue(if (i == sel) "onAccent" else "textSecondary"))
+                    contentDescription = WidthMark.spoken(c.first)
                 }
                 if (c.first.startsWith(CLIP_PREFIX)) pasteIcon(this, c.first.removePrefix(CLIP_PREFIX))
                 if (c.first == MIC_MARK) setCompoundDrawablesRelativeWithIntrinsicBounds(

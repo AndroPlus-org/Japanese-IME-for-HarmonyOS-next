@@ -26,6 +26,7 @@
 #include "../core/romaji.h"
 #include "../core/settings.h"
 #include "../core/shortcut.h"
+#include "../core/symbol_names.h"
 #include "../core/text.h"
 #include "../core/typo_alts.h"
 #include "../core/unknown_words.h"
@@ -3600,6 +3601,34 @@ int main(int argc, char** argv) {
             if (only == u"半角" || only == u"全角") { printf("FAIL kakko width none\n"); failures++; }
         }
         keys(c, "{esc}{esc}");
+        {   // 似た記号に名前を添える (ー と － と ― など。symbol_names.h)
+            auto note_for = [&](const char* typed, const char16_t* w) {
+                keys(c, typed);
+                const View nv = c.view();
+                keys(c, "{esc}{esc}");
+                const size_t at = size_t(std::find(nv.cands.begin(), nv.cands.end(), u16(w)) - nv.cands.begin());
+                return at < nv.cand_notes.size() ? nv.cand_notes[at] : u16(u"?");
+            };
+            expect("symbol name choon", note_for("-{sp}", u"ー"), u"全角 長音");
+            expect("symbol name hyphen full", note_for("-{sp}", u"－"), u"全角 ハイフン");
+            expect("symbol name hyphen half", note_for("-{sp}", u"-"), u"半角 ハイフン");
+            expect("symbol name dash", note_for("-{sp}", u"―"), u"ダッシュ");
+            expect("symbol name slash", note_for("/{sp}", u"／"), u"全角 スラッシュ");
+            expect("symbol name maru", note_for("maru", u"○"), u"丸");
+            expect("symbol name nijuumaru", note_for("maru", u"◎"), u"二重丸");
+            expect("symbol name zero", note_for("zero", u"〇"), u"漢数字ゼロ");
+            expect("symbol name word", note_for("maru", u"丸"), u"");
+            expect("symbol name pair", symbol_name(u"……"), u"三点リーダー");
+            expect("symbol name mixed", symbol_name(u"ー-"), u"");
+            expect("symbol name long", symbol_name(u"ーーー"), u"");
+            expect("symbol name empty", symbol_name(u""), u"");
+            u16 seen;   // 同じ記号を 2 つの名前に入れていないか
+            for (auto& sn : SYMBOL_NAMES)
+                for (char16_t ch : u16(sn.marks)) {
+                    if (seen.find(ch) != u16::npos) { printf("FAIL symbol name twice: %s\n", to_utf8(u16(1, ch)).c_str()); failures++; }
+                    seen += ch;
+                }
+        }
     }
 
     // ---- 空白キーで変換しない (space_literal): 空白も読みに入れて変換を続け、幅は前後の字で決める
